@@ -18,11 +18,14 @@ const ours = {
 };
 const other = { ...ours, claims: { ...ours.claims, repository: "someone/fork" } };
 
-/** A fake npm: `trust list` answers from `state`, `trust github` adds the Release workflow unless `refuse`. */
+/**
+ * A fake npm: `trust list` answers from `state`; `trust github` adds the Release workflow and succeeds, unless
+ * `refuse`, or unless the package already has it (npm refuses a second identical publisher).
+ */
 function fakeNpm(state, { refuse = false, failList = false } = {}) {
   const calls = [];
-  const npm = (args, interactive) => {
-    calls.push({ args, interactive });
+  const npm = async (args) => {
+    calls.push(args);
     const name = args[2];
     if (args[1] === "list")
       return failList
@@ -30,11 +33,13 @@ function fakeNpm(state, { refuse = false, failList = false } = {}) {
             status: 1,
             stdout: "",
             stderr:
-              "npm error code E401\nnpm error 401 Unauthorized\nnpm error A complete log of this run can be found in: x.log\n",
+              "npm error code EOTP\nnpm error This operation requires a one-time password.\nnpm error A complete log of this run can be found in: x.log\n",
           }
         : { status: 0, stdout: JSON.stringify(state[name] ?? []), stderr: "" };
-    if (!refuse) state[name] = [...(state[name] ?? []), ours];
-    return { status: refuse ? 1 : 0, stdout: "", stderr: "" };
+    if (refuse || (state[name] ?? []).includes(ours))
+      return { status: 1, stdout: "", stderr: "npm error E409" };
+    state[name] = [...(state[name] ?? []), ours];
+    return { status: 0, stdout: "", stderr: "" };
   };
   return { npm, calls };
 }
@@ -80,37 +85,36 @@ describe("npm trusted publishing of every package (REQ-GEN-15/AC6)", () => {
       expect(readTrust(JSON.stringify([changed]))).toEqual({ ours: 0, others: 1 });
   });
 
-  it("REQ-GEN-15/AC6: a package without it gets it, interactively so npm can ask for a one-time password", () => {
+  it("REQ-GEN-15/AC6: setting costs one call, so one approval, per package; one already set is listed to confirm", async () => {
     const state = { "@qajitsu/core": [ours] };
     const { npm, calls } = fakeNpm(state);
-    expect(trustAll(["@qajitsu/core", "@qajitsu/cli"], npm, false)).toEqual([]);
-    expect(calls.filter((c) => c.args[1] === "github")).toEqual([
-      { args: trustArgs("@qajitsu/cli"), interactive: true },
+    expect(await trustAll(["@qajitsu/core", "@qajitsu/cli"], npm, false)).toEqual([]);
+    expect(calls).toEqual([
+      trustArgs("@qajitsu/core"),
+      ["trust", "list", "@qajitsu/core", "--json"],
+      trustArgs("@qajitsu/cli"),
     ]);
-    expect(calls.filter((c) => c.args[1] === "list").every((c) => !c.interactive)).toBe(true);
+    expect(state["@qajitsu/cli"]).toEqual([ours]);
   });
 
-  it("REQ-GEN-15/AC6: --check changes nothing and names every package that is not set", () => {
+  it("REQ-GEN-15/AC6: --check changes nothing and names every package that is not set", async () => {
     const { npm, calls } = fakeNpm({ "@qajitsu/core": [ours], "@qajitsu/guard": [ours, other] });
-    expect(trustAll(["@qajitsu/core", "@qajitsu/cli", "@qajitsu/guard"], npm, true)).toEqual([
+    expect(await trustAll(["@qajitsu/core", "@qajitsu/cli", "@qajitsu/guard"], npm, true)).toEqual([
       "@qajitsu/cli: the Release workflow is not its trusted publisher",
       "@qajitsu/guard: 1 other trusted publisher(s); revoke them on npmjs.com",
     ]);
-    expect(calls.some((c) => c.args[1] === "github")).toBe(false);
+    expect(calls.every((c) => c[1] === "list")).toBe(true);
   });
 
-  it("REQ-GEN-15/AC6: a refused change, another publisher or an unanswered list is a problem, never success", () => {
-    expect(trustAll(["@qajitsu/cli"], fakeNpm({}, { refuse: true }).npm, false)).toEqual([
+  it("REQ-GEN-15/AC6: a refused change or an unanswered list is a problem, never success", async () => {
+    expect(await trustAll(["@qajitsu/cli"], fakeNpm({}, { refuse: true }).npm, false)).toEqual([
       "@qajitsu/cli: the Release workflow is not its trusted publisher",
     ]);
-    // A package that already trusts someone else is not given a second publisher silently.
-    const withOther = fakeNpm({ "@qajitsu/cli": [other] });
-    expect(trustAll(["@qajitsu/cli"], withOther.npm, false)).toEqual([
-      "@qajitsu/cli: the Release workflow is not its trusted publisher",
-    ]);
-    expect(withOther.calls.some((c) => c.args[1] === "github")).toBe(false);
-    expect(trustAll(["@qajitsu/cli"], fakeNpm({}, { failList: true }).npm, true)).toEqual([
-      "@qajitsu/cli: npm trust list failed: npm error 401 Unauthorized",
+    expect(
+      await trustAll(["@qajitsu/cli"], fakeNpm({ "@qajitsu/cli": [other] }, { refuse: true }).npm, false),
+    ).toEqual(["@qajitsu/cli: the Release workflow is not its trusted publisher"]);
+    expect(await trustAll(["@qajitsu/cli"], fakeNpm({}, { failList: true }).npm, true)).toEqual([
+      "@qajitsu/cli: npm trust failed: npm error This operation requires a one-time password.",
     ]);
   });
 
