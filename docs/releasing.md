@@ -167,12 +167,13 @@ node scripts/image-check.mjs qj <version>
 
   ```sh
   node scripts/trusted-publishing.mjs           # sets BogiLoco/qajitsu, release.yml, npm-publish where it is missing
-  node scripts/trusted-publishing.mjs --check   # every package trusts exactly that publisher, or it exits 1
+  node scripts/trusted-publishing.mjs --check   # lists each package's trusted publishers, for you to read
   ```
 
-  npm asks for a second factor on every `npm trust` call: each package is one approval in the browser (open the link
-  npm prints, or press ENTER). `--check` costs one more approval per package and is optional: the first release fails
-  on, and names, any package without the trusted publisher. Then, on npmjs.com, set each package (Settings → Publishing
+  Run each command on its own, in a terminal. npm asks for a second factor on every `npm trust` call and shows its
+  browser approval only on a terminal: press ENTER when it says so and approve; each package is one approval.
+  `--check` costs one more approval per package and is optional: the first release fails on, and names, any package
+  without the trusted publisher. Then, on npmjs.com, set each package (Settings → Publishing
   access) to require two-factor authentication and disallow tokens, revoke any npm token that could publish, and
   delete the `NPM_TOKEN` secret if it still exists. A new package added later needs the same steps after its first
   version.
