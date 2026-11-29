@@ -170,7 +170,9 @@ node scripts/image-check.mjs qj <version>
   node scripts/trusted-publishing.mjs --check   # every package trusts exactly that publisher, or it exits 1
   ```
 
-  npm may ask for a one-time password for each package. Then, on npmjs.com, set each package (Settings → Publishing
+  npm asks for a second factor on every `npm trust` call: each package is one approval in the browser (open the link
+  npm prints, or press ENTER). `--check` costs one more approval per package and is optional: the first release fails
+  on, and names, any package without the trusted publisher. Then, on npmjs.com, set each package (Settings → Publishing
   access) to require two-factor authentication and disallow tokens, revoke any npm token that could publish, and
   delete the `NPM_TOKEN` secret if it still exists. A new package added later needs the same steps after its first
   version.

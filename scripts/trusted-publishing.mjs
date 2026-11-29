@@ -4,7 +4,7 @@
 // Run once by a maintainer after `npm login` (an account that may change the packages' settings, npm 11.10 or later):
 //   node scripts/trusted-publishing.mjs           sets the trusted publisher where it is missing, then checks all
 //   node scripts/trusted-publishing.mjs --check   only checks; exits 1 when a package lacks it or trusts another
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { publishablePackages } from "./release-check.mjs";
 
@@ -79,27 +79,23 @@ export function npmError(stderr) {
 }
 
 /**
- * Checks, and unless `check` sets, the trusted publisher of every package.
+ * Checks, and unless `check` sets, the trusted publisher of every package. npm asks for a second factor on every
+ * `npm trust` call, even a listing, so each call is one approval in the browser: setting makes one call per package
+ * (and lists only when that call fails, to tell "already set" from a refusal); checking makes one.
  *
  * @param {readonly string[]} names - The published packages.
- * @param {(args: string[], interactive: boolean) => { status: number | null, stdout: string, stderr: string }} npm
- *   Runs npm; interactive calls let npm ask for a one-time password.
+ * @param {(args: string[]) => Promise<{ status: number | null, stdout: string, stderr: string }>} npm - Runs npm where
+ *   the person sees its prompts and can answer them.
  * @param {boolean} check - Only check.
- * @returns {string[]} One problem per package that does not trust exactly the Release workflow.
+ * @returns {Promise<string[]>} One problem per package that does not trust exactly the Release workflow.
  */
-export function trustAll(names, npm, check) {
+export async function trustAll(names, npm, check) {
   const problems = [];
   for (const name of names) {
-    const list = () => {
-      const r = npm(["trust", "list", name, "--json"], false);
-      return r.status === 0 ? readTrust(r.stdout) : { error: npmError(r.stderr) };
-    };
-    let trust = list();
-    if (!check && "ours" in trust && trust.ours === 0 && trust.others === 0) {
-      npm(trustArgs(name), true);
-      trust = list();
-    }
-    if ("error" in trust) problems.push(`${name}: npm trust list failed: ${trust.error}`);
+    if (!check && (await npm(trustArgs(name))).status === 0) continue;
+    const r = await npm(["trust", "list", name, "--json"]);
+    const trust = r.status === 0 ? readTrust(r.stdout) : { error: npmError(r.stderr) };
+    if ("error" in trust) problems.push(`${name}: npm trust failed: ${trust.error}`);
     else if (trust.ours === 0) problems.push(`${name}: the Release workflow is not its trusted publisher`);
     else if (trust.others > 0)
       problems.push(`${name}: ${String(trust.others)} other trusted publisher(s); revoke them on npmjs.com`);
@@ -107,24 +103,49 @@ export function trustAll(names, npm, check) {
   return problems;
 }
 
-const main = () => {
+/**
+ * Runs npm with the terminal's input and its output shown as it comes, so its "open this URL to authenticate, press
+ * ENTER" prompt reaches the person; standard output and error are also kept, to be read afterwards.
+ *
+ * @param {string[]} args
+ */
+function runNpm(args) {
+  return new Promise((resolve) => {
+    const child = spawn("npm", args, { stdio: ["inherit", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d) => {
+      stdout += String(d);
+      process.stdout.write(d);
+    });
+    child.stderr.on("data", (d) => {
+      stderr += String(d);
+      process.stderr.write(d);
+    });
+    child.on("close", (status) => {
+      resolve({ status, stdout, stderr });
+    });
+  });
+}
+
+const main = async () => {
   const root = fileURLToPath(new URL("..", import.meta.url));
   const check = process.argv.includes("--check");
   const names = publishablePackages(root).map((p) => p.manifest.name);
-  const npm = (args, interactive) => {
-    const r = spawnSync("npm", args, { encoding: "utf8", stdio: interactive ? "inherit" : "pipe" });
-    return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
-  };
-  const problems = trustAll(names, npm, check);
+  process.stdout.write(
+    `${check ? "Checking" : "Setting"} the trusted publisher of ${String(names.length)} packages. npm asks for a ` +
+      "second factor on each: open the link it prints (or press ENTER) and approve in the browser.\n",
+  );
+  const problems = await trustAll(names, runNpm, check);
   if (problems.length > 0) {
-    process.stderr.write(`${problems.join("\n")}\n`);
+    process.stderr.write(`\n${problems.join("\n")}\n`);
     process.exit(1);
   }
   process.stdout.write(
-    `All ${String(names.length)} packages trust only ${PUBLISHER.repository} ${PUBLISHER.file} (${PUBLISHER.environment}).\n` +
+    `\nAll ${String(names.length)} packages trust ${PUBLISHER.repository} ${PUBLISHER.file} (${PUBLISHER.environment}).\n` +
       "Next, per docs/releasing.md: set each package to require two-factor authentication and disallow tokens, " +
       "then revoke the npm token and delete the NPM_TOKEN secret.\n",
   );
 };
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
