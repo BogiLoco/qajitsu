@@ -63,7 +63,8 @@ export function computeDecision(
   return {
     decision,
     policyVersion: policy.version,
-    causes: decision === "NO-GO" ? failed : decision === "NO DECISION" ? blocking : [],
+    // In a GO nothing blocks, so its causes are the empty `blocking`.
+    causes: decision === "NO-GO" ? failed : blocking,
     tolerated,
   };
 }

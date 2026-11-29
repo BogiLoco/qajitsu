@@ -6,6 +6,7 @@ import {
   type ApprovalStep,
   type PlanApproval,
 } from "@qajitsu/core";
+import { win32 } from "node:path";
 import { checkApprovalRecords } from "./approval.js";
 
 /** What a file of the audit trail is (REQ-VER-16/AC1). */
@@ -85,8 +86,13 @@ const CATEGORIES: readonly [string, TrailCategory][] = [
 
 /** The category of a run-relative path. */
 export function trailCategory(path: string): TrailCategory {
-  return CATEGORIES.find(([prefix]) => path === prefix || path.startsWith(prefix))?.[1] ?? "other";
+  return CATEGORIES.find(([prefix]) => path.startsWith(prefix))?.[1] ?? "other";
 }
+
+/** Orders map entries by path. */
+const byPath = ([a]: readonly [string, string], [b]: readonly [string, string]): number =>
+  // Stryker disable next-line EqualityOperator: the paths are keys of one map, so two of them are never equal
+  a < b ? -1 : 1;
 
 const has = (files: ReadonlyMap<string, string>, prefix: string): boolean =>
   [...files.keys()].some((p) => p.startsWith(prefix));
@@ -105,7 +111,7 @@ export function buildAuditTrail(input: AuditTrailInput): AuditTrail {
   const { files, data } = input;
   const gaps: string[] = [];
   const items = [...files.entries()]
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .sort(byPath)
     .map(([path, sha256]) => ({ category: trailCategory(path), path, sha256 }));
 
   if (!files.has("ticket/ticket.json")) gaps.push("ticket snapshot ticket/ticket.json is missing");
@@ -142,7 +148,7 @@ export function buildAuditTrail(input: AuditTrailInput): AuditTrail {
   }
   for (const r of input.results) {
     if (r.spec === undefined) continue;
-    const name = r.spec.split(/[\\/]/).at(-1) ?? "";
+    const name = win32.basename(r.spec);
     if (!files.has(`specs/${name}`)) gaps.push(`${r.caseId}: generated test specs/${name} is missing`);
   }
 
@@ -154,8 +160,8 @@ export function buildAuditTrail(input: AuditTrailInput): AuditTrail {
   const containers = Object.values(build?.services ?? {}).some(
     (s) => s.kind === "compose" || s.kind === "stub",
   );
-  if (containers && (build?.images === undefined || build.images.length === 0))
-    gaps.push("container image digests are not recorded");
+  const images = build?.images ?? [];
+  if (containers && images.length === 0) gaps.push("container image digests are not recorded");
   if (data["environment"] === undefined) gaps.push("the tested environment and its version are not recorded");
 
   if (input.manifest === undefined) gaps.push("evidence/manifest.json is missing or invalid");

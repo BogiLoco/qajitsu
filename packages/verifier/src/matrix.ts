@@ -11,6 +11,5 @@ const ORDER: readonly TestStatus[] = ["FAILED", "FLAKY", "BLOCKED", "NEEDS_REVIE
  * @param statuses - One computed status per combination.
  */
 export function combineStatuses(statuses: readonly TestStatus[]): TestStatus {
-  if (statuses.length === 0) return "NOT_RUN";
   return ORDER.find((s) => statuses.includes(s)) ?? "NOT_RUN";
 }

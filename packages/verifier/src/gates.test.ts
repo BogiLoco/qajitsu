@@ -52,3 +52,17 @@ describe("combineGates", () => {
     expect(combineGates([]).ok).toBe(false);
   });
 });
+
+describe("gateApprovedPlanUnchanged message (REQ-PLAN-06)", () => {
+  it("REQ-PLAN-06: names both hashes, and <none> only for one that is missing", () => {
+    expect(gateApprovedPlanUnchanged("abc", "def").problems).toEqual([
+      "approved plan hash mismatch (approved abc, now def)",
+    ]);
+    expect(gateApprovedPlanUnchanged("", "def").problems).toEqual([
+      "approved plan hash mismatch (approved <none>, now def)",
+    ]);
+    expect(gateApprovedPlanUnchanged("abc", "").problems).toEqual([
+      "approved plan hash mismatch (approved abc, now <none>)",
+    ]);
+  });
+});
