@@ -130,3 +130,31 @@ describe("canary and manual steps (REQ-EXEC-11)", () => {
     expect(buildCanaryPlan(manual, first.id)).toBeUndefined();
   });
 });
+
+describe("canary choice of expectation (REQ-VER-09/AC1)", () => {
+  const inverted = (expect: Record<string, unknown>) => buildCanaryPlan(withExpect(expect), "TC-01");
+
+  it("REQ-VER-09/AC1: any status but 418 becomes 418, and only the chosen step changes", () => {
+    const c = inverted({ status: 200 });
+    expect(c?.plan.cases[0]?.steps.map((s) => s.expect)).toEqual([
+      { description: "none" },
+      { description: "d", status: 418 },
+    ]);
+  });
+
+  it("REQ-VER-09/AC1: empty fields, texts or elements are no expectation; the next kind is used", () => {
+    expect(inverted({ fields: {}, texts: ["Paid"] })?.field).toBe("texts.0");
+    expect(inverted({ texts: [], elements: { "testid:pay": { visible: true } } })?.field).toBe(
+      "elements.testid:pay.visible",
+    );
+    expect(inverted({ fields: {}, texts: [], elements: {} })).toBeUndefined();
+  });
+
+  it("REQ-VER-09/AC1: an element expected without a state is expected visible, so the canary expects it hidden", () => {
+    const c = inverted({ elements: { "testid:pay": {} } });
+    expect([c?.field, c?.plan.cases[0]?.steps[1]?.expect.elements]).toEqual([
+      "elements.testid:pay.visible",
+      { "testid:pay": { visible: false } },
+    ]);
+  });
+});

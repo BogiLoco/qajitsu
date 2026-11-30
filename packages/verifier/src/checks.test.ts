@@ -123,3 +123,34 @@ describe("auditor and canary checks (REQ-VER-06, REQ-VER-09, invariant 5)", () =
     );
   });
 });
+
+describe("which record downgrades which case (REQ-VER-06)", () => {
+  it("REQ-VER-06/AC2: a weak finding downgrades only its own case", () => {
+    const audit = done([
+      { caseId: "TC-02", weak: true, reason: "screenshot shows an error" },
+      { caseId: "TC-01", weak: false, reason: "fine" },
+    ]);
+    expect(
+      applyVerificationChecks(
+        [
+          { caseId: "TC-01", status: "PASSED" },
+          { caseId: "TC-02", status: "PASSED" },
+        ],
+        audit,
+      ),
+    ).toEqual([
+      { caseId: "TC-01", status: "PASSED" },
+      { caseId: "TC-02", status: "NEEDS_REVIEW", downgradedBy: "auditor: screenshot shows an error" },
+    ]);
+  });
+
+  it("REQ-VER-06 + REQ-VER-09: every untrustworthy record is named", () => {
+    const [checked] = applyVerificationChecks([{ caseId: "TC-01", status: "PASSED" }], undefined, undefined, [
+      "checks/audit.json is missing",
+      "checks/canary.json changed",
+    ]);
+    expect(checked?.downgradedBy).toBe(
+      "verification records not trustworthy: checks/audit.json is missing; checks/canary.json changed",
+    );
+  });
+});

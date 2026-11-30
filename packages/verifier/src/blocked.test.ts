@@ -77,3 +77,63 @@ describe("hints for BLOCKED cases are checked by code (REQ-VER-13)", () => {
     expect(out.dropped).toEqual(["TC-02", "TC-09"]);
   });
 });
+
+describe("BLOCKED citations in detail (REQ-VER-13/AC2)", () => {
+  const twoAttempts = {
+    ...result("TC-01"),
+    attempts: [
+      { ...result("TC-01").attempts[0], steps: [{ id: "S1", ok: false, error: "x" }] },
+      {
+        ...result("TC-01", "boom").attempts[0],
+        attempt: 2,
+        steps: [
+          { id: "S1", ok: true },
+          { id: "S2", ok: false, error: "x" },
+        ],
+      },
+    ],
+  } as unknown as CaseResultFile;
+  const detail: BlockedEvidence = {
+    ...evidence,
+    results: new Map([["TC-01", twoAttempts]]),
+    specs: { "TC-01": Array.from({ length: 12 }, (_, i) => `line ${String(i + 1)}`).join("\n") },
+    blocked: ["TC-01", "TC-04"],
+  };
+  const kept = (caseId: string, cites: BlockedHint["cites"]) =>
+    checkBlockedHints([hint(caseId, cites)], detail).hints[0]?.cites ?? [];
+
+  it("REQ-VER-13/AC2: a step or the error of any attempt counts, at any place in it", () => {
+    expect(
+      kept("TC-01", [
+        { kind: "step", ref: "S2" },
+        { kind: "error", ref: "error" },
+      ]),
+    ).toEqual([
+      { kind: "step", ref: "S2" },
+      { kind: "error", ref: "error" },
+    ]);
+  });
+
+  it("REQ-VER-13/AC2: an error citation must say error", () => {
+    expect(kept("TC-01", [{ kind: "error", ref: "S1" }])).toEqual([]);
+  });
+
+  it("REQ-VER-13/AC2: a spec line is a whole number from 1 to the last line of the spec", () => {
+    const lines = ["1", "12"];
+    const bad = ["0", "13", "1.5", "2a", "a2", "-1", ""];
+    expect(
+      kept(
+        "TC-01",
+        [...lines, ...bad].map((ref) => ({ kind: "spec", ref })),
+      ),
+    ).toEqual(lines.map((ref) => ({ kind: "spec", ref })));
+  });
+
+  it("REQ-VER-13/AC2: a BLOCKED case without results has nothing to cite; bad hints of one case are dropped once", () => {
+    const out = checkBlockedHints(
+      [hint("TC-04", [{ kind: "step", ref: "S1" }]), hint("TC-04", [{ kind: "error", ref: "error" }])],
+      detail,
+    );
+    expect(out).toEqual({ hints: [], dropped: ["TC-04"] });
+  });
+});

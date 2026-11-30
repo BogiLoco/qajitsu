@@ -216,7 +216,9 @@ TypeScript stays the language of the orchestrator, agents, runners, web console 
   would notice if it were wrong. This is QAJitsu's own test quality, not the product feature REQ-VER-14. Each
   package is checked by its own unit tests: the adversarial suite (seconds per scenario) made one package take hours,
   and it still runs on every pull request; a mutant only it would kill is a missing unit test. First scores (2026-11-20): guard 100%, verifier 78.9%, steps 78.1%; the thresholds are their floors (100, 78, 78). AC4 stays open until the surviving
-  mutants of verifier and steps have their tests or reasons.
+  mutants of verifier and steps have their tests or reasons. 2026-11-29: the verifier files that decide statuses, gates
+  and hints (evaluate, gates, decision, checks, matrix, triage, blocked, canary, audit-trail) are at 100%; verifier
+  80.4%, threshold 80. Left: the plan and spec quality checks of verifier, and steps.
 
 **Acceptance criteria**
 
