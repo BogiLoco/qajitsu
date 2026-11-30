@@ -282,7 +282,7 @@ none needs a redesign later.
 
 ### REQ-GEN-15 · Releases of installable packages
 
-- Status: in-progress
+- Status: implemented
 - Priority: must
 - Stage: 3
 - Related: REQ-GEN-09, REQ-GEN-11, REQ-NFR-05, INV-11
@@ -291,14 +291,15 @@ A pilot starts with `npm install -g @qajitsu/cli`. The packages must install fro
 what the repository's tests say they do; nothing is released from a person's laptop.
 
 - Note: AC2 is built and its workflow is checked by `tests/contract/release-workflow.test.ts`. Since 2026-11-21 the
-  release publishes with npm trusted publishing instead of the `NPM_TOKEN` secret (AC6, docs/releasing.md); AC2 and
-  AC6 are ticked once a release has run with it.
+  release publishes with npm trusted publishing instead of the `NPM_TOKEN` secret (AC6, docs/releasing.md). 0.3.0
+  (2026-11-29) was the first release with it: all 31 packages with provenance from `release.yml` on `main`, tagged,
+  with its GitHub release. The provenance check now waits for the registry, which shows a fresh version late.
 
 **Acceptance criteria**
 
 - [x] AC1: A merge to `main` with pending changesets opens or updates one version pull request: versions, changelogs, the plugin catalogue the CLI pins (REQ-GEN-11/AC3) and the lockfile, all from code.
-- [ ] AC2: Merging the version pull request publishes every package, all at one version, from a fresh CI checkout with npm provenance, tags each and creates the version's GitHub release; the job that holds the token runs no dependency code but the build, and a local publish is refused.
+- [x] AC2: Merging the version pull request publishes every package, all at one version, from a fresh CI checkout with npm provenance, tags each and creates the version's GitHub release; the job that holds the token runs no dependency code but the build, and a local publish is refused.
 - [x] AC3: Before anything is published, a release check packs every package as it would be published and refuses the release when a tarball lacks a file its `main`, `types`, `exports` or `bin` names, keeps a `workspace:` dependency, carries tests, source maps without source, build info, environment files or stale build output, misses its licence, readme, repository, Node.js engine or public access, or is over its size budget.
 - [x] AC4: The release check installs the CLI from those tarballs with npm into an empty folder and runs it without network access to QAJitsu services or models: version, help, `init` of a new project, `doctor`, and installing, listing and removing a plugin from a tarball; any failure refuses the release.
 - [x] AC5: The same check runs on every pull request, so a change that breaks the published packages fails before it merges.
-- [ ] AC6: Packages are published with npm trusted publishing: the release job proves its identity with its OIDC token (this repository, `release.yml`, environment `npm-publish`), no npm token exists in any workflow or environment, and a script sets and checks that trusted publisher on every published package, so each can be set on npm to refuse tokens.
+- [x] AC6: Packages are published with npm trusted publishing: the release job proves its identity with its OIDC token (this repository, `release.yml`, environment `npm-publish`), no npm token exists in any workflow or environment, and a script sets and checks that trusted publisher on every published package, so each can be set on npm to refuse tokens.

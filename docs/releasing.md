@@ -173,7 +173,9 @@ node scripts/image-check.mjs qj <version>
   Run each command on its own, in a terminal. npm asks for a second factor on every `npm trust` call and shows its
   browser approval only on a terminal: press ENTER when it says so and approve; each package is one approval.
   `--check` costs one more approval per package and is optional: the first release fails on, and names, any package
-  without the trusted publisher. Then, on npmjs.com, set each package (Settings → Publishing
+  without the trusted publisher. When you set a trusted publisher on npmjs.com instead (Settings → Trusted
+  publishing), tick the permission to publish, not only to stage: with stage only, npm accepts the version without
+  making it public, and the release stops at its provenance check. Then, on npmjs.com, set each package (Settings → Publishing
   access) to require two-factor authentication and disallow tokens, revoke any npm token that could publish, and
   delete the `NPM_TOKEN` secret if it still exists. A new package added later needs the same steps after its first
   version.

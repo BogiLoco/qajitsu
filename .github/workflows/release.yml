@@ -292,7 +292,10 @@ jobs:
           echo "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
           docker pull "$IMAGE@$DIGEST"
           node scripts/image-check.mjs "$IMAGE@$DIGEST" "$VERSION"
-          docker run --rm --network none --platform linux/arm64 "$IMAGE@$DIGEST" --version | grep -qx "$VERSION"
+          # Docker will not pull a second platform of an index it holds by the index digest: arm64 runs by its own
+          # manifest, taken from the index with the published digest (scripts/platform-digest.mjs).
+          ARM64=$(docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" | node scripts/platform-digest.mjs "$DIGEST" linux/arm64)
+          docker run --rm --network none --platform linux/arm64 "$IMAGE@$ARM64" --version | grep -qx "$VERSION"
 
   image-notes:
     needs: [release, image-publish]
