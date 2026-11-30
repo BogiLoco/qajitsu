@@ -128,6 +128,32 @@ export async function readPublished(pkg) {
   };
 }
 
+/** Whether the registry already shows a version with its provenance; until then it may still be propagating. */
+export const visible = (published) =>
+  published !== undefined &&
+  (published.attestations?.attestations ?? []).some((a) => a.predicateType === SLSA);
+
+/**
+ * Reads until the registry shows the version with its provenance, or the attempts run out. A version published
+ * seconds ago may be missing, or lack its attestation, for a while; the answer is then judged as it is, so waiting
+ * never accepts anything the check would refuse.
+ *
+ * @template T
+ * @param {() => Promise<T>} read
+ * @param {(value: T) => boolean} ready
+ * @param {{ attempts?: number, delayMs?: number, wait?: (ms: number) => Promise<void> }} [options]
+ * @returns {Promise<T>} The last answer.
+ */
+export async function readUntil(read, ready, options = {}) {
+  const { attempts = 12, delayMs = 10_000, wait = (ms) => new Promise((r) => setTimeout(r, ms)) } = options;
+  let value = await read();
+  for (let i = 1; i < attempts && !ready(value); i++) {
+    await wait(delayMs);
+    value = await read();
+  }
+  return value;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   // This run, then the runs that published the part of the release it finishes (scripts/unpublished-check.mjs).
   const runIds = process.argv
@@ -146,7 +172,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const problems = [];
     try {
       for (const p of packages) {
-        const published = await readPublished(p);
+        const published = await readUntil(() => readPublished(p), visible);
         if (published === undefined) {
           problems.push(`${p.name}@${p.version} is not in the registry`);
           continue;

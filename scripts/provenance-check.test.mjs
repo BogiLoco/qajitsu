@@ -1,6 +1,14 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { EXPECTED, integrityHex, provenanceProblems, publishedRun, purl } from "./provenance-check.mjs";
+import {
+  EXPECTED,
+  integrityHex,
+  provenanceProblems,
+  publishedRun,
+  purl,
+  readUntil,
+  visible,
+} from "./provenance-check.mjs";
 
 const pkg = { name: "@qajitsu/core", version: "0.2.0" };
 const tarball = Buffer.from("the published tarball");
@@ -144,5 +152,46 @@ describe("provenance of what was published (REQ-GEN-15/AC2, REQ-GEN-09)", () => 
       return p;
     });
     expect(publishedRun(odd)).toBeUndefined();
+  });
+});
+
+describe("waiting for the registry (REQ-GEN-15/AC2)", () => {
+  const slsa = { attestations: [{ predicateType: "https://slsa.dev/provenance/v1" }] };
+  const other = {
+    attestations: [{ predicateType: "https://github.com/npm/attestation/tree/main/specs/publish/v0.1" }],
+  };
+
+  it("REQ-GEN-15/AC2: a version is visible only once the registry has it with a SLSA provenance", () => {
+    expect(visible(undefined)).toBe(false);
+    expect(visible({ integrity: "x", attestations: undefined })).toBe(false);
+    expect(visible({ integrity: "x", attestations: other })).toBe(false);
+    expect(visible({ integrity: "x", attestations: slsa })).toBe(true);
+  });
+
+  it("REQ-GEN-15/AC2: a version still propagating is read again after a wait, and the first visible answer is judged", async () => {
+    const answers = [undefined, { attestations: other }, { attestations: slsa }, { attestations: undefined }];
+    const waits = [];
+    const value = await readUntil(async () => answers.shift(), visible, {
+      delayMs: 5,
+      wait: async (ms) => {
+        waits.push(ms);
+      },
+    });
+    expect(value).toEqual({ attestations: slsa });
+    expect(waits).toEqual([5, 5]);
+  });
+
+  it("REQ-GEN-15/AC2: after the last attempt the answer is judged as it is, so a missing version is still refused", async () => {
+    let reads = 0;
+    const waits = [];
+    const value = await readUntil(
+      async () => {
+        reads++;
+        return undefined;
+      },
+      visible,
+      { attempts: 3, wait: async (ms) => void waits.push(ms) },
+    );
+    expect([value, reads, waits]).toEqual([undefined, 3, [10_000, 10_000]]);
   });
 });

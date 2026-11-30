@@ -536,6 +536,12 @@ describe("the release image (REQ-GEN-09)", () => {
     expect(run).toContain('docker pull "$IMAGE@$DIGEST"');
     expect(run).toContain('node scripts/image-check.mjs "$IMAGE@$DIGEST" "$VERSION"');
     expect(run).toContain("--platform linux/arm64");
+    // A second platform of a held index cannot be pulled by the index digest; arm64 runs by its manifest from it.
+    expect(run).toContain(
+      'ARM64=$(docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" | node scripts/platform-digest.mjs "$DIGEST" linux/arm64)',
+    );
+    expect(run).toContain('"$IMAGE@$ARM64" --version');
+    expect(run).not.toContain('--platform linux/arm64 "$IMAGE@$DIGEST"');
   });
 
   it("REQ-GEN-09: every step of the release workflows fails on a failure inside a pipeline", () => {
