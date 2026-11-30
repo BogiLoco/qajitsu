@@ -1,5 +1,15 @@
 # @qajitsu/agents
 
+## 0.3.1
+
+### Patch Changes
+
+- @qajitsu/core@0.3.1
+  - @qajitsu/guard@0.3.1
+  - @qajitsu/models@0.3.1
+  - @qajitsu/steps@0.3.1
+  - @qajitsu/verifier@0.3.1
+
 ## 0.3.0
 
 ### Minor Changes

@@ -3,91 +3,91 @@
   "plugins": {
     "codehost-github": {
       "package": "@qajitsu/adapter-codehost-github",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     "codehost-gitlab": {
       "package": "@qajitsu/adapter-codehost-gitlab",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     "codehost-local": {
       "package": "@qajitsu/adapter-codehost-local",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     "env-compose": {
       "package": "@qajitsu/adapter-env-compose",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     "env-remote": {
       "package": "@qajitsu/adapter-env-remote",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     "evidence-local": {
       "package": "@qajitsu/adapter-evidence-local",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     "evidence-s3": {
       "package": "@qajitsu/adapter-evidence-s3",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     "files": {
       "package": "@qajitsu/adapter-files",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     "knowledge-chroma": {
       "package": "@qajitsu/adapter-knowledge-chroma",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     "knowledge-confluence": {
       "package": "@qajitsu/adapter-knowledge-confluence",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     "knowledge-lancedb": {
       "package": "@qajitsu/adapter-knowledge-lancedb",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     "messages-webhooksite": {
       "package": "@qajitsu/adapter-messages-webhooksite",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     "publish-jira": {
       "package": "@qajitsu/adapter-publish-jira",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     "runner-api": {
       "package": "@qajitsu/adapter-runner-api",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     "runner-mobile": {
       "package": "@qajitsu/adapter-runner-mobile",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     "runner-web": {
       "package": "@qajitsu/adapter-runner-web",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     "secrets-cli": {
       "package": "@qajitsu/adapter-secrets-cli",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     "secrets-doppler": {
       "package": "@qajitsu/adapter-secrets-doppler",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     "secrets-env": {
       "package": "@qajitsu/adapter-secrets-env",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     "secrets-vault": {
       "package": "@qajitsu/adapter-secrets-vault",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     "testcases": {
       "package": "@qajitsu/adapter-testcases",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     "ticket-jira": {
       "package": "@qajitsu/adapter-ticket-jira",
-      "version": "0.3.0"
+      "version": "0.3.1"
     }
   }
 }

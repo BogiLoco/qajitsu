@@ -1,5 +1,23 @@
 # @qajitsu/cli
 
+## 0.3.1
+
+### Patch Changes
+
+- Updated dependencies [c0e71d9]
+  - @qajitsu/adapter-files@0.3.1
+  - @qajitsu/adapter-codehost-local@0.3.1
+  - @qajitsu/adapter-env-remote@0.3.1
+  - @qajitsu/adapter-evidence-local@0.3.1
+  - @qajitsu/adapter-secrets-env@0.3.1
+  - @qajitsu/agents@0.3.1
+  - @qajitsu/core@0.3.1
+  - @qajitsu/models@0.3.1
+  - @qajitsu/report@0.3.1
+  - @qajitsu/steps@0.3.1
+  - @qajitsu/toolchain@0.3.1
+  - @qajitsu/verifier@0.3.1
+
 ## 0.3.0
 
 ### Minor Changes

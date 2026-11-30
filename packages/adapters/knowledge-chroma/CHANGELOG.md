@@ -1,5 +1,11 @@
 # @qajitsu/adapter-knowledge-chroma
 
+## 0.3.1
+
+### Patch Changes
+
+- @qajitsu/core@0.3.1
+
 ## 0.3.0
 
 ### Patch Changes

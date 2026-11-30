@@ -1,5 +1,13 @@
 # @qajitsu/adapter-files
 
+## 0.3.1
+
+### Patch Changes
+
+- c0e71d9: Ticket files are written atomically (a temporary file renamed over the ticket), so a poller or the console reading a
+  ticket while its status changes never sees half a file.
+- @qajitsu/core@0.3.1
+
 ## 0.3.0
 
 ### Patch Changes
