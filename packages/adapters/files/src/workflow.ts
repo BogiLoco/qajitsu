@@ -1,4 +1,5 @@
-import { readFile, readdir, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   AdapterError,
@@ -21,8 +22,14 @@ export function createFileWorkflow(ticketsDir: string, statuses: readonly string
   const file = (ticket: TicketKey): string => join(ticketsDir, `${TicketKeySchema.parse(ticket)}.json`);
   const read = async (ticket: TicketKey): Promise<Record<string, unknown>> =>
     JSON.parse(await readFile(file(ticket), "utf8")) as Record<string, unknown>;
-  const write = (ticket: TicketKey, data: Record<string, unknown>): Promise<void> =>
-    writeFile(file(ticket), `${JSON.stringify(data, null, 2)}\n`);
+  // Written beside the ticket and renamed over it, so whoever reads the ticket meanwhile sees the old or the new file,
+  // never half of one.
+  const write = async (ticket: TicketKey, data: Record<string, unknown>): Promise<void> => {
+    const target = file(ticket);
+    const temp = `${target}.${randomUUID()}.tmp`;
+    await writeFile(temp, `${JSON.stringify(data, null, 2)}\n`);
+    await rename(temp, target);
+  };
   const rules = async (): Promise<Record<string, string[]> | undefined> => {
     try {
       const w = JSON.parse(await readFile(join(ticketsDir, "workflow.json"), "utf8")) as {
