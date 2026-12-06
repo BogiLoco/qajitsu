@@ -284,4 +284,28 @@ describe("tool versions (REQ-GEN-03/AC4)", () => {
       "msedge-beta",
     ]);
   });
+
+  it("REQ-GEN-03/AC4: Docker with its daemon stopped is installed, not missing; a project without compose only notes it", async () => {
+    const tools = await toolVersions({
+      qajitsu: "0.4.0",
+      node: "v22.12.0",
+      exec: (cmd, args) =>
+        cmd === "docker"
+          ? Promise.resolve(args[0] === "--version" ? "Docker version 24.0.6, build ed223bc" : undefined)
+          : fakeExec()(cmd, args),
+      playwright,
+    });
+    const docker = tools.find((t) => t.name === "docker");
+    expect(docker).toMatchObject({ version: undefined, needed: false });
+    expect(docker?.note).toBe("daemon not running (Docker 24.0.6 installed)");
+    expect(formatToolVersions(tools)).toMatch(/· docker +daemon not running \(Docker 24\.0\.6 installed\)/);
+    // Docker that is not installed at all keeps the plain "not found".
+    const none = await toolVersions({
+      qajitsu: "0.4.0",
+      node: "v22.12.0",
+      exec: fakeExec(["docker"]),
+      playwright,
+    });
+    expect(none.find((t) => t.name === "docker")?.note).toBeUndefined();
+  });
 });

@@ -352,6 +352,8 @@ export async function runInit(
     readonly jiraUrl?: string | undefined;
     readonly projectKey?: string | undefined;
     readonly envUrl?: string | undefined;
+    /** The project's name, the slug `qajitsu init <slug>` registers; without it, the repository folder's name. */
+    readonly name?: string | undefined;
     /** The process environment, to find provider keys by name (REQ-LLM-09/AC1). */
     readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   },
@@ -365,7 +367,8 @@ export async function runInit(
         ".qa/qa.project.yaml already exists; pass --force to replace it.",
         {},
       );
-    const d = await detectProject(io.cwd);
+    const detected = await detectProject(io.cwd);
+    const d = options.name === undefined ? detected : { ...detected, name: options.name };
     io.write(
       `Detected: ${d.codeHost.type} repository ${d.codeHost.path}; tests: ${d.testTypes.join(", ")}${d.composeFile ? `; ${d.composeFile} with ${String(d.composeServices.length)} service(s)` : ""}${d.openapi ? `; OpenAPI ${d.openapi}` : ""}\n`,
     );
@@ -438,6 +441,12 @@ export async function runInit(
     await writeFile(join(qaDir, "qa.project.yaml"), files.project, "utf8");
     await writeFile(join(qaDir, "envs", "local.yaml"), files.env, "utf8");
     if (answers.jiraType === "file") await mkdir(join(qaDir, "tickets"), { recursive: true });
+    // A compose service without a published or exposed port cannot be health-checked: --build needs it written by hand.
+    const portless = d.composeServices.filter((s) => s.port === undefined).map((s) => s.name);
+    if (d.composeFile && portless.length > 0)
+      io.write(
+        `${d.composeFile}: no port found for ${portless.join(", ")}; for --build add services and build to .qa/qa.project.yaml\n`,
+      );
     io.write(
       [
         "Created .qa/qa.project.yaml and .qa/envs/local.yaml.",

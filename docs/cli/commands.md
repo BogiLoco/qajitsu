@@ -36,7 +36,13 @@ project. Running it again changes nothing without `--force`; runs and knowledge 
 - `--yes`: do not ask; use detected values and flags
 - `--force`: relink an existing project
 - `--no-use`: do not make it the active project
-- `--jira-url <url>`, `--project-key <key>`, `--env-url <url>`: answers when `.qa/` is created
+- `--jira-url <url>`, `--project-key <key>`, `--env-url <url>`: answers when `.qa/` is created; the project key
+  defaults to the first `--jira-prefix`, and the created configuration's `project` is the slug
+
+A compose service without a published or exposed port is named with what to add: `--build` needs its `services` and
+`build` entries written by hand. A project whose `test_types` include `mobile` without a `mobile` section is not ready
+(`doctor` reports it too): nothing could start a device and every mobile case would be BLOCKED. Docker with its daemon
+stopped is reported as such, not as missing.
 
 When `.qa/` is created, `init` looks for provider keys by their names in the environment and in `.env.local`
 (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`); values
