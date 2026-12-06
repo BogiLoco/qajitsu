@@ -9,13 +9,16 @@ export interface CoverageGap {
   readonly text?: string;
 }
 
+// Stryker disable next-line MethodExpression: both sides are normalized alike, so upper case compares the same
 const normalize = (s: string): string => s.toLowerCase().replace(/\s+/g, " ").trim();
 
 /** `AC3: why` or `POST /orders: why` in out_of_scope: an exclusion on purpose, with its reason. */
 const exclusionOf = (plan: Plan, id: string): string | undefined => {
   for (const entry of plan.out_of_scope) {
     // "AC3: why" or "GET /cart-items — why": a colon or a spaced dash separates the id from the reason.
+    // Stryker disable next-line Regex: spaces before the dash end up in the id, which normalize trims
     const m = /^\s*(.+?)(?::\s+|\s+[—–-]\s+)(\S.*)$/.exec(entry);
+    // Stryker disable next-line StringLiteral: a match always has its first group; the fallback only satisfies the type
     if (m !== null && normalize(m[1] ?? "") === normalize(id)) return m[2];
   }
   return undefined;
@@ -26,7 +29,7 @@ const calls = (action: string, method: string | undefined, path: string): boolea
   const template = path
     .replace(/[.*+?^$()|[\]\\]/g, "\\$&")
     .replace(/\\?\{[^}]+\\?\}|:[A-Za-z_]\w*/g, "[^/\\s?]+");
-  const verb = method ? `${method.toUpperCase()}\\s+` : "(?:GET|POST|PUT|PATCH|DELETE)\\s+";
+  const verb = method ? `${method}\\s+` : "(?:GET|POST|PUT|PATCH|DELETE)\\s+";
   return new RegExp(`\\b${verb}${template}(?=$|[\\s?])`, "i").test(action);
 };
 
@@ -74,6 +77,7 @@ export function coverageMatrix(
     };
     const cases = plan.cases
       .filter((c) =>
+        // Stryker disable next-line ConditionalExpression: only an ac source has an id, so the kind test cannot change the answer
         c.source.some((s) => (s.kind === "ac" && s.id === id) || (s.kind === "quote" && quoted(s.text))),
       )
       .map((c) => c.id);
@@ -147,6 +151,7 @@ export function formatCoverageGaps(gaps: readonly CoverageGap[]): string {
     ...gaps.map((g) =>
       g.kind === "criterion" ? `  ? ${g.id} "${g.text ?? ""}"` : `  ? ${g.id} changed in the diff`,
     ),
+    // Stryker disable next-line OptionalChaining,StringLiteral: gaps is not empty here; the fallback only satisfies the type
     `  Add a case, or exclude each on purpose in out_of_scope with a reason, e.g. "${gaps[0]?.id ?? "AC1"}: why".`,
   ].join("\n");
 }
