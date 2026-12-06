@@ -41,6 +41,11 @@ overrides:
   "body-parser@>=2.0.0 <2.4.0": ^2.4.0
   # GHSA-mrwp-f3q8-3g9p (high), via appium > axios; a patch release of the same line.
   follow-redirects: ^1.16.2
+  # GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f (high), dev tooling only: via
+  # @stryker-mutator/core > execa; argument and command injection on Windows. 7.1.1 is the patched 7.x.
+  "cross-spawn@>=7.0.0 <7.1.1": ^7.1.1
+  # GHSA-37g9-w4hg-h9qr (high), via appium and runner-mobile > webdriverio > webdriver; a patch of the same 8.x line.
+  "ws@>=8.0.0 <8.23.0": ^8.23.0
 
 # @lancedb/lancedb lists its own embedding helpers as optional dependencies; QAJitsu embeds through the models layer
 # (REQ-KNOW-08), and @huggingface/transformers would pull onnxruntime-node with an install script.
