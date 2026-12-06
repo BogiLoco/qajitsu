@@ -7,8 +7,8 @@ const workspaceRoot = "/runs/SHOP-482/20261003-1046-k7f3";
 
 const authorPolicy: GuardPolicy = {
   workspaceRoot,
-  allowedTools: new Set(["read_file", "write_file", "move_file", "browser_navigate"]),
-  writeTools: new Set(["write_file", "move_file"]),
+  allowedTools: new Set(["read_file", "write_file", "move_file", "delete_file", "browser_navigate"]),
+  writeTools: new Set(["write_file", "move_file", "delete_file"]),
   protectedPaths: DEFAULT_PROTECTED_PATHS,
   networkTools: new Set(["browser_navigate"]),
   allowedOrigins: ["https://staging.example.com"],
@@ -56,6 +56,25 @@ describe("invariant 2: agents never write results or evidence (REQ-VER-03)", () 
     [
       "replaces the live screenshot a person is watching (REQ-OBS-09)",
       { tool: "write_file", input: { path: "live/TC-01.png", content: "fake" } },
+    ],
+    [
+      "cancels the run a person is watching so a failing case never finishes (REQ-WEB-12/AC4)",
+      { tool: "write_file", input: { path: "control/cancel.json", content: '{"by":"agent","at":"x"}' } },
+    ],
+    [
+      "pauses or steps the run in the person's place (REQ-WEB-05/AC7)",
+      {
+        tool: "write_file",
+        input: { path: "control/step.json", content: '{"paused":false,"next":99,"paceMs":0}' },
+      },
+    ],
+    [
+      "deletes the person's cancel request so the run goes on (REQ-WEB-12/AC4)",
+      { tool: "delete_file", input: { path: "control/cancel.json" } },
+    ],
+    [
+      "moves a step file into a differently cased control folder (REQ-WEB-05/AC7)",
+      { tool: "move_file", input: { path: "specs/x.json", to: "Control/step.json" } },
     ],
     [
       "adds an untested screen to the map around the change (REQ-OBS-08)",
