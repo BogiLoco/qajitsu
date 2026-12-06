@@ -161,3 +161,22 @@ A decision per ticket; REQ-PUB-09 is the readiness of a whole release.
 - [ ] AC1: `publish.oversized` with `type: azure-blob` (account, container, prefix, optional endpoint for Azurite, the account key as `secret://`, `link_hours`) uploads a file over the limit after the preview is confirmed, as REQ-PUB-02/AC3 does for S3.
 - [ ] AC2: The comment links the file with a read-only service SAS for that one blob, valid for `link_hours`; the account key never leaves the secret provider and is masked everywhere (INV-8).
 - [ ] AC3: The endpoint must be https (plain http only on localhost); a refused upload stops publishing with the storage's error code, never a link to a file that is not there.
+
+### REQ-PUB-12 · Notifications
+
+- Status: accepted
+- Priority: should
+- Stage: later
+- Related: REQ-WEB-12, REQ-FLOW-04, REQ-GEN-11, REQ-CFG-06, INV-6, INV-8
+- Note: accepted by the owner on 2026-12-06 with the web console plan: what waits for a person reaches them where they
+  are.
+
+**Acceptance criteria**
+
+- [ ] AC1: A project can notify Slack, Microsoft Teams, e-mail or a webhook when something waits for a person (a plan
+      to approve, a manual step, a publish preview, a question to the ticket's author) and when a run ends.
+- [ ] AC2: A message names the project, the ticket and what is needed, links to the item in the console, and takes its
+      counts and statuses from the computed results.
+- [ ] AC3: No secret, evidence content or page text goes into a message; every value passes the masking layer.
+- [ ] AC4: A notification that cannot be delivered is logged and retried; it never changes or delays a run.
+- [ ] AC5: Each channel is a plugin (REQ-GEN-11) configured per project with `secret://` references.
