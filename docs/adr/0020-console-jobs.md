@@ -92,7 +92,7 @@ This is how things work today (read from the code):
 
 7. **The live screen is a transient file of the trusted parent, never evidence.** For web cases the trusted parent
    (ADR-0004) starts a CDP screencast of the page it already drives. For mobile it uses the device's screen stream where
-   Appium offers one, and otherwise the step screenshots. It writes only the newest frame to `<run>/live/<case>.jpg`
+   Appium offers one, and otherwise the step screenshots. It writes only the newest frame to `<run>/live/<case>.frame.png`
    (atomic rename, roughly 2–5 frames per second), next to the existing `live/<case>.png`.
    - Masking: a frame is masked before it is written, with black boxes over the `secretFields` the screenshots already
      hide (REQ-EXEC-67/AC4). A frame that cannot be masked (for example, the field boxes cannot be read) is dropped. The
@@ -143,6 +143,40 @@ This is how things work today (read from the code):
   restart.
 - **Polling JSON with an inline script** (today's `qj watch`). This needs `'unsafe-inline'`, which ADR-0019 forbids for
   console pages.
+
+## Decisions settled for stage A1 (2026-12-06)
+
+The plan of stage A1 (`docs/architecture/console-a1-plan.md`) settles what this ADR left open:
+
+1. **Masking job output:** one masker per job process, at the source. Commands take `ports.masker`; in job mode `bin.ts`
+   creates it, so values registered at runtime (session tokens, codes) are masked before they reach `output.log`. The
+   console masks again on display with the built-in patterns and never resolves a secret. At the end the child runs the
+   secret scan over `output.log` and redacts any hit before it writes `end`.
+2. **Live screen:** Chromium CDP screencast, PNG frames with black boxes drawn with `pngjs` (already a dependency). The
+   box of every secret field is read before and after each frame; a frame whose boxes cannot be read or moved is
+   dropped. Firefox and WebKit show the labelled latest screenshot; mobile uses the masked screenshot about once a
+   second. Frames are written only in job mode or with a live option (`--cases`, `--step`, `--headed`), never when `CI`
+   is set, so opening a page never changes what a run does (REQ-WEB-05/AC5).
+3. **Liveness:** the child writes `state.json` with its own `pid` every 5 s. A job is alive when `job.json`'s pid equals
+   `state.pid`, the pid is alive and the heartbeat is under 30 s old; no `end` and a dead pid is interrupted; a live pid
+   with a stale heartbeat is "not responding" and is stopped only after the person confirms. Cancel escalates to
+   SIGTERM after 60 s and SIGKILL 15 s later, only to a job alive by this rule.
+4. **Machine limit:** at most 2 live jobs that drive a browser or device (run, resume, explore) and 6 jobs in total,
+   counted over every project; `qj console --max-jobs` changes the total. Over the limit the console refuses and names
+   the running jobs; it never queues.
+5. **Sign-in for `qj watch` and the self-test:** the console writes `<qjHome>/console.json` (port, path, pid; 0600, no
+   token); `qj console --signin-url` creates a one-time token file valid for 60 s that the console accepts once.
+6. **Terminal-only prompts:** `CommandIO.mode` is `terminal` or `job`. In job mode manual steps keep their `manual/`
+   channel, `qj plan` skips its interactive loop (the console's review page is that loop), and every other question is a
+   form.
+7. **Form values** become `--opt=value` arguments checked with the CLI's own schemas; URLs are checked against the
+   allowlist first.
+8. **`live.js`** ships as a string constant in the CLI package, so a clean install from the registry serves it.
+9. **Cancel before execution** makes the chosen cases NOT_RUN ("cancelled by <user>"); fetch, plan, publish and bug jobs
+   carry no statuses and are stopped with SIGTERM at once.
+10. **A cancel never yields PASSED, but it is not always BLOCKED:** an attempt aborted during a retry of a case that
+    already failed an assertion is FAILED (REQ-VER-02/AC4). A new verifier gate fails every cancelled run, which also
+    forces the non-zero exit code and refuses publishing, whatever `run.json` says.
 
 ## Consequences
 
