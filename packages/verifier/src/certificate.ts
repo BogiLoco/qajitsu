@@ -70,6 +70,11 @@ export function certificateSubject(path: string, data: Uint8Array): CertificateS
   };
 }
 
+/** Subjects in name order. Names are unique paths, so two names are never equal. */
+const byName = (a: CertificateSubject, b: CertificateSubject): number =>
+  // Stryker disable next-line EqualityOperator: names are unique, so "<" and "<=" order them alike
+  a.name < b.name ? -1 : 1;
+
 /**
  * Merkle root over the subjects (REQ-VER-15/AC4), as in RFC 6962: leaves sorted by name, a leaf is
  * `SHA-256(0x00 ‖ name ‖ 0x00 ‖ sha256 hex ‖ 0x00 ‖ bytes)`, a node `SHA-256(0x01 ‖ left ‖ right)`, the left part the
@@ -80,7 +85,7 @@ export function certificateSubject(path: string, data: Uint8Array): CertificateS
  */
 export function merkleRoot(subjects: readonly CertificateSubject[]): string {
   const leaves = [...subjects]
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    .sort(byName)
     .map((s) =>
       hash(
         Uint8Array.of(0),
@@ -93,6 +98,7 @@ export function merkleRoot(subjects: readonly CertificateSubject[]): string {
     );
   const tree = (nodes: readonly Buffer[]): Buffer => {
     if (nodes.length === 0) return hash("");
+    // Stryker disable next-line StringLiteral: one node is always there; the fallback only satisfies the type
     if (nodes.length === 1) return nodes[0] ?? hash("");
     let k = 1;
     while (k * 2 < nodes.length) k *= 2;
@@ -138,7 +144,7 @@ export function certificateStatement(
     Record<string, unknown>
   >,
 ): CertificateStatement {
-  const sorted = [...subjects].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const sorted = [...subjects].sort(byName);
   return {
     _type: STATEMENT_TYPE,
     subject: sorted,
@@ -202,7 +208,9 @@ export function certificateCoverage(
 /** A run-relative path with no `..` segment, no absolute start and no backslash or NUL. */
 export function safeRunPath(name: string): boolean {
   return (
+    // Stryker disable next-line ConditionalExpression,LogicalOperator,StringLiteral,MethodExpression: the empty-segment rule below also refuses "" and a leading "/"; these stay as the readable first line of defence
     name !== "" &&
+    // Stryker disable next-line MethodExpression,BooleanLiteral: a leading "/" makes an empty first segment, which the rule below refuses
     !name.startsWith("/") &&
     !/^[A-Za-z]:/.test(name) &&
     !/[\\\0]/.test(name) &&
@@ -270,6 +278,7 @@ export function checkCertificate(
       missing: [],
       problems: [
         ...problems,
+        // Stryker disable next-line StringLiteral: a failed parse always has an issue; the fallback only satisfies the type
         `the statement does not match the certificate schema: ${issue ? `${issue.path.join(".")}: ${issue.message}` : ""}`,
       ],
     };
@@ -291,11 +300,15 @@ export function checkCertificate(
       continue;
     }
     const content = certifiedContent(s.name, data);
+    // The size and the digest each catch a grown, cut or changed file; the size test also names the rule.
+    // Stryker disable next-line ConditionalExpression: the size check below refuses a grown exact file on its own
     const part = s.annotations.prefix === true ? content.subarray(0, s.annotations.bytes) : content;
+    // Stryker disable ConditionalExpression: the digest refuses any file whose size differs
     const sizeOk =
       s.annotations.prefix === true
         ? content.byteLength >= s.annotations.bytes
         : content.byteLength === s.annotations.bytes;
+    // Stryker restore ConditionalExpression
     if (!sizeOk || hash(part).toString("hex") !== s.digest.sha256) changed.push(s.name);
     else if (s.name === "report/report.html") {
       // The certificate section is outside the hash, so only the exact stamp of this certificate may stand there.
@@ -310,7 +323,8 @@ export function checkCertificate(
                 keyId: signature.keyid,
               }),
             ]
-          : []),
+          : // Stryker disable next-line ArrayDeclaration: without a signature the check has already failed
+            []),
       ];
       if (block !== undefined && !allowed.includes(block)) changed.push(s.name);
     }

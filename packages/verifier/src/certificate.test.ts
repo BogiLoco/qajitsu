@@ -1,4 +1,4 @@
-import { createPublicKey, generateKeyPairSync } from "node:crypto";
+import { createHash, createPublicKey, generateKeyPairSync, verify } from "node:crypto";
 import {
   CERTIFICATE_PREDICATE_TYPE,
   STATEMENT_TYPE,
@@ -7,6 +7,7 @@ import {
 } from "@qajitsu/core";
 import { describe, expect, it } from "vitest";
 import {
+  certificateCoverage,
   certificateId,
   certificateScope,
   certificateStatement,
@@ -233,5 +234,129 @@ describe("test certificate (REQ-VER-15)", () => {
     );
     expect(read).toEqual([]);
     expect(check.problems).toEqual(['unsafe file name in the certificate: "../../etc/passwd"']);
+  });
+
+  it("REQ-VER-15/AC9: files added after the certificate are named in order; journals that grew are reported with how much", () => {
+    const files = runFiles();
+    files.set("journal/agents.jsonl", enc("{}\n"));
+    const statement = certificateStatement(
+      [...files].map(([p, d]) => certificateSubject(p, d)),
+      { ticket: "DEMO-1", runId: "r", issuedAt: "2026-10-22T10:00:00.000Z" },
+    );
+    const now = new Map(files);
+    now.set("journal/events.jsonl", enc('{"event":"a"}\n{"b"}\n'));
+    now.set("report/matrix.md", enc("| TC-01 | PASSED |\n| TC-02 | PASSED |\n"));
+    now.delete("journal/agents.jsonl");
+    const paths = [...now.keys(), "report/z.md", "report/a.md", "run.json", "README.txt"];
+    expect(certificateCoverage(statement, paths, (p) => now.get(p), new Set(["README.txt"]))).toStrictEqual({
+      added: ["report/a.md", "report/z.md"],
+      // A grown exact file is a change for checkCertificate, not growth; a journal that is gone did not grow.
+      grown: [{ name: "journal/events.jsonl", bytes: 6 }],
+    });
+    expect(
+      certificateCoverage(statement, [...files.keys(), "README.txt"], (p) => files.get(p)),
+    ).toStrictEqual({
+      added: ["README.txt"],
+      grown: [],
+    });
+  });
+
+  it("REQ-VER-15/AC4: the Merkle root is the documented tree, whatever order the files come in", () => {
+    const h = (...parts: (string | Uint8Array)[]) => {
+      const x = createHash("sha256");
+      for (const p of parts) x.update(p);
+      return x.digest();
+    };
+    const zero = Uint8Array.of(0);
+    const leaf = (name: string, data: string) =>
+      h(zero, name, zero, h(data).toString("hex"), zero, String(Buffer.byteLength(data)));
+    const node = (a: Buffer, b: Buffer) => h(Uint8Array.of(1), a, b);
+    const subject = (name: string, data: string) => certificateSubject(name, enc(data));
+    const [a, b, c] = [subject("a.md", "A"), subject("b.md", "BB"), subject("c.md", "CCC")];
+    expect(merkleRoot([])).toBe(h("").toString("hex"));
+    expect(merkleRoot([b])).toBe(leaf("b.md", "BB").toString("hex"));
+    const two = node(leaf("a.md", "A"), leaf("b.md", "BB")).toString("hex");
+    expect(merkleRoot([b, a])).toBe(two);
+    // Three leaves split at the largest power of two below three: (a b) c.
+    const three = node(node(leaf("a.md", "A"), leaf("b.md", "BB")), leaf("c.md", "CCC")).toString("hex");
+    expect(merkleRoot([c, a, b])).toBe(three);
+    expect(merkleRoot([b, c, a])).toBe(three);
+  });
+
+  it("REQ-VER-15/AC2+AC5: the signature is over the standard DSSE encoding and the id over the decoded payload", () => {
+    const files = runFiles();
+    const { envelope, key } = certify(files);
+    const payload = Buffer.from(envelope.payload, "base64");
+    const pae = Buffer.concat([
+      Buffer.from(
+        `DSSEv1 ${String(envelope.payloadType.length)} ${envelope.payloadType} ${String(payload.length)} `,
+      ),
+      payload,
+    ]);
+    const sig = Buffer.from(envelope.signatures[0]?.sig ?? "", "base64");
+    expect(verify(null, pae, createPublicKey(key), sig)).toBe(true);
+    expect(certificateId(envelope)).toBe(
+      `qjc-${createHash("sha256").update(payload).digest("hex").slice(0, 20)}`,
+    );
+  });
+
+  it("REQ-VER-15/AC1+AC3: scope prefixes count only at the start of a path; a drive letter only at the start is unsafe", () => {
+    expect(
+      [
+        "x/env/a",
+        "old/repos/shop/a.ts",
+        "x/journal/a.jsonl",
+        "journal/a.jsonl.bak",
+        "x/logs/a.log",
+        "logs/a.log.1",
+      ].map(certificateScope),
+    ).toEqual(["exact", "exact", "exact", "exact", "exact", "exact"]);
+    expect(safeRunPath("logs/a:b.log")).toBe(true);
+  });
+
+  it("REQ-VER-15/AC7: only report.html has its certificate section left out; elsewhere a section is plain content", () => {
+    const stamped = `<p>x</p>${renderCertificateBlock({ id: "qjc-0", merkleRoot: "0".repeat(64), keyId: "k" })}`;
+    expect(certificateSubject("report/notes.html", enc(stamped)).annotations.bytes).toBe(
+      enc(stamped).byteLength,
+    );
+    const files = runFiles();
+    files.set("report/notes.html", enc(stamped));
+    files.set("report/report.html", enc("<h1>DEMO-1</h1><p>no section at all</p>"));
+    const { envelope, key } = certify(files);
+    expect(checkCertificate(envelope, [createPublicKey(key)], (p) => files.get(p))).toMatchObject({
+      changed: [],
+      missing: [],
+      problems: [],
+    });
+  });
+
+  it("REQ-VER-15/AC3: a refused envelope reports no files, and both type fields must match", () => {
+    const files = runFiles();
+    const { envelope, key } = certify(files);
+    const trusted = [createPublicKey(key)];
+    const read = (p: string) => files.get(p);
+    const unsigned = (json: string) => ({
+      ...envelope,
+      payload: Buffer.from(json).toString("base64"),
+      signatures: [],
+    });
+    const statement = JSON.parse(Buffer.from(envelope.payload, "base64").toString("utf8")) as Record<
+      string,
+      unknown
+    >;
+    const outcomes = [
+      checkCertificate({ ...envelope, payloadType: "text/plain" }, trusted, read),
+      checkCertificate(unsigned("{"), trusted, read),
+      checkCertificate(unsigned("null"), trusted, read),
+      checkCertificate(unsigned(JSON.stringify({ ...statement, predicateType: "other" })), trusted, read),
+      checkCertificate(unsigned(JSON.stringify({ ...statement, _type: "other" })), trusted, read),
+      checkCertificate(unsigned(JSON.stringify({ ...statement, subject: [{ name: "x" }] })), trusted, read),
+    ];
+    for (const o of outcomes) expect([o.changed, o.missing]).toEqual([[], []]);
+    expect(outcomes.slice(2, 5).map((o) => o.problems.at(-1))).toEqual([
+      "not a QAJitsu test certificate",
+      "not a QAJitsu test certificate",
+      "not a QAJitsu test certificate",
+    ]);
   });
 });

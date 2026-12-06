@@ -59,8 +59,8 @@ export interface StampOptions {
   readonly noEku?: boolean;
   /** PKIStatus to answer with (2 = rejection). */
   readonly status?: number;
-  /** Issue the TSA certificate from an intermediate CA carried in the token (expired when `expired`). */
-  readonly intermediate?: "valid" | "expired";
+  /** Issue the TSA certificate from an intermediate CA carried in the token (expired, or valid only from an hour later). */
+  readonly intermediate?: "valid" | "expired" | "future";
   /** Carry no certificate in the token. */
   readonly noCerts?: boolean;
   /** Carry bytes that are no certificate next to the TSA's. */
@@ -103,13 +103,18 @@ export function createFakeTsa(now = new Date("2026-10-03T10:46:00Z")) {
     ca: true,
   });
   const mid = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-  const intermediate = (expired: boolean) =>
+  const intermediate = (validity: "valid" | "expired" | "future") =>
     certificate({
       serial: 4,
       issuer: "Fake TSA Root",
       subject: "Fake TSA Intermediate",
-      from: expired ? new Date(from.getTime() - 86_400_000) : from,
-      to: expired ? new Date(now.getTime() - 3_600_000) : to,
+      from:
+        validity === "expired"
+          ? new Date(from.getTime() - 86_400_000)
+          : validity === "future"
+            ? new Date(now.getTime() + 3_600_000)
+            : from,
+      to: validity === "expired" ? new Date(now.getTime() - 3_600_000) : to,
       publicKey: mid.publicKey,
       signer: ca.privateKey,
       ca: true,
@@ -130,8 +135,9 @@ export function createFakeTsa(now = new Date("2026-10-03T10:46:00Z")) {
     eku: tsaCert(true),
     noEku: tsaCert(false),
     viaMid: tsaCert(true, true),
-    mid: intermediate(false),
-    expiredMid: intermediate(true),
+    mid: intermediate("valid"),
+    expiredMid: intermediate("expired"),
+    futureMid: intermediate("future"),
   };
   let serial = 100;
   const stamp = (request: Buffer, o: StampOptions = {}): Buffer => {
@@ -159,7 +165,10 @@ export function createFakeTsa(now = new Date("2026-10-03T10:46:00Z")) {
       der.seq(der.oid(OID.contentType), der.set(der.oid(o.contentType ?? OID.tstInfo))),
       der.seq(der.oid(OID.messageDigest), der.set(der.octets(createHash("sha256").update(tst).digest()))),
     );
-    const sig = sign("sha256", attrs, o.wrongKey ? other.privateKey : tsa.privateKey);
+    // A named ECDSA algorithm with SHA-384 or SHA-512 is signed with that hash, so the token is consistent.
+    const sigHash =
+      o.sigAlg === OID.ecdsaSha384 ? "sha384" : o.sigAlg === OID.ecdsaSha512 ? "sha512" : "sha256";
+    const sig = sign(sigHash, attrs, o.wrongKey ? other.privateKey : tsa.privateKey);
     if (o.tamper)
       tst = Buffer.from(tst.toString("latin1").replace(genTime, genTime.replace(/^\d{4}/, "2030")), "latin1");
     const signer = der.seq(
@@ -181,7 +190,15 @@ export function createFakeTsa(now = new Date("2026-10-03T10:46:00Z")) {
               0,
               Buffer.concat([
                 o.intermediate !== undefined ? issued.viaMid : o.noEku ? issued.noEku : issued.eku,
-                ...(o.intermediate ? [o.intermediate === "expired" ? issued.expiredMid : issued.mid] : []),
+                ...(o.intermediate
+                  ? [
+                      o.intermediate === "expired"
+                        ? issued.expiredMid
+                        : o.intermediate === "future"
+                          ? issued.futureMid
+                          : issued.mid,
+                    ]
+                  : []),
                 ...(o.junkCert ? [der.seq(der.int(7))] : []),
               ]),
             ),
@@ -190,7 +207,7 @@ export function createFakeTsa(now = new Date("2026-10-03T10:46:00Z")) {
     );
     return der.seq(der.seq(der.int(0)), der.seq(der.oid(OID.signedData), der.ctx(0, signedData)));
   };
-  return { caPem: pem(caCert), tsaPem: pem(issued.eku), stamp };
+  return { caPem: pem(caCert), tsaPem: pem(issued.eku), from, to, stamp };
 }
 
 /**
