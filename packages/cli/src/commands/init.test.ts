@@ -380,3 +380,77 @@ describe("start with an API key only (REQ-LLM-09/AC1+AC4)", () => {
     expect((await configOf(bare)).models.providers["litellm"]).toBeUndefined();
   });
 });
+
+describe("init as a new user meets it (REQ-GEN-03/AC3, REQ-PRJ-02/AC2)", () => {
+  it("REQ-PRJ-02/AC2: the generated configuration takes the project name and Jira key from init's arguments", async () => {
+    const repo = await otherProject();
+    const r = await run(repo, [
+      "init",
+      "vets",
+      "--yes",
+      "--jira-prefix",
+      "vet",
+      "--env-url",
+      "http://localhost:8080",
+    ]);
+    expect(r.err).toBe("");
+    const config = parseProjectConfig(parse(await readFile(join(repo, ".qa", "qa.project.yaml"), "utf8")));
+    // The folder is Pet-Clinic; the project is the one the user named, its key the prefix the user gave.
+    expect(config.project).toBe("vets");
+    expect(config.jira.project_key).toBe("VET");
+  });
+
+  it("REQ-GEN-03/AC3: compose services without a port are named with what --build still needs", async () => {
+    const home = await mkdtemp(join(tmpdir(), "qj-init-"));
+    dirs.push(home);
+    const app = join(home, "shop");
+    await mkdir(app, { recursive: true });
+    await writeFile(join(app, "docker-compose.yml"), "services:\n  api:\n    image: node:22-alpine\n");
+    const r = await run(app, ["init", "shop", "--yes", "--env-url", "http://localhost:3000"]);
+    expect(r.out).toContain(
+      "docker-compose.yml: no port found for api; for --build add services and build to .qa/qa.project.yaml",
+    );
+    expect(parse(await readFile(join(app, ".qa", "qa.project.yaml"), "utf8"))).not.toHaveProperty("services");
+  });
+
+  it("REQ-GEN-03/AC2: mobile tests without a mobile section are not ready, in init and in doctor", async () => {
+    const home = await mkdtemp(join(tmpdir(), "qj-init-"));
+    dirs.push(home);
+    const app = join(home, "org", "mobile-app");
+    await mkdir(join(app, "android"), { recursive: true });
+    const r = await run(app, ["init", "mobile-app", "--yes", "--env-url", "http://127.0.0.1:9000"]);
+    const missing =
+      "mobile: test_types lists mobile but .qa/qa.project.yaml has no mobile section; mobile cases would be BLOCKED";
+    expect(r.out).toMatch(/NOT READY:[\s\S]*✘ mobile: test_types lists mobile/);
+    expect(r.out).toContain(missing.slice("mobile: ".length));
+    expect(r.exitCode).toBe(2);
+    expect((await run(app, ["doctor"])).out).toContain(`✘ ${missing}`);
+  });
+
+  it("REQ-GEN-03/AC4: Docker installed with its daemon stopped is not reported as missing", async () => {
+    const repo = await otherProject();
+    const noDaemon = (cmd: string, args: readonly string[]) =>
+      Promise.resolve(
+        cmd !== "docker"
+          ? "1.0.0"
+          : args[0] === "--version"
+            ? "Docker version 24.0.6, build ed223bc"
+            : args[0] === "compose"
+              ? "v2.23.0"
+              : undefined,
+      );
+    const r = await run(
+      repo,
+      ["init", "pet-clinic", "--yes", "--env-url", "http://localhost:8080"],
+      undefined,
+      {},
+      noDaemon,
+    );
+    expect(r.out).toContain(
+      "✘ docker: Docker 24.0.6 is installed but its daemon is not running (needed by --build); start Docker",
+    );
+    const doctor = await run(repo, ["doctor"], undefined, {}, noDaemon);
+    expect(doctor.out).toMatch(/✘ docker +daemon not running \(Docker 24\.0\.6 installed\)/);
+    expect(doctor.out).not.toContain("docker is not available");
+  });
+});

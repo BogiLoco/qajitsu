@@ -665,7 +665,8 @@ qj init shop --qa-dir ./.qa               # links an existing .qa/ folder instea
 qj init bank --qa-dir ~/code/bank/.qa --jira-prefix BANK --jira-prefix PAY --no-use
 ```
 
-- `--jira-prefix KEY` (repeatable) lets a ticket key choose the project: `qj fetch BANK-12` runs in `bank`.
+- `--jira-prefix KEY` (repeatable) lets a ticket key choose the project: `qj fetch BANK-12` runs in `bank`. When
+  `init` creates `.qa/`, the first prefix is also the Jira project key.
 - `--no-use` registers without making it the active project; `--force` relinks an existing project (runs and the
   knowledge base stay); `--yes` never asks (CI).
 - `init` ends with the readiness check: exit `0` ready, `2` registered but something is missing (listed), `3` error.

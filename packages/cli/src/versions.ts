@@ -27,6 +27,18 @@ export interface ToolVersion {
   readonly why?: string | undefined;
   /** How to install it when it is missing. */
   readonly install?: string | undefined;
+  /** Why there is no version although the tool is installed, e.g. Docker with its daemon stopped. */
+  readonly note?: string | undefined;
+}
+
+/**
+ * The Docker client's version from `docker --version`, to tell a stopped daemon from a missing Docker.
+ *
+ * @param exec - The way to ask the tool.
+ * @returns The client version, or undefined when Docker is not installed.
+ */
+export async function dockerClientVersion(exec: VersionExec): Promise<string | undefined> {
+  return first(await exec("docker", ["--version"]), /Docker version ([\w.+-]+?),?(?:\s|$)/);
 }
 
 /** Playwright and its browsers: the package version, each browser's version and whether it is installed. */
@@ -130,6 +142,11 @@ export async function toolVersions(input: {
   const android = config?.mobile?.android !== undefined;
   const appium = config?.mobile !== undefined && config.mobile.appium.url === undefined;
   const ios = config?.mobile?.ios !== undefined && config.mobile.ios.farm === undefined;
+  const dockerServer = first(
+    await exec(docker)("docker", ["version", "--format", "{{.Server.Version}}"]),
+    /^([\w.+-]+)/,
+  );
+  const dockerClient = dockerServer === undefined ? await dockerClientVersion(exec(docker)) : undefined;
   const out: ToolVersion[] = [
     { name: "qajitsu", version: input.qajitsu, needed: true },
     ...imageVersion(input.env ?? process.env),
@@ -153,10 +170,8 @@ export async function toolVersions(input: {
     },
     {
       name: "docker",
-      version: first(
-        await exec(docker)("docker", ["version", "--format", "{{.Server.Version}}"]),
-        /^([\w.+-]+)/,
-      ),
+      version: dockerServer,
+      note: dockerClient === undefined ? undefined : `daemon not running (Docker ${dockerClient} installed)`,
       needed: docker,
       why: "--build with compose services",
       install: "qj setup --only docker",
@@ -281,6 +296,7 @@ export function formatToolVersions(
     ...tools.map((t) => {
       const name = t.name.padEnd(width);
       if (t.version !== undefined) return `  ✔ ${name}  ${t.version}`;
+      if (t.note !== undefined) return `  ${t.needed ? "✘" : "·"} ${name}  ${t.note}`;
       const above = t.needed ? reportedAbove(t.name) : undefined;
       // REQ-GEN-08/AC1: a missing tool a check already reported is not repeated with its install command.
       if (above !== undefined) return `  ✘ ${name}  not found (see ${above} above)`;
