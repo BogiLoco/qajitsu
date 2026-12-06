@@ -94,9 +94,10 @@ The tester can look inside a run when they want to; by default the progress view
 - [ ] AC6: The screen of a web or mobile case is shown live (a screencast of the browser, also without a window, and of
       the emulator), masked like screenshots; when no live picture can be had, the latest screenshot is shown and
       labelled as such.
-- [ ] AC7: Pause, next step and a slower pace are buttons for a run of one case and for an exploratory session, with
-      the same effect as `--step` and `--slow-mo`; a run of several cases offers pause and cancel only.
-- [ ] AC8: `qj watch` opens the console's live view of the run; live results stay labelled preliminary until the
+- [ ] AC7: Pause, next step and a slower pace are buttons for a run of one case and for an exploratory session: next
+      step works as `--step`, the slower pace waits between steps (`--slow-mo` stays a delay per browser action set at
+      launch); a run of several cases offers pause before the next case and cancel.
+- [ ] AC8: `qj watch` opens the console's live view of the run instead of a server of its own; live results stay labelled preliminary until the
       verdict is computed, and a stopped or stalled run is shown as stopped, never as passed (REQ-OBS-09).
 
 ### REQ-WEB-06 · Environment management screen
@@ -211,7 +212,8 @@ the decisions the CLI asks for.
 - [ ] AC3: Jobs of different projects run at the same time; within a project the CLI's run locks apply, and starting
       work that is already running is refused with the reason instead of running it twice.
 - [ ] AC4: Cancel stops a job through the run's own cancel path and the run ends BLOCKED or NOT_RUN with the reason,
-      never PASSED; when the console stops or restarts, its running jobs are shown as interrupted with resume offered.
+      never PASSED; `qj cancel` does the same from a terminal. Jobs outlive a console restart and are shown again; a
+      job whose process died is shown as interrupted with resume offered.
 - [ ] AC5: The ticket page shows the stages (fetch, plan, approve, run, audit, publish) with the state of each, read
       from the run records, and one next step to take.
 - [ ] AC6: What the CLI asks a person is a form: a manual step the run waits for (as `qj answer`), the publish preview
