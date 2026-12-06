@@ -75,10 +75,12 @@ After approval the execute stage plays as an automatic fight that is the progres
 
 ### REQ-WEB-05 · Run details: live steps and logs
 
-- Status: proposed
+- Status: accepted
 - Priority: should
 - Stage: 5
-- Related: REQ-WEB-01, REQ-OBS-02, REQ-EVD-02, REQ-CFG-06
+- Related: REQ-WEB-01, REQ-WEB-12, REQ-OBS-02, REQ-OBS-09, REQ-EXEC-16, REQ-EVD-02, REQ-CFG-06, INV-1
+- Note: accepted by the owner on 2026-12-06 with the web console plan (AC6–AC8 added): watching a run in the console
+  after starting it there.
 
 The tester can look inside a run when they want to; by default the progress view stays simple.
 
@@ -89,13 +91,22 @@ The tester can look inside a run when they want to; by default the progress view
 - [ ] AC3: Logs per run, per case and per service, with filtering by level and text search, and download.
 - [ ] AC4: Every value shown passes the masking layer (REQ-CFG-06); secrets are never displayed.
 - [ ] AC5: Opening or closing the panel has no effect on the run.
+- [ ] AC6: The screen of a web or mobile case is shown live (a screencast of the browser, also without a window, and of
+      the emulator), masked like screenshots; when no live picture can be had, the latest screenshot is shown and
+      labelled as such.
+- [ ] AC7: Pause, next step and a slower pace are buttons for a run of one case and for an exploratory session: next
+      step works as `--step`, the slower pace waits between steps (`--slow-mo` stays a delay per browser action set at
+      launch); a run of several cases offers pause before the next case and cancel.
+- [ ] AC8: `qj watch` opens the console's live view of the run instead of a server of its own; live results stay labelled preliminary until the
+      verdict is computed, and a stopped or stalled run is shown as stopped, never as passed (REQ-OBS-09).
 
 ### REQ-WEB-06 · Environment management screen
 
-- Status: proposed
+- Status: accepted
 - Priority: should
 - Stage: 6
-- Related: REQ-ENV-01, REQ-ENV-02, REQ-ENV-04, REQ-ENV-10, REQ-CFG-07
+- Related: REQ-ENV-01, REQ-ENV-02, REQ-ENV-04, REQ-ENV-10, REQ-CFG-07, REQ-WEB-13
+- Note: accepted by the owner on 2026-12-06 with the web console plan.
 
 **Acceptance criteria**
 
@@ -178,3 +189,130 @@ which are cheap, and why, before the monthly budget runs out.
 - [ ] AC3: Every number is computed by code from the run records (REQ-FLOW-06, REQ-LLM-11) and links to the runs behind it; a cost that cannot be priced shows as unknown, never as zero.
 - [ ] AC4: Views can be compared over time (week, month, release) and filtered by project, component, label and model; the same numbers can be exported (CSV, XLSX).
 - [ ] AC5: The view only describes: nothing in it changes a status, a plan or a budget; changing a budget is the matching config change, done explicitly.
+
+### REQ-WEB-12 · Run the pipeline from the console
+
+- Status: accepted
+- Priority: must
+- Stage: 5
+- Related: REQ-WEB-01, REQ-WEB-05, REQ-WEB-07, REQ-FLOW-09, REQ-PRJ-04, REQ-EXEC-11, REQ-PUB-01, REQ-PUB-07, INV-1, INV-3, INV-9, ADR-0019
+- Note: accepted by the owner on 2026-12-06: everything `qj` does for a ticket can be started and followed from the
+  browser, for several projects at once. The console starts work; code still computes every status.
+
+A person who orchestrates testing should not need a terminal: the console starts the work, follows it and asks for
+the decisions the CLI asks for.
+
+**Acceptance criteria**
+
+- [ ] AC1: From the console a person starts fetch (a ticket key, or a PR/MR URL with an optional ref), plan, run (with
+      the environment and the options the CLI offers), resume and cancel; each runs the same command with the same
+      checks as the CLI and records that it was started from the console.
+- [ ] AC2: Started work runs as a background job of its project: closing the page or the browser does not stop it, and
+      a job tray on every page lists running and recent jobs with their progress and a link to their live view.
+- [ ] AC3: Jobs of different projects run at the same time; within a project the CLI's run locks apply, and starting
+      work that is already running is refused with the reason instead of running it twice.
+- [ ] AC4: Cancel stops a job through the run's own cancel path and the run ends BLOCKED or NOT_RUN with the reason,
+      never PASSED; `qj cancel` does the same from a terminal. Jobs outlive a console restart and are shown again; a
+      job whose process died is shown as interrupted with resume offered.
+- [ ] AC5: The ticket page shows the stages (fetch, plan, approve, run, audit, publish) with the state of each, read
+      from the run records, and one next step to take.
+- [ ] AC6: What the CLI asks a person is a form: a manual step the run waits for (as `qj answer`), the publish preview
+      with its confirm button, bugs to create after similar open bugs are shown; nothing is approved, published or
+      created without that confirmation.
+- [ ] AC7: A job's output passes the masking layer; a job that fails shows its error and exit code, never a success.
+
+### REQ-WEB-13 · Projects and their settings from the console
+
+- Status: accepted
+- Priority: should
+- Stage: 6
+- Related: REQ-PRJ-02, REQ-PRJ-03, REQ-PRJ-04, REQ-GEN-03, REQ-GEN-13, REQ-CFG-01, REQ-WEB-06, INV-8, INV-10
+- Note: accepted by the owner on 2026-12-06 with the web console plan.
+
+Several applications are tested side by side; each is a project, set up and changed from the browser.
+
+**Acceptance criteria**
+
+- [ ] AC1: The home page lists every registered project with its readiness, work in progress, latest results and
+      spending this month; every page has a project switcher, and an "All projects" view merges the lists.
+- [ ] AC2: Adding a project works as `qj init`: the repository is detected, the questions are a form, then the
+      `qj doctor` and `qj doctor --recommend` findings are shown with what to install.
+- [ ] AC3: Project settings (ticket system, code hosts, models and roles, budget, test types, browsers, mobile,
+      plugins) are forms; a change is shown as a diff of the configuration file, validated with the same schema the
+      CLI uses, keeps the file's comments and is saved only after the person confirms it.
+- [ ] AC4: Secrets appear only as `secret://` references with whether they resolve; a value can be replaced (in the
+      secret provider, or in `.env.local` with mode 0600), never read back or shown.
+- [ ] AC5: "Test connection" for the ticket system and each code host makes the checks of `qj doctor --online`;
+      hosts outside the allowlist and production hosts are refused as in the CLI.
+- [ ] AC6: Installing tools (`qj setup`) from the console needs a confirmation that names what will be installed, and
+      is offered only by the local console.
+
+### REQ-WEB-14 · Exploratory sessions from the console
+
+- Status: accepted
+- Priority: should
+- Stage: 7
+- Related: REQ-EXEC-15, REQ-EXEC-24, REQ-EXEC-25, REQ-WEB-05, REQ-WEB-12, REQ-PUB-07, INV-1
+- Note: accepted by the owner on 2026-12-06 with the web console plan.
+
+**Acceptance criteria**
+
+- [ ] AC1: A form starts an exploratory session with its goal, ticket, environment and time box; it runs as a job
+      (REQ-WEB-12).
+- [ ] AC2: While it runs the console shows the live screen (REQ-WEB-05/AC6), the agent's current action and each
+      observation as it is recorded; stop is a button and ends the session with its report.
+- [ ] AC3: Observations carry no status; from one the person opens its evidence, proposes it as a case for the
+      ticket's next plan version, or reports a bug after the confirmation of REQ-PUB-07.
+- [ ] AC4: Past sessions of a project are listed with their goal, duration and observation count.
+
+### REQ-WEB-15 · Other project workflows from the console
+
+- Status: accepted
+- Priority: should
+- Stage: later
+- Related: REQ-EXEC-17, REQ-EXEC-12, REQ-PUB-08, REQ-PUB-09, REQ-OBS-07, REQ-KNOW-02, REQ-KNOW-05, REQ-VER-15, REQ-WEB-12
+- Note: accepted by the owner on 2026-12-06 with the web console plan; each workflow can land on its own.
+
+**Acceptance criteria**
+
+- [ ] AC1: Regression packs, release readiness, the application map, the knowledge base (add, remove, search) and the
+      run exports have pages that run the same functions as `qj regression`, `qj release`, `qj map`, `qj knowledge`
+      and `qj export`.
+- [ ] AC2: Promote, feedback and notes are buttons on a ticket or run, with the CLI's confirmations.
+- [ ] AC3: Visual baselines are reviewed image by image; accepting a new baseline needs an explicit action per image.
+- [ ] AC4: A run's certificate can be verified and a certified run reproduced from the console, with the results of
+      `qj verify-report` and `qj reproduce`.
+
+### REQ-WEB-16 · Agent activity view
+
+- Status: accepted
+- Priority: should
+- Stage: 7
+- Related: REQ-VER-03, REQ-OBS-02, REQ-CFG-06, INV-2, INV-8, ADR-0019
+- Note: accepted by the owner on 2026-12-06 (an idea taken from ARTEX). ADR-0019 serves no journal: this view is a
+  masked projection of it, not the file.
+
+**Acceptance criteria**
+
+- [ ] AC1: For a run, the console lists the agents' tool calls in order: agent role, tool, arguments, outcome and
+      duration.
+- [ ] AC2: Calls the guard denied are marked with the rule that denied them, and a filter shows only denials.
+- [ ] AC3: Arguments and outputs pass the masking layer and are shown as text; ticket, page and tool text never runs
+      as markup.
+
+### REQ-WEB-17 · Team console with accounts and roles
+
+- Status: proposed
+- Priority: should
+- Stage: later
+- Related: REQ-SCALE-01, REQ-CI-07, REQ-WEB-12, REQ-WEB-13, INV-8, ADR-0019
+
+The local console is for one person on one machine (ADR-0019); a team shares one console on a server.
+
+**Acceptance criteria**
+
+- [ ] AC1: A server mode where everyone signs in through OIDC; nothing is served without a session.
+- [ ] AC2: Roles per project: viewer, tester (starts work), approver (approves plans, publishes), admin (settings and
+      secret references); every action is recorded with the person who took it.
+- [ ] AC3: Links in Jira comments open the ticket or run in the team console.
+- [ ] AC4: The server mode never installs tools and never shows a secret value.

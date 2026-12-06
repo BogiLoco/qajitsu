@@ -151,8 +151,9 @@ without touching assertions, `qj logs` and the report timeline show what happene
 - [REQ-NFR-11](requirements/non-functional.md#req-nfr-11--stage-timing-budgets-and-profiling) Stage timing, budgets and profiling (should, in-progress, AC 4/5)
 - [REQ-WEB-01](requirements/web.md#req-web-01--local-web-console) Local web console (should, implemented, AC 4/4)
 - [REQ-WEB-04](requirements/web.md#req-web-04--dojo-mode-and-professional-mode) Dojo mode and Professional mode (should, proposed, AC 0/6)
-- [REQ-WEB-05](requirements/web.md#req-web-05--run-details-live-steps-and-logs) Run details: live steps and logs (should, proposed, AC 0/5)
+- [REQ-WEB-05](requirements/web.md#req-web-05--run-details-live-steps-and-logs) Run details: live steps and logs (should, accepted, AC 0/8)
 - [REQ-WEB-07](requirements/web.md#req-web-07--plan-review-screen) Plan review screen (should, implemented, AC 3/3)
+- [REQ-WEB-12](requirements/web.md#req-web-12--run-the-pipeline-from-the-console) Run the pipeline from the console (must, accepted, AC 0/7)
 <!-- /req-stage -->
 <!-- prettier-ignore-end -->
 
@@ -179,7 +180,8 @@ the variable schema and secrets, seeds data with the run's marker, and cleans ev
 - [REQ-WS-04](requirements/workspace.md#req-ws-04--run-management-commands) Run management commands (should, implemented, AC 3/3)
 - [REQ-NFR-12](requirements/non-functional.md#req-nfr-12--pipeline-speed-by-design) Pipeline speed by design (should, proposed, AC 0/7)
 - [REQ-PRJ-07](requirements/projects.md#req-prj-07--start-fresh-and-clean-up) Start fresh and clean up (should, implemented, AC 5/5)
-- [REQ-WEB-06](requirements/web.md#req-web-06--environment-management-screen) Environment management screen (should, proposed, AC 0/5)
+- [REQ-WEB-06](requirements/web.md#req-web-06--environment-management-screen) Environment management screen (should, accepted, AC 0/5)
+- [REQ-WEB-13](requirements/web.md#req-web-13--projects-and-their-settings-from-the-console) Projects and their settings from the console (should, accepted, AC 0/6)
 <!-- /req-stage -->
 <!-- prettier-ignore-end -->
 
@@ -215,6 +217,8 @@ and `qj bench` reports detection and false-FAILED rates per model.
 - [REQ-KNOW-11](requirements/knowledge.md#req-know-11--measured-benefit) Measured benefit (should, implemented, AC 1/1)
 - [REQ-WEB-08](requirements/web.md#req-web-08--contextual-chat) Contextual chat (could, proposed, AC 0/5)
 - [REQ-WEB-09](requirements/web.md#req-web-09--chat-actions-are-proposals) Chat actions are proposals (must, proposed, AC 0/3)
+- [REQ-WEB-14](requirements/web.md#req-web-14--exploratory-sessions-from-the-console) Exploratory sessions from the console (should, accepted, AC 0/4)
+- [REQ-WEB-16](requirements/web.md#req-web-16--agent-activity-view) Agent activity view (should, accepted, AC 0/3)
 - [REQ-SKILL-01](requirements/skills.md#req-skill-01--skill-format-and-progressive-loading) Skill format and progressive loading (should, proposed, AC 0/4)
 - [REQ-SKILL-02](requirements/skills.md#req-skill-02--general-and-project-skill-libraries) General and project skill libraries (should, proposed, AC 0/6)
 - [REQ-SKILL-06](requirements/skills.md#req-skill-06--skill-review-signing-and-traceability) Skill review, signing and traceability (must, proposed, AC 0/3)
@@ -387,6 +391,7 @@ the evidence bundle as pipeline artifacts.
 - [REQ-PUB-08](requirements/publishing.md#req-pub-08--promote-ticket-cases-to-the-regression-suite) Promote ticket cases to the regression suite (should, implemented, AC 4/4)
 - [REQ-PUB-09](requirements/publishing.md#req-pub-09--release-readiness-report) Release readiness report (could, implemented, AC 4/4)
 - [REQ-PUB-11](requirements/publishing.md#req-pub-11--oversized-attachments-on-azure-blob-storage) Oversized attachments on Azure Blob Storage (could, proposed, AC 0/3)
+- [REQ-PUB-12](requirements/publishing.md#req-pub-12--notifications) Notifications (should, accepted, AC 0/5)
 - [REQ-LLM-09](requirements/models.md#req-llm-09--start-with-an-api-key-only) Start with an API key only (should, implemented, AC 6/6)
 - [REQ-LLM-10](requirements/models.md#req-llm-10--model-profiles-from-gateways-litellm-openrouter) Model profiles from gateways (LiteLLM, OpenRouter) (could, implemented, AC 4/4)
 - [REQ-LLM-15](requirements/models.md#req-llm-15--context-profiles-and-provider-renderers) Context profiles and provider renderers (must, implemented, AC 5/5)
@@ -414,6 +419,8 @@ the evidence bundle as pipeline artifacts.
 - [REQ-WEB-03](requirements/web.md#req-web-03--outcome-reactions-during-execution) Outcome reactions during execution (could, proposed, AC 0/9)
 - [REQ-WEB-10](requirements/web.md#req-web-10--shareable-run-summary) Shareable run summary (could, proposed, AC 0/2)
 - [REQ-WEB-11](requirements/web.md#req-web-11--cost-view) Cost view (should, proposed, AC 0/5)
+- [REQ-WEB-15](requirements/web.md#req-web-15--other-project-workflows-from-the-console) Other project workflows from the console (should, accepted, AC 0/4)
+- [REQ-WEB-17](requirements/web.md#req-web-17--team-console-with-accounts-and-roles) Team console with accounts and roles (should, proposed, AC 0/4)
 - [REQ-AUTO-03](requirements/automation.md#req-auto-03--suite-maintenance) Suite maintenance (could, proposed, AC 0/3)
 - [REQ-PERF-01](requirements/performance.md#req-perf-01--performance-plan-with-frozen-thresholds) Performance plan with frozen thresholds (should, proposed, AC 0/3)
 - [REQ-PERF-02](requirements/performance.md#req-perf-02--tool-agnostic-performance-runners) Tool-agnostic performance runners (should, proposed, AC 0/4)
