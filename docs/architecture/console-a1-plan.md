@@ -11,21 +11,21 @@ anything that decides, records or publishes a status; a dogfood pass (below).
 
 ## Pull requests
 
-| PR  | What                                                                                                                                         | Ticks                                 | Status |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ------ |
-| 0   | ADR-0020 decisions settled; this plan                                                                                                        | –                                     | done   |
-| 1   | core: job and control schemas, `jobLiveness`; guard denies agent writes to `control/` (`jobs/` is outside the run workspace, already denied) | – (foundation)                        | review |
-| 2   | cli: `console.json` discovery and one-time sign-in links (`qj console --signin-url`)                                                         | hardens WEB-01/AC4                    |        |
-| 3   | cli: job mode in the child: heartbeat, file `io.ask`, one masker per job, `job.start` in the journal                                         | –                                     |        |
-| 4   | cli: the console starts jobs; job tray and page; duplicate, lock and machine-limit refusals; re-attach after restart; self-test project      | WEB-12 AC1 (no cancel), AC2, AC3, AC7 |        |
-| 5   | runner-api, core, verifier: cooperative cancel in the run stage; gate that fails every cancelled run                                         | – (trust core)                        |        |
-| 6   | cli: run honours `control/cancel.json`; `qj cancel`; explore stops; publish refused                                                          | WEB-12/AC4 (terminal)                 |        |
-| 7   | cli: cancel from the console with escalation                                                                                                 | WEB-12 AC1, AC4                       |        |
-| 8   | cli: ticket page with stages and one next step                                                                                               | WEB-12/AC5                            |        |
-| 9   | cli: questions as forms; publish and bug jobs; manual step form                                                                              | WEB-12/AC6                            |        |
-| 10  | cli: live view (Server-Sent Events, `live.js`); `qj watch` opens the console                                                                 | WEB-05 AC1, AC4, AC5, AC8             |        |
-| 11  | runner-web, runner-api, cli: masked live screen                                                                                              | WEB-05/AC6                            |        |
-| 12  | cli, runner-api: step controls through `control/step.json`                                                                                   | WEB-05/AC7                            |        |
+| PR  | What                                                                                                                                                               | Ticks                                 | Status |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------- | ------ |
+| 0   | ADR-0020 decisions settled; this plan                                                                                                                              | –                                     | done   |
+| 1   | core: job and control schemas, `jobLiveness`; guard denies agent writes to `control/` (`jobs/` is outside the run workspace, already denied)                       | – (foundation)                        | review |
+| 2   | cli: `console.json` discovery and one-time sign-in links (`qj console --signin-url`)                                                                               | hardens WEB-01/AC4                    |        |
+| 3   | cli: job mode in the child: heartbeat, file `io.ask`, one masker per job, `job.start` in the journal                                                               | –                                     |        |
+| 4   | cli: the console starts jobs; job tray and page; duplicate, lock and machine-limit refusals; re-attach after restart; final scan of the job log; self-test project | WEB-12 AC1 (no cancel), AC2, AC3, AC7 |        |
+| 5   | runner-api, core, verifier: cooperative cancel in the run stage; gate that fails every cancelled run                                                               | – (trust core)                        |        |
+| 6   | cli: run honours `control/cancel.json`; `qj cancel`; explore stops; publish refused                                                                                | WEB-12/AC4 (terminal)                 |        |
+| 7   | cli: cancel from the console with escalation                                                                                                                       | WEB-12 AC1, AC4                       |        |
+| 8   | cli: ticket page with stages and one next step                                                                                                                     | WEB-12/AC5                            |        |
+| 9   | cli: questions as forms; publish and bug jobs; manual step form                                                                                                    | WEB-12/AC6                            |        |
+| 10  | cli: live view (Server-Sent Events, `live.js`); `qj watch` opens the console                                                                                       | WEB-05 AC1, AC4, AC5, AC8             |        |
+| 11  | runner-web, runner-api, cli: masked live screen                                                                                                                    | WEB-05/AC6                            |        |
+| 12  | cli, runner-api: step controls through `control/step.json`                                                                                                         | WEB-05/AC7                            |        |
 
 Adversarial tests: PR 1 (agents cannot write control files), PR 4 (a job state never becomes a test status), PR 5 (a
 lying executor after cancel, retries after cancel, a cancel record removed from `run.json`), PR 6 (a cancel file cannot

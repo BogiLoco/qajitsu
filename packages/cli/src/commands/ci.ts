@@ -444,7 +444,7 @@ export async function runCiComment(
   io: CommandIO,
   ports: RuntimePorts & ModelPorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     const session = await openSession(rawKey, options.run, io.cwd, ports, masker);
     const { codeHosts } = await buildAdapters(
@@ -512,7 +512,7 @@ export async function runCiPublishPlan(
   io: CommandIO,
   ports: RuntimePorts & ModelPorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     const session = await openSession(rawKey, options.run, io.cwd, ports, masker);
     const result = await publishPlanComment(session, publisherFor(session, ports));

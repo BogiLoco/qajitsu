@@ -374,7 +374,7 @@ export async function runPlan(
   ports: RuntimePorts & ModelPorts & KnowledgePorts & SnapshotPorts,
   review: ReviewPorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   let session: RunSession | undefined;
   let closeKnowledge: () => Promise<void> = () => Promise.resolve();
   let saveUsage: (() => Promise<void>) | undefined;
@@ -552,7 +552,9 @@ export async function runPlan(
       session.events.emit("plan", { kind: "user", name: review.user }, "plan.revision_requested", {
         instruction,
       });
-    if (current && instruction === undefined && !io.ask) {
+    // A console job writes the plan and stops: its review is the console's page (ADR-0020), never a loop here.
+    const reviewHere = io.ask !== undefined && io.mode !== "job";
+    if (current && instruction === undefined && !reviewHere) {
       io.write(
         `Plan v${String(current.version)} exists: ${ws.path("plan", `plan.v${String(current.version)}.md`)}\n`,
       );
@@ -618,7 +620,7 @@ export async function runPlan(
         io.write(`Not covered by any case (${String(gaps.length)}):\n${formatCoverageGaps(gaps)}\n`);
       // REQ-NFR-11/AC3: a stage over its time budget is a warning, never a status.
       await warnStageBudgets(session, io, ["analyze", "plan"]);
-      if (!io.ask) return 0;
+      if (!io.ask || !reviewHere) return 0;
 
       const answer = (await io.ask("[a]ccept, [r]evise, [e]dit, [q]uit? ")).trim().toLowerCase();
       if (answer === "a" || answer === "accept") {
@@ -756,7 +758,7 @@ export async function applyPlanEdit(
   ports: RuntimePorts & ModelPorts,
   review: ReviewPorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     const session = await openSession(rawKey, options.run, io.cwd, ports, masker);
     const { ws } = session;
@@ -823,7 +825,7 @@ export async function runApprove(
   ports: RuntimePorts & ModelPorts,
   review: ReviewPorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     const session = await openSession(rawKey, options.run, io.cwd, ports, masker);
     // REQ-FLOW-06/AC2: no spending on a ledger the journals do not prove.

@@ -36,6 +36,11 @@ export interface CommandIO {
   readonly cwd: string;
   /** Asks a question in an interactive terminal; undefined in CI (REQ-CTX-03/AC5). */
   readonly ask?: ((question: string) => Promise<string>) | undefined;
+  /**
+   * `job`: a CLI the console started (ADR-0020). Its questions are answered in the console, so it never runs a
+   * terminal-only loop (the plan review is the console's page) and manual steps keep their `qj answer` channel.
+   */
+  readonly mode?: "terminal" | "job" | undefined;
 }
 
 /**
@@ -49,7 +54,7 @@ export async function runFetch(
   io: CommandIO,
   ports: RuntimePorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     const key = TicketKeySchema.safeParse(rawKey);
     if (!key.success) {

@@ -33,6 +33,13 @@ import { pluginFetch, pluginLoader } from "./commands/plugin.js";
 
 /** Process-level ports the CLI injects into adapters. */
 export interface RuntimePorts {
+  /**
+   * The one masker of a console job (ADR-0020): commands register the secrets they resolve in it, so the job's output
+   * is masked with them. Outside job mode every command creates its own.
+   */
+  readonly masker?: Masker;
+  /** The console job this process runs as (ADR-0020); every run it touches records `job.start` with it. */
+  readonly jobId?: string;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly home: string;
   readonly now: () => Date;

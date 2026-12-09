@@ -26,7 +26,7 @@ export async function runPull(
   io: CommandIO,
   ports: RuntimePorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     const key = TicketKeySchema.parse(rawKey);
     const id = RunIdSchema.parse(runId);

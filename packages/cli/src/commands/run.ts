@@ -501,7 +501,7 @@ export async function runRun(
   io: CommandIO,
   ports: RuntimePorts & ModelPorts & RunPorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   const startedAt = ports.now().getTime();
   let release: (() => Promise<void>) | undefined;
   let opened: RunSession | undefined;
@@ -617,7 +617,7 @@ export async function runRun(
     }
     // REQ-VER-24: when the specs only wait for a person, stop before an environment is built for nothing.
     if (
-      !io.ask &&
+      (!io.ask || io.mode === "job") &&
       ws.record.data["regression"] === undefined &&
       specReviewOn(
         project.config.spec_review,
@@ -1136,18 +1136,25 @@ async function executeCases(
       (await readRunHistory(rootOf(project, ports), ws.runId)).runs,
     );
   if (reviewing && specs.size > 0) {
-    const review = await reviewSpecs(session, plan, specs, io, {
-      user: run.user ?? "unknown",
-      now: ports.now,
-      rewrite: async (caseId, reason) => {
-        const planCase = plan.cases.find((c) => c.id === caseId);
-        if (!planCase) return undefined;
-        const [written] = await writeSpecs([planCase], new Map([[caseId, reason]]));
-        if (written?.file === undefined) return undefined;
-        const problems = await checkSpec(await readFile(written.file, "utf8"), caseId, plan, specChecks);
-        return problems.length === 0 ? written.file : undefined;
+    // A console job never asks spec by spec: the spec review waits for a person in the console (REQ-VER-24).
+    const review = await reviewSpecs(
+      session,
+      plan,
+      specs,
+      io.mode === "job" ? { ...io, ask: undefined } : io,
+      {
+        user: run.user ?? "unknown",
+        now: ports.now,
+        rewrite: async (caseId, reason) => {
+          const planCase = plan.cases.find((c) => c.id === caseId);
+          if (!planCase) return undefined;
+          const [written] = await writeSpecs([planCase], new Map([[caseId, reason]]));
+          if (written?.file === undefined) return undefined;
+          const problems = await checkSpec(await readFile(written.file, "utf8"), caseId, plan, specChecks);
+          return problems.length === 0 ? written.file : undefined;
+        },
       },
-    });
+    );
     if (review.waiting.length > 0)
       throw specReviewPending(ws.ticket, review.waiting, new Map([...blocked, ...review.blocked]));
     for (const caseId of [...specs.keys()]) if (!review.accepted.has(caseId)) specs.delete(caseId);

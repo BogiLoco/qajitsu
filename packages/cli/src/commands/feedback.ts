@@ -55,7 +55,7 @@ export async function runFeedback(
   ports: RuntimePorts & ModelPorts,
   user: string,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     const caseFeedback = options.case !== undefined || options.is !== undefined;
     if (caseFeedback === (options.escaped !== undefined))

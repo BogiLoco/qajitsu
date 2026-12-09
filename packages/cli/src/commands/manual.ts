@@ -68,7 +68,8 @@ export function createManualPrompter(
       ].join("\n"),
     );
     let answer: ManualAnswer | undefined;
-    if (io.ask) {
+    // A console job keeps manual steps on their own channel (`qj answer`, REQ-EXEC-11), with their timeout.
+    if (io.ask && io.mode !== "job") {
       const ask = io.ask;
       const interactive = async (): Promise<ManualAnswer | undefined> => {
         let outcome: "passed" | "failed" | undefined;
@@ -148,7 +149,7 @@ export async function runAnswer(
   ports: RuntimePorts & ModelPorts,
   user: string,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     if (options.passed === options.failed)
       throw new ConfigError("ANSWER_OUTCOME_REQUIRED", "Give exactly one of --passed or --failed.", {});

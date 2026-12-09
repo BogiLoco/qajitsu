@@ -9,12 +9,45 @@ import { applyToolchainEnv } from "@qajitsu/toolchain";
 import { createProgram } from "./program.js";
 import { usageExitCode } from "./exit-code.js";
 import { readVersion } from "./version.js";
+import { jobModeFromEnv } from "./job-mode.js";
 
 const interactive = process.stdin.isTTY && process.env["CI"] === undefined;
 
+// ADR-0020: a CLI the console started runs in job mode: masked output, questions as files, a heartbeat and an end.
+const opened = await jobModeFromEnv({
+  env: process.env,
+  home: homedir(),
+  stdout: (text) => process.stdout.write(text),
+  stderr: (text) => process.stderr.write(text),
+});
+if (opened.error !== undefined) {
+  process.stderr.write(opened.error);
+  process.exit(3);
+}
+const job = opened.job;
+if (job) {
+  // A nested qj (an editor, a tool) never joins this job: the variable stays with this process only.
+  delete process.env["QAJITSU_JOB_DIR"];
+  // Everything this process writes passes the job's masker, Node's own warnings and traces included.
+  for (const stream of [process.stdout, process.stderr]) {
+    const original = stream.write.bind(stream) as (chunk: unknown, ...rest: unknown[]) => boolean;
+    const masked = (chunk: unknown, ...rest: unknown[]): boolean =>
+      original(
+        typeof chunk === "string" || Buffer.isBuffer(chunk) ? job.masker.maskText(String(chunk)) : chunk,
+        ...rest,
+      );
+    stream.write = masked;
+  }
+  // Every way out records the exit code, process.exit included (a run's own interrupt handler uses it).
+  process.on("exit", (code) => {
+    job.finishNow(code);
+  });
+  // A signal with no handler ends the process without an end record: the console shows it interrupted (ADR-0020).
+}
+
 const program = createProgram(readVersion(), {
-  write: (text) => process.stdout.write(text),
-  writeError: (text) => process.stderr.write(text),
+  write: job ? job.write : (text) => process.stdout.write(text),
+  writeError: job ? job.writeError : (text) => process.stderr.write(text),
   cwd: process.cwd(),
   nodeVersion: process.version,
   setExitCode: (code) => {
@@ -91,25 +124,36 @@ const program = createProgram(readVersion(), {
     random: Math.random,
     fetch: globalThis.fetch,
     gitExec: createGitExec(process.env),
+    ...(job ? { masker: job.masker, jobId: job.id } : {}),
   },
-  ...(interactive
-    ? {
-        ask: async (question: string) => {
-          const rl = createInterface({ input: process.stdin, output: process.stderr });
-          try {
-            return await rl.question(question);
-          } finally {
-            rl.close();
-          }
-        },
-      }
-    : {}),
+  ...(job
+    ? { ask: (question: string) => job.ask(question), mode: "job" as const }
+    : interactive
+      ? {
+          ask: async (question: string) => {
+            const rl = createInterface({ input: process.stdin, output: process.stderr });
+            try {
+              return await rl.question(question);
+            } finally {
+              rl.close();
+            }
+          },
+        }
+      : {}),
 });
 
 try {
   await program.parseAsync(process.argv);
 } catch (error) {
   const code = usageExitCode(error);
-  if (code === undefined) throw error;
-  process.exitCode = code;
+  if (code === undefined) {
+    if (job) {
+      // The message only: a stack can carry values from deep inside, and the job's log is shown in a browser.
+      job.writeError(`Error: ${error instanceof Error ? error.message : String(error)}\n`);
+      process.exitCode = 3;
+    } else throw error;
+  } else process.exitCode = code;
+} finally {
+  const code = process.exitCode;
+  await job?.finish(typeof code === "number" ? code : Number(code ?? 0));
 }

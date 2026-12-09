@@ -3,6 +3,7 @@ import { constants as fsConstants } from "node:fs";
 import { chmod, lstat, mkdir, open, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ConfigError } from "@qajitsu/core";
+import { readPrivateFile } from "../private-file.js";
 import { z } from "zod";
 
 /** How long a sign-in link from `qj console --signin-url` works (ADR-0020, decisions for stage A1). */
@@ -70,35 +71,9 @@ export async function writeConsoleInfo(qjHome: string, info: ConsoleInfo): Promi
   await rename(temp, infoPath(qjHome));
 }
 
-/** Reads a small private file of this user without following a link; undefined when it is not one. */
-async function readPrivate(path: string): Promise<string | undefined> {
-  let handle;
-  try {
-    handle = await open(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
-  } catch {
-    return undefined;
-  }
-  try {
-    // Checked on the opened file, not the path: nothing can be swapped in between.
-    const info = await handle.stat();
-    const me = uid();
-    if (
-      !info.isFile() ||
-      info.nlink !== 1 ||
-      (info.mode & 0o077) !== 0 ||
-      (me !== undefined && info.uid !== me)
-    )
-      return undefined;
-    if (info.size > 64 * 1024) return undefined;
-    return await handle.readFile("utf8");
-  } finally {
-    await handle.close();
-  }
-}
-
 /** The running console as `console.json` names it; undefined when there is none or it is not a valid private file. */
 export async function readConsoleInfo(qjHome: string): Promise<ConsoleInfo | undefined> {
-  const text = await readPrivate(infoPath(qjHome));
+  const text = await readPrivateFile(infoPath(qjHome));
   if (text === undefined) return undefined;
   try {
     return ConsoleInfoSchema.parse(JSON.parse(text));
@@ -148,7 +123,7 @@ const expiredFile = (text: string | undefined, now: Date): boolean => {
 async function clearExpired(qjHome: string, now: Date): Promise<void> {
   for (const name of await readdir(signinDir(qjHome)).catch(() => [] as string[])) {
     const file = join(signinDir(qjHome), name);
-    if (expiredFile(await readPrivate(file), now)) await rm(file, { force: true }).catch(() => undefined);
+    if (expiredFile(await readPrivateFile(file), now)) await rm(file, { force: true }).catch(() => undefined);
   }
 }
 
@@ -204,7 +179,7 @@ export async function consumeSigninToken(
   }
   const file = signinFile(qjHome, token);
   try {
-    const text = await readPrivate(file);
+    const text = await readPrivateFile(file);
     if (text === undefined) return false;
     const parsed = SigninFileSchema.safeParse(JSON.parse(text));
     return (

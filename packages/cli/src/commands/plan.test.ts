@@ -46,6 +46,7 @@ describe("qajitsu plan / approve (REQ-PLAN-01..06, REQ-GEN-05)", () => {
       answers?: string[];
       edit?: (file: string) => Promise<void>;
       beforeAnswer?: () => Promise<void>;
+      mode?: "job";
     } = {},
   ) => {
     let out = "";
@@ -60,6 +61,7 @@ describe("qajitsu plan / approve (REQ-PLAN-01..06, REQ-GEN-05)", () => {
       nodeVersion: "v22.22.0",
       setExitCode: (c) => (exitCode = c),
       user: "qa-lead",
+      ...(options.mode ? { mode: options.mode } : {}),
       ...(options.answers
         ? {
             ask: async () => {
@@ -132,6 +134,27 @@ describe("qajitsu plan / approve (REQ-PLAN-01..06, REQ-GEN-05)", () => {
     ).events.map((e) => e.event);
     expect(events).toContain("plan.revision_requested");
     expect(events).toContain("plan.approved");
+  });
+
+  it("REQ-WEB-12/AC6: a plan job of the console writes the plan and stops; its review is the console's page, never a loop in the job", async () => {
+    await fetched();
+    const asked: string[] = [];
+    const result = await run(["plan", "DEMO-1"], {
+      script: fullScript,
+      answers: ["a"],
+      mode: "job",
+      beforeAnswer: () => {
+        asked.push("asked");
+        return Promise.resolve();
+      },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(asked).toEqual([]);
+    expect(result.out).not.toContain("Approved plan");
+    const record = JSON.parse(await readFile(join(runDir(), "run.json"), "utf8")) as {
+      data: { approval?: unknown };
+    };
+    expect(record.data.approval).toBeUndefined();
   });
 
   it("REQ-PLAN-04/AC3: manual edits are schema-validated and source-checked before they become a version", async () => {

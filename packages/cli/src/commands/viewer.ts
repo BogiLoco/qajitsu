@@ -123,7 +123,7 @@ export async function runEvidenceServe(
   io: CommandIO,
   ports: RuntimePorts & ModelPorts & RunPorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   const signals = ports.signals ?? process;
   let stop: () => void = () => undefined;
   const onSignal = (): void => {

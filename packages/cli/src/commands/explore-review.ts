@@ -131,7 +131,7 @@ export async function runExploreReview(
   io: CommandIO,
   ports: RuntimePorts & ModelPorts & KnowledgePorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     const accept = ids(options.accept);
     const keep = ids(options.keep);

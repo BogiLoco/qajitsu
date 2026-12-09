@@ -50,7 +50,7 @@ async function pickupContext(io: CommandIO, ports: SyncPorts): Promise<PickupCon
       "Picking tickets up needs a workflow section with the team's statuses in the project configuration.",
       {},
     );
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   const resolveSecret = createCliSecretResolver(project, ports, masker);
   const workflow = workflowFor(project, {
     fetch: ports.fetch,

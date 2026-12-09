@@ -112,7 +112,7 @@ export async function runExplore(
     const { runCliExplore } = await import("./explore-cli.js");
     return runCliExplore(rawKey, { ...options, cli: options.cli }, io, ports);
   }
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   let release: (() => Promise<void>) | undefined;
   try {
     const goal = (options.goal ?? "").trim();
@@ -394,7 +394,7 @@ export async function runExplorePromote(
   io: CommandIO,
   ports: RuntimePorts & ModelPorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     const session = await openSession(rawKey, options.run, io.cwd, ports, masker);
     // REQ-FLOW-06/AC2: no spending on a ledger the journals do not prove.

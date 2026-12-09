@@ -57,7 +57,8 @@ export type JobState = z.infer<typeof JobStateSchema>;
 export const JobQuestionSchema = z.strictObject({
   n: z.number().int().nonnegative(),
   prompt: z.string().max(4000),
-  answers: z.array(z.string().max(200)).min(1).max(20),
+  /** The answers the command accepts; empty when it takes any short text. */
+  answers: z.array(z.string().max(200)).max(20),
   context: z.string().max(200_000),
 });
 

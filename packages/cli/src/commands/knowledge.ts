@@ -53,7 +53,7 @@ interface Opened extends KnowledgeContext {
  */
 async function open(io: CommandIO, ports: Ports, yes: boolean): Promise<Opened> {
   const project = await loadProject(io.cwd, ports.project);
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   const resolveSecret = createCliSecretResolver(project, ports, masker);
   await registerConfiguredSecrets(project, resolveSecret);
   return openKnowledgeContext(project, masker, resolveSecret, io, ports, yes);

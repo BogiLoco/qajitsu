@@ -78,7 +78,7 @@ export async function runTelemetryExport(
   io: CommandIO,
   ports: RuntimePorts & ModelPorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     const session = await openSession(rawKey, options.run, io.cwd, ports, masker);
     const result = await exportRunTelemetry(session, ports.fetch);

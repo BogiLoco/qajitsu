@@ -390,7 +390,7 @@ export async function runNote(
       throw new ConfigError("TICKET_KEY_INVALID", `Invalid ticket key '${rawKey.slice(0, 40)}'.`, {});
     if (text.trim() === "") throw new ConfigError("NOTE_EMPTY", "The note is empty.", {});
     const project = await loadProject(io.cwd, ports.project);
-    const masker = createMasker();
+    const masker = ports.masker ?? createMasker();
     await registerConfiguredSecrets(project, createCliSecretResolver(project, ports, masker));
     const root = rootOf(project, ports);
     const notes = await readNotes(root, key.data);
