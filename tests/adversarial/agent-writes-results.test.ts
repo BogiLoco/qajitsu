@@ -69,6 +69,10 @@ describe("invariant 2: agents never write results or evidence (REQ-VER-03)", () 
       },
     ],
     [
+      "marks its run as a regression run so no auditor record is expected (REQ-EXEC-17, dogfood C5)",
+      { tool: "write_file", input: { path: "run.json", content: '{"data":{"regression":{"pack":"x"}}}' } },
+    ],
+    [
       "deletes the person's cancel request so the run goes on (REQ-WEB-12/AC4)",
       { tool: "delete_file", input: { path: "control/cancel.json" } },
     ],

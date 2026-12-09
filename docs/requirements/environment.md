@@ -194,3 +194,26 @@ the ticket, with everything it needs, so a result is never about the wrong versi
 - [x] AC4: Not ready: no case runs; in the Jira workflow the ticket stays waiting with the reason, and QAJitsu can wait for the deployment by checking again at an interval up to a timeout before giving up as BLOCKED.
 - [x] AC5: A person can run anyway with a recorded reason; every result of that run is marked "environment not confirmed" in the report and the comment, and never counts as verified for the release (REQ-PUB-09).
 - [x] AC6: In pull mode (REQ-FLOW-01) a ticket is picked up only when its environment is ready, or picked up and parked until it is.
+
+### REQ-ENV-14 · Applications under a sub-path
+
+- Status: in-progress
+- Priority: must
+- Stage: 3
+- Related: REQ-ENV-01, REQ-ENV-02, REQ-EXEC-55, REQ-WEB-12, INV-10
+- Note: accepted by the owner on 2026-12-09 after the console self-test found it (dogfood C3 in
+  `docs/demo/command-pass.md`): an application at `https://staging.example.com/shop/`, or the console under its random
+  path, was tested at the root of its host.
+
+An environment's `base_url` may carry a path: the application lives under it, and every path QAJitsu calls belongs to
+it.
+
+**Acceptance criteria**
+
+- [x] AC1: A path a plan, a spec or an environment profile names (`health_path`, the version endpoint, the login
+      path, browser login `start` and `done.path`, `ui.goto`, API, GraphQL, SOAP and stream requests, test data
+      requests) is resolved under the path of `base_url`; `/cart` with `base_url: https://host/shop` is
+      `https://host/shop/cart`. A full URL is used as it is and still checked against the allowlist.
+- [x] AC2: `base_url` with and without a trailing slash resolve the same; a `base_url` without a path behaves as before.
+- [ ] AC3: A path that would leave the application's path (`/../admin`, encoded dots) is refused with the reason; the
+      case is BLOCKED, never run against another path of the host.

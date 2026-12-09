@@ -90,6 +90,7 @@ Author agent, `@qajitsu/steps`, the API runner, evidence, publish gates and the 
 - [REQ-ENV-01](requirements/environment.md#req-env-01--provided-environment) Provided environment (must, implemented, AC 3/3)
 - [REQ-ENV-02](requirements/environment.md#req-env-02--deployed-version-check) Deployed version check (should, implemented, AC 3/3)
 - [REQ-ENV-07](requirements/environment.md#req-env-07--default-environment-selection) Default environment selection (should, implemented, AC 3/3)
+- [REQ-ENV-14](requirements/environment.md#req-env-14--applications-under-a-sub-path) Applications under a sub-path (must, in-progress, AC 2/3)
 - [REQ-CFG-06](requirements/config-secrets.md#req-cfg-06--masking) Masking (must, implemented, AC 3/3)
 - [REQ-CFG-07](requirements/config-secrets.md#req-cfg-07--test-accounts-as-aliases) Test accounts as aliases (must, implemented, AC 2/2)
 - [REQ-EXEC-01](requirements/execution.md#req-exec-01--executable-specs-from-the-approved-plan) Executable specs from the approved plan (must, implemented, AC 3/3)

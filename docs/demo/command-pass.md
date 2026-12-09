@@ -280,6 +280,16 @@ PR 4c (QAJitsu testing its console): `examples/console-selftest/` runs a hand-wr
 ticket's page) with `qj regression --from packs` in a real browser against a running console. The first run ended
 BLOCKED with the reason, never PASSED: the environment check went to `/health` at the root of the host.
 
-| ID  | Where                        | Defect                                                                                                                                                                               | Fix                                         |
-| --- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
-| C3  | environments with a sub-path | a `base_url` with a path (an application under `/shop/`, the console's random path) is lost for paths starting with `/`: health, `ui.goto` and API requests hit the root of the host | open: needs a decision (requirement change) |
+| ID  | Where                        | Defect                                                                                                                                                                               | Fix                                                                                        |
+| --- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| C3  | environments with a sub-path | a `base_url` with a path (an application under `/shop/`, the console's random path) is lost for paths starting with `/`: health, `ui.goto` and API requests hit the root of the host | REQ-ENV-14: paths are resolved under the path of `base_url` (`appUrl` in core), with tests |
+
+After REQ-ENV-14 the self-test went further and found two more defects; with them fixed, SELF-1 PASSED: the browser
+signed in through the one-time link, opened the ticket's page under the console's path, started Fetch and saw the job
+end "ended (exit 0)" with its command. The first spec also met QAJitsu's own strictness: "ended (exit 0)" is on the
+page twice once the job ends (tray and table), and the runner refused to pick one; the spec names the table cell.
+
+| ID  | Where                       | Defect                                                                                                                                                                              | Fix                                                                                     |
+| --- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| C4  | console forms               | pages sent `Referrer-Policy: no-referrer`, under which browsers send `Origin: null` with a form: every button (approve, revise, edit, start) was refused with 403 in a real browser | `same-origin`: the browser sends the console's own origin, still nothing to other sites |
+| C5  | verdict of a regression run | with the auditor on (the default) a regression run, which calls no model, was refused for a missing audit record: its cases ended NEEDS_REVIEW, never PASSED                        | no auditor or canary record is expected in a regression run; an agent cannot mark one   |

@@ -1,3 +1,4 @@
+import { appUrl } from "@qajitsu/core";
 import type { BrowserLoginFlow, BrowserState } from "@qajitsu/core";
 import { chromium, firefox, webkit } from "playwright-core";
 import { locate } from "./browser.js";
@@ -45,7 +46,8 @@ export function createBrowserLogin(options: BrowserLoginOptions = {}) {
           if (!values.totp) throw new Error("the flow types {{totp}} but the account has no TOTP seed");
           return values.totp();
         });
-      await page.goto(flow.start);
+      // REQ-ENV-14: the login starts and ends under the application's path.
+      await page.goto(appUrl(where.baseUrl, flow.start).href);
       for (const [i, step] of flow.steps.entries()) {
         try {
           if ("fill" in step) await locate(page, step.fill).fill(fill(step.value));
@@ -63,7 +65,7 @@ export function createBrowserLogin(options: BrowserLoginOptions = {}) {
       }
       const origin = new URL(where.baseUrl).origin;
       if (flow.done.path !== undefined) {
-        const path = flow.done.path;
+        const path = appUrl(where.baseUrl, flow.done.path).pathname;
         await page
           .waitForURL((u) => u.origin === origin && u.pathname.startsWith(path))
           .catch(() => {

@@ -1,0 +1,4 @@
+# Environment profile (REQ-ENV-01). Add accounts as aliases with secret:// passwords.
+base_url: http://localhost:3000
+health_path: /health
+accounts: {}

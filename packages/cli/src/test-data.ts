@@ -6,6 +6,7 @@ import {
   type ProjectConfig,
   type TestDataProvider,
   type TestDataRecord,
+  appUrl,
 } from "@qajitsu/core";
 
 type TestDataConfig = NonNullable<ProjectConfig["test_data"]>;
@@ -71,7 +72,7 @@ export function createTestDataProvider(options: {
   const { config } = options;
   const runHook = options.runHook ?? runDataHook;
   const url = (path: string): URL => {
-    const target = new URL(path, options.baseUrl);
+    const target = appUrl(options.baseUrl, path);
     if (!options.allowedOrigins.includes(target.origin))
       throw new ConfigError(
         "TEST_DATA_ORIGIN_DENIED",

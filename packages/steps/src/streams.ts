@@ -1,3 +1,4 @@
+import { appUrl } from "@qajitsu/core";
 import type { EvidenceItem } from "./runtime.js";
 import type { Masker } from "./masking.js";
 
@@ -114,7 +115,7 @@ export function createStreams(options: {
     if (!options.transport)
       throw new Error(`api.${kind === "sse" ? "events" : "websocket"}: this runner has no streams`);
     if (typeof path !== "string") throw new Error("a stream's path must be a string");
-    const url = new URL(path, options.baseUrl);
+    const url = appUrl(options.baseUrl, path);
     // The allowlist names HTTP origins; a WebSocket to the same host is ws: or wss:.
     const http = new URL(url);
     if (http.protocol === "ws:") http.protocol = "http:";

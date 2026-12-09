@@ -11,6 +11,7 @@ import {
   type CredentialLookup,
   type EnvProvider,
   type ResolvedEnvironment,
+  appUrl,
 } from "@qajitsu/core";
 
 const allowed = (env: ResolvedEnvironment, url: URL): void => {
@@ -28,7 +29,8 @@ const call = async (
   init: RequestInit = {},
   timeoutMs = 10_000,
 ): Promise<Response> => {
-  const url = new URL(path, env.baseUrl);
+  // REQ-ENV-14: a path is the application's, under the path of base_url.
+  const url = appUrl(env.baseUrl, path);
   allowed(env, url);
   return fetch(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
 };
