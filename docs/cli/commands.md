@@ -463,6 +463,23 @@ Publishes the results comment and attachments to the ticket after a confirmed pr
 
 Exit codes: `0` published, `2` preview declined, `3` refused by the gates or failed.
 
+### `qajitsu cancel <ticket>`
+
+Cancels a running run (REQ-WEB-12/AC4, ADR-0020): it writes the run's `control/cancel.json`, which the run reads every
+second. The case in progress stops at once and is recorded as an error with "cancelled by <user>" (BLOCKED, or FAILED
+when an earlier attempt already failed an assertion), the cases not started are NOT_RUN, no retry, heal or canary
+starts, and the cancel goes to the run's journal. A cancelled run fails its `run-not-cancelled` gate: it is never
+published, its decision is never GO and it gets no certificate; its exit code is not 0. A run started from a terminal
+can be cancelled the same way; with `--wait` the command waits for the run to let go of its lock and sends SIGTERM to a
+run that still holds it after that time.
+
+- `--run <id>`: run id (default: latest run of the ticket)
+- `--wait <s>`: seconds to wait before SIGTERM (default 60)
+- `--no-wait`: only ask the run to stop
+
+Exit codes: `0` the run stopped (or the cancel was requested with `--no-wait`), `2` it still ran and got SIGTERM, `3`
+errors.
+
 ### `qajitsu answer <ticket> <case> <step>`
 
 Answers a manual step that a running `qajitsu run` waits for (REQ-EXEC-11, ADR-0008): in CI, or from another

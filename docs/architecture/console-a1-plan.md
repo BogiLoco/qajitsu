@@ -57,3 +57,7 @@ Reviews: `security-reviewer` for PR 2, 3, 4, 7, 9, 10 and 11; `verification-audi
 - A cancelled run gets no certificate and no GO decision, whatever the statuses of its finished cases.
 - The canary never runs with the cancel, or a cancelled canary is inconclusive.
 - An end-to-end CLI test: `control/cancel.json` → journal → gate → exit code and publish refused.
+
+Done in PR 6: the cancel is journaled before the first verdict (the run's last check), `control/cancel.json` is sealed
+and fails the gate on its own, a cancelled run gets no certificate and no GO, the canary never runs with the cancel,
+and `qj cancel` signals only a qj process. Left for PR 7: explore stops on a cancel (today only its time box ends it).

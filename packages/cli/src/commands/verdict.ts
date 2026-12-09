@@ -2,7 +2,7 @@ import { budgetLines } from "./budget-lines.js";
 import { annotatedFirst } from "./annotated.js";
 import { sealProblems } from "./audit-trail.js";
 import { specReviewNotes } from "./spec-review.js";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile, lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { readManifest } from "@qajitsu/adapter-evidence-local";
 import {
@@ -497,8 +497,15 @@ export async function computeVerdict(
             : "–",
     };
   });
+  // REQ-WEB-12/AC4: a cancelled run (its journal, or the person's cancel file) never reads GO and fails its gate.
+  const cancelGate = gateRunNotCancelled(parseEventLines(journalText).events, {
+    cancelRequested: await lstat(ws.path("control", "cancel.json")).then(
+      () => true,
+      () => false,
+    ),
+  });
   // REQ-PUB-10: the release decision, computed by code from the statuses and the plan's priorities.
-  const decision = computeDecision(
+  const computedDecision = computeDecision(
     rows.map((r) => ({
       caseId: r.caseId,
       priority: plan.cases.find((p) => p.id === r.caseId)?.priority ?? "high",
@@ -506,7 +513,15 @@ export async function computeVerdict(
     })),
     session.project.config.decision,
   );
-  const decisionLine = formatDecision(decision);
+  const decision: DecisionResult = cancelGate.ok
+    ? computedDecision
+    : {
+        ...computedDecision,
+        decision: computedDecision.decision === "GO" ? "NO DECISION" : computedDecision.decision,
+      };
+  const decisionLine = cancelGate.ok
+    ? formatDecision(decision)
+    : `${formatDecision({ ...decision, causes: [] }).replace(/: no cases ran$/, "")}: the run was cancelled`;
   const summary = chooseSummary(undefined, rows, decision.decision).text;
   const evidenceText = new Map<string, string>();
   const evidenceBytes = new Map<string, Buffer>();
@@ -752,8 +767,8 @@ export async function computeVerdict(
     },
     { gate: "results-valid", ok: malformed.length === 0, problems: malformed },
     { gate: "checks-intact", ok: integrity.length === 0, problems: integrity },
-    // REQ-WEB-12/AC4: a run a person cancelled is never published as finished; read from the hash-chained journal.
-    gateRunNotCancelled(parseEventLines(journalText).events),
+    // REQ-WEB-12/AC4: a run a person cancelled is never published as finished (journal and cancel file).
+    cancelGate,
     // REQ-VER-06/AC4: a queued audit has reviewed nothing yet; its PASSED are not published as NEEDS_REVIEW.
     {
       gate: "audit-collected",

@@ -17,6 +17,7 @@ import { runFixCheck } from "./commands/fix-check.js";
 import { runClean, runGc, runResume, runRuns, runWorkReset } from "./commands/runs.js";
 import { runBudget } from "./commands/budget.js";
 import { runConsole } from "./commands/console.js";
+import { runCancel } from "./commands/cancel.js";
 import { runAuditCollect } from "./commands/audit-collect.js";
 import { runEnvCheck, runEnvRender, runEnvUp } from "./commands/env.js";
 import { runStackInit, runStackPull, type StackInitOptions } from "./commands/stack.js";
@@ -1586,6 +1587,31 @@ export function createProgram(version: string, io: ProgramIO): Command {
     .option("--yes", "publish without asking")
     .action((name: string, options: ReleaseOptions) =>
       withPorts((ports) => runRelease(name, options, commandIO, ports))(),
+    );
+
+  program
+    .command("cancel")
+    .description(
+      "Cancel a running run: the case in progress stops, the rest is NOT_RUN, nothing is published",
+    )
+    .argument("<ticket>", "Jira key, e.g. SHOP-482")
+    .option("--run <id>", "run id (default: latest run of the ticket)")
+    .option("--wait <s>", "seconds to wait for the run to stop before SIGTERM (default 60)")
+    .option("--no-wait", "only ask the run to stop")
+    .action((ticket: string, options: { run?: string; wait?: string | boolean }) =>
+      withPorts((ports) =>
+        runCancel(
+          ticket,
+          {
+            run: options.run,
+            ...(typeof options.wait === "string" ? { wait: options.wait } : {}),
+            noWait: options.wait === false,
+          },
+          commandIO,
+          ports,
+          io.user ?? "unknown",
+        ),
+      )(),
     );
 
   program

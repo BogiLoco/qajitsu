@@ -386,6 +386,13 @@ export function createSandboxExecutor(
         };
         if (input.signal?.aborted === true) onCancel();
         else input.signal?.addEventListener("abort", onCancel, { once: true });
+        // A reply goes only to a child that still runs: after a cancel or a timeout the attempt is settled and the child
+        // is gone, and an operation still in flight must not crash the runner (dogfood C6).
+        const reply = (message: Record<string, unknown>): void => {
+          if (settled || !child.connected) return;
+          child.send(message, () => undefined);
+        };
+        child.on("error", () => undefined);
         // Operations are processed strictly in order, one at a time.
         let queue: Promise<void> = Promise.resolve();
         child.on("message", (raw: unknown) => {
@@ -452,12 +459,12 @@ export function createSandboxExecutor(
                 });
                 value = { status: r.status, headers: r.headers, text: r.text };
               }
-              child.send({ type: "reply", id: op.id, ok: true, value });
+              reply({ type: "reply", id: op.id, ok: true, value });
             } catch (error) {
               const message = error instanceof Error ? error.message : String(error);
               // A refused operation is a broken spec: the attempt errors even if the spec catches it.
               fatal ??= message;
-              child.send({ type: "reply", id: op.id, ok: false, error: message });
+              reply({ type: "reply", id: op.id, ok: false, error: message });
             }
           });
         });

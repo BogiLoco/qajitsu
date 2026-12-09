@@ -47,6 +47,7 @@ import {
   type WebBrowser,
   type WebCombination,
 } from "@qajitsu/core";
+import { idleCancelWatch, watchCancel, type CancelWatch } from "./cancel-watch.js";
 import { createMasker } from "@qajitsu/steps";
 import {
   checkApprovalRecords,
@@ -527,6 +528,7 @@ export async function runRun(
   const signals = ports.signals ?? process;
   signals.on("SIGINT", onSignal);
   signals.on("SIGTERM", onSignal);
+  let cancelWatch: CancelWatch = idleCancelWatch;
   try {
     const session = await openSession(rawKey, options.run, io.cwd, ports, masker);
     // REQ-FLOW-06/AC2: no spending on a ledger the journals do not prove.
@@ -542,6 +544,9 @@ export async function runRun(
         {},
       );
     }
+    // REQ-WEB-12/AC4 (ADR-0020): a person's control/cancel.json stops the run; the cancel goes to the journal at once,
+    // and the run's last check (before its verdict) sees one that came late. A finished run is never watched.
+    cancelWatch = watchCancel(ws, events, ports.now);
     // `--keep` also keeps the cases' test data (REQ-EXEC-53/AC1), so it applies to any environment.
     if (!options.build && (options.set ?? []).length > 0)
       throw new ConfigError("BUILD_OPTION_WITHOUT_BUILD", "--set applies to --build runs only.", {});
@@ -805,6 +810,7 @@ export async function runRun(
             sequential: options.sequential === true,
             reviewSpecs: options.reviewSpecs === true,
             keep: options.keep === true,
+            cancel: cancelWatch.cancel,
           });
           if (pending.length > 0)
             io.write(`Rejected spec files (not in the approved plan or misplaced): ${pending.join(", ")}\n`);
@@ -823,6 +829,8 @@ export async function runRun(
       }
     }
 
+    // A cancel that came after the last poll is journaled now, before any verdict, seal, certificate or anchor.
+    await cancelWatch.settle();
     // Statuses, gates and reports: computed by code only, from the files on disk (invariants 1, 6, 7).
     let verdict = await computeVerdict(session, ports.now);
     await writeReports(session, verdict);
@@ -895,7 +903,13 @@ export async function runRun(
     verdict = await computeVerdict(session, ports.now);
     await writeReports(session, verdict);
     await sealRun(session);
-    if (ws.record.data["bench"] === undefined) {
+    // No certificate for a cancelled run: the watch's abort, or the gate, which also reads the person's cancel file.
+    if (
+      cancelWatch.cancel.signal.aborted ||
+      verdict.gates.some((g) => g.gate === "run-not-cancelled" && !g.ok)
+    )
+      io.write("No certificate: the run was cancelled.\n");
+    else if (ws.record.data["bench"] === undefined) {
       const certified = await issueCertificate(session, ports.now, certifiedVerdict(verdict), ports.fetch);
       if (certified.status === "issued")
         io.write(
@@ -953,6 +967,7 @@ export async function runRun(
     await stopOnInterrupt?.().catch(() => undefined);
     return 3;
   } finally {
+    await cancelWatch.settle();
     signals.off("SIGINT", onSignal);
     signals.off("SIGTERM", onSignal);
     // REQ-FLOW-06/AC2: the command's active time goes to the spend ledger, however the run ended.
@@ -996,6 +1011,8 @@ async function executeCases(
     readonly reviewSpecs?: boolean | undefined;
     /** `--keep`: containers and worktrees of a build, and the cases' test data (REQ-EXEC-53/AC1). */
     readonly keep?: boolean | undefined;
+    /** A person's cancel (REQ-WEB-12/AC4, ADR-0020). */
+    readonly cancel?: { readonly signal: AbortSignal; readonly reason: () => string } | undefined;
   } = {
     build: false,
     onDevice: () => undefined,
@@ -1091,6 +1108,7 @@ async function executeCases(
       analysis,
       Object.keys(env.profile.accounts),
       () =>
+        (run.cancel?.signal.aborted === true ? run.cancel.reason() : undefined) ??
         timeStop() ??
         (budget.max_cost_usd !== undefined && usage.costUsd >= budget.max_cost_usd
           ? `the run's cost budget ($${budget.max_cost_usd.toFixed(2)}) was reached`
@@ -1275,9 +1293,11 @@ async function executeCases(
     manual: createManualPrompter(session, io, {
       user: run.user ?? "unknown",
       timeoutMs: project.config.manual.timeout_s * 1000,
+      ...(run.cancel ? { signal: run.cancel.signal } : {}),
     }),
     manualTimeoutMs: project.config.manual.timeout_s * 1000,
     stopReason: timeStop,
+    ...(run.cancel ? { cancel: run.cancel } : {}),
     ...(run.messages ? { messages: run.messages.forCase } : {}),
     visual: visualFor(primaryVariant),
     // REQ-EXEC-38: uploads read the project's fixtures; downloads are read by trusted code; REQ-EXEC-56: test hook.
@@ -1484,7 +1504,9 @@ async function executeCases(
   );
   if (!together) await matrix(1)();
   // REQ-VER-09: the canary re-runs one PASSED case with an inverted expectation; it must fail.
-  if (project.config.verification.canary) await runCanary(session, plan, ran, specs, base);
+  // A cancelled run has no canary: its re-run would be cut short and prove nothing (REQ-WEB-12/AC4).
+  if (project.config.verification.canary && run.cancel?.signal.aborted !== true)
+    await runCanary(session, plan, ran, specs, { ...base, cancel: undefined });
   for (const [id, r] of mobileRan) ran.set(id, r);
   for (const [id, r] of ran) results.set(id, r);
   await runLocales(session, plan, {

@@ -293,3 +293,11 @@ page twice once the job ends (tray and table), and the runner refused to pick on
 | --- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | C4  | console forms               | pages sent `Referrer-Policy: no-referrer`, under which browsers send `Origin: null` with a form: every button (approve, revise, edit, start) was refused with 403 in a real browser | `same-origin`: the browser sends the console's own origin, still nothing to other sites |
 | C5  | verdict of a regression run | with the auditor on (the default) a regression run, which calls no model, was refused for a missing audit record: its cases ended NEEDS_REVIEW, never PASSED                        | no auditor or canary record is expected in a regression run; an agent cannot mark one   |
+
+PR 6 (`qj cancel`): during a running self-test (`qj regression` of SELF-1 against the console) `qj cancel SELF-1` from
+another terminal stopped it: TC-01 BLOCKED "cancelled by bogi", no certificate, the `run-not-cancelled` gate failed and
+the suite read NOT VERIFIED.
+
+| ID  | Where              | Defect                                                                                                                                           | Fix                                                                                                     |
+| --- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| C6  | sandbox, on cancel | an operation still in flight when the cancel stopped the sandbox replied over the closed IPC channel; the unhandled error crashed the whole `qj` | replies only to a child that still runs; IPC errors after the attempt settled are absorbed; an e2e test |
