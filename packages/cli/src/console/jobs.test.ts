@@ -1,0 +1,206 @@
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { JobRecordSchema, jobPaths, type JobCommand } from "@qajitsu/core";
+import { afterEach, describe, expect, it } from "vitest";
+import { jobArgs, listJobs, scanEndedJobLog, startJob, type JobForm, type JobSpawn } from "./jobs.js";
+
+const dirs: string[] = [];
+afterEach(async () => {
+  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+});
+const T0 = new Date("2026-12-09T15:00:00.000Z");
+
+/** A fake spawn: records what it was asked and hands out pids that stay alive with a known start time. */
+const lab = async () => {
+  const home = await mkdtemp(join(tmpdir(), "qj-jobs-"));
+  dirs.push(home);
+  const calls: { cmd: string; args: readonly string[]; env: Readonly<Record<string, string | undefined>> }[] =
+    [];
+  let pid = 5000;
+  const starts = new Map<number, number>();
+  const spawn: JobSpawn = (cmd, args, opts) => {
+    calls.push({ cmd, args, env: opts.env });
+    pid += 1;
+    starts.set(pid, T0.getTime());
+    return { pid };
+  };
+  let seq = 0;
+  const start = (slug: string, command: JobCommand, form: JobForm, extra: Record<string, unknown> = {}) =>
+    startJob({
+      qjHome: home,
+      slug,
+      command,
+      form,
+      user: "bogi",
+      env: { QAJITSU_HOME: home, PATH: "/usr/bin" },
+      now: () => T0,
+      random: () => ((seq += 7) % 36) / 36,
+      spawn,
+      processStart: (p) => starts.get(p),
+      binPath: "/opt/qj/dist/bin.js",
+      cwd: home,
+      ...extra,
+    });
+  return { home, calls, starts, start };
+};
+
+describe("console jobs: starting work (REQ-WEB-12, ADR-0020)", () => {
+  it("REQ-WEB-12/AC1: form values become --opt=value arguments checked like the CLI checks them", () => {
+    expect(jobArgs("fetch", { ticket: "DEMO-1", ref: "shop=main" })).toEqual(["DEMO-1", "--ref=shop=main"]);
+    expect(jobArgs("run", { ticket: "DEMO-1", run: "20261209-1500-abcd", env: "staging" })).toEqual([
+      "DEMO-1",
+      "--run=20261209-1500-abcd",
+      "--env=staging",
+    ]);
+    expect(jobArgs("fetch", { ticket: "DEMO-1", pr: "https://github.com/acme/shop/pull/12" })).toEqual([
+      "DEMO-1",
+      "--pr=https://github.com/acme/shop/pull/12",
+    ]);
+    // A value can never be read as another option, reach a shell or carry credentials.
+    for (const bad of [
+      { ticket: "--project=other" },
+      { ticket: "DEMO-1", env: "--yes" },
+      { ticket: "DEMO-1", env: "staging; rm -rf /" },
+      { ticket: "DEMO-1", run: "../../x" },
+      { ticket: "DEMO-1", pr: "file:///etc/passwd" },
+      { ticket: "DEMO-1", pr: "https://user:pass@github.com/acme/shop/pull/1" },
+      { ticket: "DEMO-1", pr: " https://github.com/acme/shop/pull/1" },
+      { ticket: "DEMO-1", pr: `https://github.com/${"a".repeat(2000)}` },
+      { ticket: "DEMO-1", ref: "shop=--upload-pack=x" },
+      { ticket: "DEMO-1", ref: "shop=../../x" },
+      { ticket: "DEMO-1", ref: "shop=main.lock" },
+    ])
+      expect(() => jobArgs("fetch", bad), JSON.stringify(bad).slice(0, 80)).toThrow();
+  });
+
+  it("REQ-WEB-12/AC1+AC2: a job is the CLI with an argument array, its own folder and log, and a record without the environment", async () => {
+    const l = await lab();
+    const started = await l.start("shop", "run", { ticket: "DEMO-1", env: "staging" });
+    if (!started.ok) throw new Error(started.reason);
+    expect(l.calls[0]?.cmd).toBe(process.execPath);
+    expect(l.calls[0]?.args).toEqual([
+      "/opt/qj/dist/bin.js",
+      "--project",
+      "shop",
+      "run",
+      "DEMO-1",
+      "--env=staging",
+    ]);
+    const paths = jobPaths(l.home, "shop", started.job.id);
+    expect(l.calls[0]?.env["QAJITSU_JOB_DIR"]).toBe(paths.dir);
+    const record = JobRecordSchema.parse(JSON.parse(await readFile(paths.record, "utf8")));
+    expect(record).toMatchObject({
+      command: "run",
+      ticket: "DEMO-1",
+      startedBy: { via: "console", user: "bogi" },
+    });
+    expect(JSON.stringify(record)).not.toContain("/usr/bin");
+    expect((await stat(paths.dir)).mode & 0o777).toBe(0o700);
+    expect((await stat(paths.output)).mode & 0o777).toBe(0o600);
+    expect((await stat(paths.record)).mode & 0o777).toBe(0o600);
+  });
+
+  it("REQ-WEB-12/AC3: the same work twice is refused, naming the job that does it; other projects run in parallel", async () => {
+    const l = await lab();
+    const first = await l.start("shop", "run", { ticket: "DEMO-1" });
+    expect(first.ok).toBe(true);
+    const again = await l.start("shop", "run", { ticket: "DEMO-1" });
+    expect(again).toMatchObject({ ok: false });
+    if (!again.ok && first.ok) expect(again.reason).toContain(first.job.id);
+    expect((await l.start("bank", "fetch", { ticket: "BANK-1" })).ok).toBe(true);
+    expect(l.calls).toHaveLength(2);
+  });
+
+  it("REQ-WEB-12/AC3: starts at the same moment are checked one after the other, so the refusals hold", async () => {
+    const l = await lab();
+    const results = await Promise.all([0, 1, 2].map(() => l.start("shop", "fetch", { ticket: "DEMO-1" })));
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(l.calls).toHaveLength(1);
+  });
+
+  it("REQ-WEB-12/AC3: a run whose lock a live process holds is refused before anything starts", async () => {
+    const l = await lab();
+    const runDir = join(l.home, "runs", "DEMO-1", "20261209-1500-abcd");
+    await mkdir(runDir, { recursive: true });
+    await writeFile(join(runDir, "run.lock"), String(process.pid));
+    const refused = await l.start(
+      "shop",
+      "resume",
+      { ticket: "DEMO-1", run: "20261209-1500-abcd" },
+      { runDir },
+    );
+    expect(refused).toMatchObject({ ok: false });
+    if (!refused.ok) expect(refused.reason).toContain(String(process.pid));
+    expect(l.calls).toHaveLength(0);
+  });
+
+  it("REQ-WEB-12/AC3: at most two jobs drive a browser or device, and the machine's total has a limit; over it is refused, never queued", async () => {
+    const l = await lab();
+    expect((await l.start("shop", "run", { ticket: "DEMO-1" })).ok).toBe(true);
+    expect((await l.start("bank", "run", { ticket: "BANK-1" })).ok).toBe(true);
+    const third = await l.start("app", "explore", { ticket: "APP-1" });
+    expect(third).toMatchObject({ ok: false });
+    if (!third.ok) expect(third.reason).toMatch(/2 jobs .*browser or device/);
+    expect((await l.start("app", "fetch", { ticket: "APP-1" }, { maxJobs: 3 })).ok).toBe(true);
+    expect(await l.start("app", "plan", { ticket: "APP-1" }, { maxJobs: 3 })).toMatchObject({ ok: false });
+  });
+
+  it("REQ-WEB-12/AC3: a job whose record could not be read back is never started", async () => {
+    const l = await lab();
+    expect(await l.start("shop", "fetch", { ticket: "DEMO-1" }, { user: "" })).toMatchObject({ ok: false });
+    expect(await l.start("shop", "fetch", { ticket: "DEMO-1" }, { user: "u".repeat(201) })).toMatchObject({
+      ok: false,
+    });
+    expect(l.calls).toHaveLength(0);
+  });
+
+  it("REQ-WEB-12/AC1: a jobs folder that others can write is refused before anything is made in it", async () => {
+    const l = await lab();
+    await mkdir(join(l.home, "projects", "shop", "jobs"), { recursive: true });
+    await chmod(join(l.home, "projects", "shop", "jobs"), 0o777);
+    const refused = await l.start("shop", "fetch", { ticket: "DEMO-1" });
+    expect(refused).toMatchObject({ ok: false });
+    expect(l.calls).toHaveLength(0);
+  });
+
+  it("REQ-WEB-12/AC4: after a console restart jobs are read back: live ones running, dead ones interrupted, unknown ones not responding", async () => {
+    const l = await lab();
+    const a = await l.start("shop", "run", { ticket: "DEMO-1" });
+    const b = await l.start("bank", "fetch", { ticket: "BANK-1" });
+    const c = await l.start("app", "fetch", { ticket: "APP-1" });
+    if (!a.ok || !b.ok || !c.ok) throw new Error("not started");
+    l.starts.delete(b.job.pid);
+    const later = () => new Date(T0.getTime() + 10_000);
+    const jobs = await listJobs(l.home, later, (p) => (p === c.job.pid ? "unknown" : l.starts.get(p)));
+    expect(jobs.map((j) => [j.project, j.liveness])).toEqual([
+      ["app", "not-responding"],
+      ["bank", "interrupted"],
+      ["shop", "running"],
+    ]);
+  });
+
+  it("REQ-WEB-12/AC7: when a job has ended its log is scanned once more for credentials; a linked log is not touched", async () => {
+    const l = await lab();
+    const started = await l.start("shop", "fetch", { ticket: "DEMO-1" });
+    if (!started.ok) throw new Error(started.reason);
+    const paths = jobPaths(l.home, "shop", started.job.id);
+    await writeFile(
+      paths.output,
+      'connecting with AKIAABCDEFGHIJKLMNOP\n{"password":"Summer2026!"}\nfetched\n',
+    );
+    expect(await scanEndedJobLog(paths)).toBe("redacted");
+    const log = await readFile(paths.output, "utf8");
+    expect(log).not.toContain("AKIAABCDEFGHIJKLMNOP");
+    expect(log).not.toContain("Summer2026!");
+    expect(log).toContain("fetched");
+    expect((await stat(paths.output)).mode & 0o777).toBe(0o600);
+    expect(await scanEndedJobLog(paths)).toBe("clean");
+    const secrets = join(l.home, "credentials.txt");
+    await writeFile(secrets, "password=keep-me-out-of-the-log\n");
+    await rm(paths.output);
+    await symlink(secrets, paths.output);
+    expect(await scanEndedJobLog(paths)).toBe("unscanned");
+    expect(await readFile(secrets, "utf8")).toContain("keep-me-out-of-the-log");
+  });
+});

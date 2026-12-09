@@ -35,7 +35,7 @@ export interface JobMode {
   readonly writeError: (text: string) => void;
   /** Asks a person through the console and waits for the reply; with `answers`, only one of them is taken. */
   readonly ask: (question: string, answers?: readonly string[]) => Promise<string>;
-  /** Records the exit code once, after any heartbeat still being written. */
+  /** Masks the job's log with the secrets this process knows, then records the exit code once. */
   readonly finish: (code: number) => Promise<void>;
   /** Records the exit code at once, for a process that is exiting (no awaiting possible). */
   readonly finishNow: (code: number) => void;
@@ -214,6 +214,16 @@ export async function enterJobMode(options: {
     finish: async (code: number) => {
       clearInterval(timer);
       await queue;
+      // Only this process knows the secret values: tools it started may have printed some past its writers. Lines a
+      // tool still writes after this are lost, never left raw; the console scans the log for credentials again.
+      const log = await openPrivateFile(join(options.jobDir, "output.log"), 64 * 1024 * 1024).catch(
+        () => "refused" as const,
+      );
+      if (typeof log !== "string") {
+        const masked = masker.maskText(log.text);
+        if (masked !== log.text)
+          await writePrivate(join(options.jobDir, "output.log"), masked).catch(() => undefined);
+      }
       writeEndNow(code);
     },
     finishNow: (code: number) => {

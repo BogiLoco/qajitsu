@@ -157,6 +157,36 @@ describe("knowledge security (REQ-KNOW-09)", () => {
     ])
       expect(maskCredentials(reference)).toBe(reference);
   });
+
+  it("REQ-KNOW-09/AC1 + REQ-WEB-12/AC7: JSON keys, prefixed names, URL credentials, cookies and token headers are masked too", () => {
+    const text = [
+      '{"password":"Summer2026!","user":"anna"}',
+      "DB_PASSWORD=hunter2hunter2",
+      "aws_secret_access_key = wJalrXUtnFEMIK7MDENG",
+      "access_token=abcdef123456",
+      "fetching https://deploy:pa55word-xyz@git.example.com/repo.git",
+      "Cookie: session=abc123def456; theme=dark",
+      "Set-Cookie: sid=zzz999yyy888; HttpOnly",
+      "Authorization: Token abcdef1234567890xyz",
+    ].join("\n");
+    const masked = maskCredentials(text);
+    for (const leaked of [
+      "Summer2026!",
+      "hunter2",
+      "wJalrXUtnFEMIK7MDENG",
+      "abcdef123456",
+      "pa55word-xyz",
+      "abc123def456",
+      "zzz999yyy888",
+      "abcdef1234567890xyz",
+    ])
+      expect(masked, leaked).not.toContain(leaked);
+    expect(masked).toContain('"user":"anna"');
+    expect(masked).toContain("https://deploy:***@git.example.com/repo.git");
+    expect(maskCredentials("see secret://vault/shop/token and https://example.com/a:b")).toBe(
+      "see secret://vault/shop/token and https://example.com/a:b",
+    );
+  });
 });
 
 describe("knowledge retrieval (REQ-KNOW-06, REQ-KNOW-07, REQ-KNOW-10)", () => {
