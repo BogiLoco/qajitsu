@@ -11,10 +11,18 @@ browser against a running console.
   `.qa/auth/console-signin.mjs`, which makes a one-time sign-in link in home A (`CONSOLE_SELFTEST_HOME`) and hands
   the session cookie to the browser; the token never reaches a plan, a spec or a log.
 
+One command does all of it (temporary homes, the demo app, the console, a model address that never answers so a
+Plan job runs until it is cancelled, then the packs):
+
 ```sh
-CONSOLE_SELFTEST_HOME=<home A> QAJITSU_HOME=<home B> qj --project selftest regression --from packs \
-  --env "http://127.0.0.1:48123/<the console's path>"
+pnpm build && pnpm selftest:console      # KEEP=1 keeps the lab folder
 ```
+
+By hand: `CONSOLE_SELFTEST_HOME=<home A> QAJITSU_HOME=<home B> qj --project selftest regression --from packs --env
+"http://127.0.0.1:48123/<the console's path>"`.
+
+Packs: SELF-1 starts Fetch from a ticket's page and expects its job to end with exit 0; SELF-2 starts Plan, presses
+Cancel on the job's page and expects the job's process gone ("interrupted").
 
 Status: SELF-1 passes (2026-12-09). Its first runs found three defects, fixed since: applications under a sub-path
 (C3, REQ-ENV-14), console forms refused in real browsers (C4) and regression runs that could not pass with the auditor

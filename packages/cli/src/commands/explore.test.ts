@@ -1,4 +1,4 @@
-import { readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { startShop } from "../../../../examples/demo-shop/api/server.mjs";
@@ -269,6 +269,30 @@ describe("qajitsu explore (REQ-EXEC-15)", () => {
     expect(result.exitCode).toBe(0);
     const s = await sessionOf(runDir);
     expect(s.endReason, JSON.stringify(s).slice(0, 600) + result.err).toBe("time-box");
+  }, 120_000);
+
+  it("REQ-WEB-12/AC4: a person's cancel stops a session at once; it keeps what it recorded and says it was cancelled", async () => {
+    const { run, runDir } = await pipeline();
+    await mkdir(join(runDir, "control"), { recursive: true });
+    await writeFile(
+      join(runDir, "control", "cancel.json"),
+      JSON.stringify({ by: "qa-lead", at: new Date().toISOString() }),
+    );
+    const looping: Turn[] = [{ tools: [{ name: "explore_goto", input: { path: "/app/products" } }] }];
+    const started = Date.now();
+    const result = await run(
+      ["explore", "DEMO-4", "--goal", "Wander", "--time-box", "10", "--max-steps", "1000"],
+      {
+        script: looping,
+      },
+    );
+    expect(Date.now() - started).toBeLessThan(60_000);
+    expect(result.exitCode, result.err).toBe(0);
+    const s = await sessionOf(runDir);
+    expect(s.endReason).toBe("cancelled");
+    expect(await readFile(join(runDir, "journal", "events.jsonl"), "utf8")).toContain(
+      '"event":"run.cancelled"',
+    );
   }, 120_000);
 
   it("REQ-EXEC-15/AC4: an observation becomes a draft case in a new plan version, cited as its source; nothing runs before approval", async () => {

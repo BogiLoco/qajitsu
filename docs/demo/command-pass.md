@@ -301,3 +301,6 @@ the suite read NOT VERIFIED.
 | ID  | Where              | Defect                                                                                                                                           | Fix                                                                                                     |
 | --- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
 | C6  | sandbox, on cancel | an operation still in flight when the cancel stopped the sandbox replied over the closed IPC channel; the unhandled error crashed the whole `qj` | replies only to a child that still runs; IPC errors after the attempt settled are absorbed; an e2e test |
+
+PR 7 (Cancel in the console): `pnpm selftest:console` runs the console self-test in one command; SELF-1 and SELF-2
+PASSED. SELF-2 starts a Plan job whose model never answers, presses Cancel on its page and sees its process gone.

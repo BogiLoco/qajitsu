@@ -7,12 +7,16 @@ import { pipeline } from "node:stream/promises";
 import {
   JobCommandSchema,
   JobIdSchema,
+  type JobRecord,
   RunIdSchema,
   TicketKeySchema,
   jobPaths,
   maskCredentials,
   qajitsuHome,
+  readHolder,
+  readRunIndex,
 } from "@qajitsu/core";
+import { writeCancelRequest } from "../commands/cancel-request.js";
 import {
   consolePlan,
   consoleProjects,
@@ -152,6 +156,10 @@ export async function startConsole(options: {
     readonly spawn?: JobSpawn;
     readonly processStart?: (pid: number) => ProcessStart | Promise<ProcessStart>;
     readonly binPath?: string;
+    /** Signals a process group (replaced in tests). */
+    readonly kill?: (pid: number, signal: NodeJS.Signals) => void;
+    /** How long a cancelled run or explore may take to stop before SIGTERM (60 s), then SIGKILL (15 s later). */
+    readonly cancelGraceMs?: number;
   };
 }): Promise<ConsoleServer> {
   const qjHome = qajitsuHome(options.env, options.userHome);
@@ -316,8 +324,114 @@ export async function startConsole(options: {
     res.end();
   };
 
+  const cancelTimers = new Map<string, NodeJS.Timeout>();
+
+  /**
+   * The run folder a run, resume or explore job holds: the job's run (or the ticket's latest) whose `run.lock` names
+   * this very job's process. Any other run, even one of the same ticket, is never asked to stop on its behalf.
+   */
+  const heldRunDir = async (slug: string, record: JobRecord): Promise<string | undefined> => {
+    if (!["run", "resume", "explore"].includes(record.command) || record.ticket === undefined)
+      return undefined;
+    const root = await projectRoot(slug);
+    if (root === undefined) return undefined;
+    const runId = record.runId ?? (await readRunIndex(root, record.ticket)).latest;
+    if (runId === undefined) return undefined;
+    const runDir = join(root, record.ticket, runId);
+    const isRun = await lstat(join(runDir, "run.json")).then(
+      (info) => info.isFile(),
+      () => false,
+    );
+    return isRun && (await readHolder(join(runDir, "run.lock"))) === record.pid ? runDir : undefined;
+  };
+
+  /**
+   * Cancels a job (REQ-WEB-12/AC1+AC4, ADR-0020). A run, resume or explore is asked to stop through its run's
+   * control/cancel.json, so its cases end cancelled and nothing is published; if it still runs after the grace its
+   * process group gets SIGTERM, then SIGKILL. Fetch, plan, publish and bug carry no statuses and get SIGTERM at once.
+   * Only a job alive by its own pid and start time is ever signalled; one that does not respond needs a confirmation.
+   */
+  const cancelFromForm = async (
+    res: ServerResponse,
+    slug: string,
+    id: string,
+    form: URLSearchParams,
+  ): Promise<void> => {
+    jobsCache = undefined;
+    const job = JobIdSchema.safeParse(id).success
+      ? (await jobs()).find((j) => j.project === slug && j.id === id)
+      : undefined;
+    const back = `/jobs/${encodeURIComponent(slug)}/${encodeURIComponent(id)}`;
+    if (options.jobs === undefined || job?.job === undefined) {
+      send(res, 404, notFoundPage("No such job."));
+      return;
+    }
+    const record = job.job;
+    const alive = job.liveness === "running" || job.liveness === "waiting";
+    if (!alive && !(job.liveness === "not-responding" && form.get("confirm") === "1")) {
+      send(
+        res,
+        409,
+        actionPage(
+          "Cancel",
+          back,
+          false,
+          job.liveness === "not-responding"
+            ? "The job does not respond: confirm to stop its process."
+            : "The job is not running.",
+        ),
+      );
+      return;
+    }
+    const kill = options.jobs.kill ?? ((pid: number, signal: NodeJS.Signals) => process.kill(pid, signal));
+    // Never the whole system (-1), the console's own group or a pid nobody could own.
+    const signalable = record.pid > 1 && record.pid !== process.pid;
+    const signal = (signal: NodeJS.Signals): void => {
+      if (signalable)
+        try {
+          kill(-record.pid, signal);
+        } catch {
+          // Gone in between.
+        }
+    };
+    /** Later signals go only to a job whose own pid and start time still match; nothing unconfirmed. */
+    const signalIfStillRunning = async (sig: NodeJS.Signals): Promise<void> => {
+      jobsCache = undefined;
+      const current = (await jobs()).find((j) => j.project === slug && j.id === id);
+      if (current?.liveness === "running" || current?.liveness === "waiting") signal(sig);
+    };
+    const key = `${slug}/${id}`;
+    const runDir = await heldRunDir(slug, record);
+    if (
+      runDir === undefined ||
+      !(await writeCancelRequest(runDir, { by: options.jobs.user, at: now().toISOString() }))
+    ) {
+      signal("SIGTERM");
+    } else if (!cancelTimers.has(key)) {
+      const grace = options.jobs.cancelGraceMs ?? 60_000;
+      const first = setTimeout(() => {
+        void signalIfStillRunning("SIGTERM");
+        const second = setTimeout(() => {
+          cancelTimers.delete(key);
+          void signalIfStillRunning("SIGKILL");
+        }, 15_000);
+        second.unref();
+        cancelTimers.set(key, second);
+      }, grace);
+      first.unref();
+      cancelTimers.set(key, first);
+    }
+    res.writeHead(303, { location: `${prefix}${back}`, "cache-control": "no-store" });
+    res.end();
+  };
+
   /** A job's page; its log is scanned once more when it has ended, and masked again for display (REQ-WEB-12/AC7). */
-  const showJob = async (res: ServerResponse, slug: string, id: string): Promise<void> => {
+  const showJob = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    slug: string,
+    id: string,
+  ): Promise<void> => {
     const job = (await jobs()).find((j) => j.project === slug && j.id === id);
     if (job === undefined || !JobIdSchema.safeParse(id).success) {
       send(res, 404, notFoundPage("No such job."));
@@ -336,6 +450,7 @@ export async function startConsole(options: {
         job,
         raw === undefined ? undefined : maskCredentials(raw.slice(-200_000)),
         raw === undefined ? "unscanned" : scan,
+        options.jobs === undefined ? undefined : (csrfOf(req) ?? ""),
       ),
     );
   };
@@ -384,6 +499,11 @@ export async function startConsole(options: {
       .split("/")
       .filter((x) => x !== "")
       .map((x) => decodeURIComponent(x));
+    // REQ-WEB-12/AC1+AC4: /jobs/<slug>/<id>/cancel stops a job (ADR-0020).
+    if (parts.length === 4 && parts[0] === "jobs" && parts[3] === "cancel") {
+      await cancelFromForm(res, parts[1] ?? "", parts[2] ?? "", form);
+      return;
+    }
     // REQ-WEB-12/AC1: /p/<slug>/t/<ticket>/jobs starts work on a ticket as a job (ADR-0020).
     if (parts.length === 5 && parts[0] === "p" && parts[2] === "t" && parts[4] === "jobs") {
       await startFromForm(res, parts[1] ?? "", parts[3] ?? "", form);
@@ -505,7 +625,7 @@ export async function startConsole(options: {
     tray = jobTray(await jobs());
     if (parts.length === 3 && parts[0] === "jobs") {
       jobsCache = undefined;
-      await showJob(res, parts[1] ?? "", parts[2] ?? "");
+      await showJob(req, res, parts[1] ?? "", parts[2] ?? "");
       return;
     }
     if (parts.length === 0) {
@@ -605,6 +725,8 @@ export async function startConsole(options: {
   return {
     url: `http://127.0.0.1:${String(port)}${prefix}/signin?token=${signinToken}`,
     close: async () => {
+      for (const timer of cancelTimers.values()) clearTimeout(timer);
+      cancelTimers.clear();
       await removeConsoleInfo(qjHome, process.pid, port);
       await new Promise<void>((resolve) => {
         server.closeAllConnections();

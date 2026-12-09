@@ -73,7 +73,12 @@ ${runs.length === 0 ? "" : form("resume", "Resume", runSelect)}
  * A job's page (REQ-WEB-12/AC2+AC7): what it runs, who started it, its state in words, and its log (masked again for
  * display). While it runs the page refreshes itself; nothing on it is a test status.
  */
-export function jobPage(job: ConsoleJob, log: string | undefined, scan: string | undefined): string {
+export function jobPage(
+  job: ConsoleJob,
+  log: string | undefined,
+  scan: string | undefined,
+  csrf?: string,
+): string {
   const title = `${job.job?.command ?? "Job"}${job.job?.ticket ? ` ${job.job.ticket}` : ""}`;
   const crumbs: [string, string][] = [[job.project, `/p/${seg(job.project)}`]];
   if (job.job?.ticket) crumbs.push([job.job.ticket, `/p/${seg(job.project)}/t/${seg(job.job.ticket)}`]);
@@ -89,7 +94,14 @@ export function jobPage(job: ConsoleJob, log: string | undefined, scan: string |
   const results = job.job?.ticket
     ? `<p class="muted">Results and statuses are on the <a href="/p/${seg(job.project)}/t/${seg(job.job.ticket)}">ticket's runs</a>, as the run computed them.</p>`
     : "";
-  const body = `<table>${rows}</table>${results}<h2>Output</h2>${
+  // REQ-WEB-12/AC1+AC4: a running job can be cancelled; a run's cases then end cancelled and nothing is published.
+  const cancel =
+    csrf !== undefined && holding(job)
+      ? `<form method="post" action="/jobs/${seg(job.project)}/${seg(job.id)}/cancel"><input type="hidden" name="csrf" value="${esc(csrf)}">${
+          job.liveness === "not-responding" ? `<input type="hidden" name="confirm" value="1">` : ""
+        }<button type="submit">Cancel</button></form>`
+      : "";
+  const body = `<table>${rows}</table>${cancel}${results}<h2>Output</h2>${
     scan === "unscanned"
       ? `<p class="muted">The log could not be scanned for credentials and is not shown.</p>`
       : ""

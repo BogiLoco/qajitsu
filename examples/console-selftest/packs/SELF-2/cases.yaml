@@ -1,0 +1,20 @@
+# SELF-2: a job started from the console can be cancelled there (REQ-WEB-12/AC1+AC4), written by hand (no model).
+- id: TC-01
+  title: Cancel on a running Plan job stops its process
+  type: web
+  priority: high
+  source:
+    - { kind: ac, id: AC1 }
+    - { kind: ac, id: AC2 }
+  evidence: [screenshot]
+  steps:
+    - id: S1
+      action: Start Plan from the page of ticket DEMO-1 (its model never answers, so the job keeps running)
+      expect:
+        description: The job's page shows it running, with a Cancel button
+        texts: [running]
+    - id: S2
+      action: Press Cancel and wait for the job to stop
+      expect:
+        description: The job's process is gone; nothing claims it ended well
+        texts: ["interrupted (its process is gone)"]

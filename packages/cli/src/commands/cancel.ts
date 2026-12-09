@@ -1,11 +1,10 @@
 import { execFile } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { mkdir, rename, writeFile } from "node:fs/promises";
 import { QajitsuError, RunCancelSchema, processAlive, readHolder } from "@qajitsu/core";
 import { createMasker } from "@qajitsu/steps";
 import type { RuntimePorts } from "../adapters.js";
 import type { ModelPorts } from "../session.js";
 import { openSession } from "../session.js";
+import { writeCancelRequest } from "./cancel-request.js";
 import type { CommandIO } from "./fetch.js";
 
 /**
@@ -37,11 +36,10 @@ export async function runCancel(
     const session = await openSession(rawKey, options.run, io.cwd, ports, ports.masker ?? createMasker());
     const { ws } = session;
     const request = RunCancelSchema.parse({ by: user, at: ports.now().toISOString() });
-    await mkdir(ws.path("control"), { recursive: true, mode: 0o700 });
-    const target = ws.path("control", "cancel.json");
-    const temp = `${target}.${randomBytes(6).toString("hex")}.tmp`;
-    await writeFile(temp, `${JSON.stringify(request)}\n`, { mode: 0o600, flag: "wx" });
-    await rename(temp, target);
+    if (!(await writeCancelRequest(ws.path(), request))) {
+      io.writeError("The run's control folder is a link or writable by others; nothing was written.\n");
+      return 3;
+    }
     io.write(`Cancel requested for ${ws.ticket} run ${ws.runId}.\n`);
     if (options.noWait === true) return 0;
     const lock = ws.path("run.lock");

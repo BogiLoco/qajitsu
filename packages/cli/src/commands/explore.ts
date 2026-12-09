@@ -27,6 +27,7 @@ import { renderExploreHtml, renderExploreMarkdown } from "@qajitsu/report";
 import { createMasker } from "@qajitsu/steps";
 import type { RuntimePorts } from "../adapters.js";
 import { codeIndexCache, openSession, type ModelPorts, type RunSession } from "../session.js";
+import { watchCancel } from "./cancel-watch.js";
 import { printable } from "./cli-terminal.js";
 import { checkOption, checklistLine, sessionClaims } from "./explore-checklist.js";
 import { createExploreTools } from "./explore-tools.js";
@@ -266,6 +267,15 @@ export async function runExplore(
     const timer = setTimeout(() => {
       timeBox.abort();
     }, minutes * 60_000);
+    // REQ-WEB-12/AC4 (ADR-0020): a person's control/cancel.json stops the session like its time box, and says so.
+    const cancelWatch = watchCancel(ws, session.events, ports.now);
+    cancelWatch.cancel.signal.addEventListener(
+      "abort",
+      () => {
+        timeBox.abort();
+      },
+      { once: true },
+    );
     let endReason: ExploreSession["endReason"] = "finished";
     let summary = "";
     let report: ExplorerReport | undefined;
@@ -305,9 +315,11 @@ export async function runExplore(
       report = result;
       summary = masker.maskText(result.summary);
       if (recorder.exhausted()) endReason = "step-budget";
+      if (cancelWatch.cancel.signal.aborted) endReason = "cancelled";
       await saveRunUsage(ws, usage);
     } catch (e) {
-      if (timeBox.signal.aborted) endReason = "time-box";
+      if (cancelWatch.cancel.signal.aborted) endReason = "cancelled";
+      else if (timeBox.signal.aborted) endReason = "time-box";
       else if (recorder.exhausted()) endReason = "step-budget";
       else {
         endReason = "error";
@@ -317,6 +329,7 @@ export async function runExplore(
       }
     } finally {
       clearTimeout(timer);
+      await cancelWatch.settle();
     }
     // Session recordings, written by the trusted parent with hashes in the manifest (REQ-EXEC-15/AC2).
     const recordings: string[] = [];
