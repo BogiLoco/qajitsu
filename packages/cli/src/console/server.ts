@@ -453,6 +453,12 @@ export async function startConsole(options: {
       return;
     }
     const path = url.pathname.slice(prefix.length) || "/";
+    // A health check for whoever knows the console's path (an environment check, the self-test): nothing else.
+    if (path === "/health" && (req.method === "GET" || req.method === "HEAD")) {
+      res.writeHead(200, { "content-type": "text/plain", "cache-control": "no-store" });
+      res.end(req.method === "HEAD" ? undefined : "ok\n");
+      return;
+    }
     if (path === "/signin") {
       const given = url.searchParams.get("token") ?? "";
       // The token signs in once: the address in a browser history or a terminal log is worth nothing afterwards.

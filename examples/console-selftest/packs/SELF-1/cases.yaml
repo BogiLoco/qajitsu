@@ -1,0 +1,21 @@
+# The cases of SELF-1, written by hand (no model): scripts/build-pack.mjs turns them into expectations.yaml.
+- id: TC-01
+  title: Fetch from a ticket's page starts a job that ends with exit 0
+  type: web
+  priority: high
+  source:
+    - { kind: ac, id: AC1 }
+    - { kind: ac, id: AC2 }
+    - { kind: ac, id: AC3 }
+  evidence: [screenshot]
+  steps:
+    - id: S1
+      action: Open the page of ticket DEMO-1 of the demo project
+      expect:
+        description: The page offers to start work
+        texts: [Start]
+    - id: S2
+      action: Fetch with the reference app=main and wait for the job to end
+      expect:
+        description: The job's page shows it ended with exit 0 and the command it ran
+        texts: ["ended (exit 0)", "qj fetch DEMO-1 --ref=app=main"]

@@ -275,3 +275,11 @@ Fetch with `ref=app=main` started a job, the browser was sent to its page, the j
 shown, a `file://` pull request address was refused (409) and the home page listed the job in its tray. Self-review of
 the job page: a log replaced by a link was read through the link while its job still ran; it is now read without
 following links, only as this user's private file and within the scan limit, with a test.
+
+PR 4c (QAJitsu testing its console): `examples/console-selftest/` runs a hand-written pack (SELF-1: Fetch from a
+ticket's page) with `qj regression --from packs` in a real browser against a running console. The first run ended
+BLOCKED with the reason, never PASSED: the environment check went to `/health` at the root of the host.
+
+| ID  | Where                        | Defect                                                                                                                                                                               | Fix                                         |
+| --- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
+| C3  | environments with a sub-path | a `base_url` with a path (an application under `/shop/`, the console's random path) is lost for paths starting with `/`: health, `ui.goto` and API requests hit the root of the host | open: needs a decision (requirement change) |
