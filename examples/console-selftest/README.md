@@ -22,7 +22,8 @@ By hand: `CONSOLE_SELFTEST_HOME=<home A> QAJITSU_HOME=<home B> qj --project self
 "http://127.0.0.1:48123/<the console's path>"`.
 
 Packs: SELF-1 starts Fetch from a ticket's page and expects its job to end with exit 0; SELF-2 starts Plan, presses
-Cancel on the job's page and expects the job's process gone ("interrupted").
+Cancel on the job's page and expects the job's process gone ("interrupted"); SELF-3 opens a ticket's page and expects
+its pipeline (fetch to publish) and one next step.
 
 Status: SELF-1 passes (2026-12-09). Its first runs found three defects, fixed since: applications under a sub-path
 (C3, REQ-ENV-14), console forms refused in real browsers (C4) and regression runs that could not pass with the auditor
