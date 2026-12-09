@@ -47,3 +47,13 @@ Reviews: `security-reviewer` for PR 2, 3, 4, 7, 9, 10 and 11; `verification-audi
   `tests/e2e/console-selftest.e2e.test.ts` without a model.
 - Findings: a section per pull request in `docs/demo/command-pass.md` (ids C1…), each with a regression test that fails
   without its fix.
+
+## Carried into PR 6 (from the integrity audit of PR 5)
+
+- The run writes `run.cancelled` (core `RUN_CANCELLED_EVENT`) to its journal before the first verdict and before it is
+  sealed, certified and anchored; cutting a last line after the anchor would otherwise go unnoticed.
+- A second, sealed source of the cancel: `control/cancel.json` stays, is in the seal and the audit trail, and the gate
+  fails when either it or the journal event is there (a journal without its chain anchor cannot hide a cancel).
+- A cancelled run gets no certificate and no GO decision, whatever the statuses of its finished cases.
+- The canary never runs with the cancel, or a cancelled canary is inconclusive.
+- An end-to-end CLI test: `control/cancel.json` → journal → gate → exit code and publish refused.

@@ -1,4 +1,4 @@
-import type { TestStatus } from "@qajitsu/core";
+import { RUN_CANCELLED_EVENT, type TestStatus } from "@qajitsu/core";
 
 /** Outcome of one publish gate (REQ-VER-07). */
 export interface GateResult {
@@ -38,6 +38,24 @@ export function gateEveryApprovedCaseHasOneStatus(
     if (!approved.has(id)) problems.push(`${id}: not in the approved plan`);
   }
   return result("every-approved-case-has-one-status", problems);
+}
+
+/**
+ * A run a person cancelled is never published as if it had finished (REQ-WEB-12/AC4, ADR-0020): the gate reads the
+ * hash-chained journal, so removing the cancel from `run.json` does not hide it.
+ *
+ * @param events - The run's journal events.
+ */
+export function gateRunNotCancelled(
+  events: readonly { readonly event: string; readonly details?: unknown }[],
+): GateResult {
+  const problems = events
+    .filter((e) => e.event === RUN_CANCELLED_EVENT)
+    .map((e) => {
+      const d = (e.details ?? {}) as { by?: unknown; at?: unknown };
+      return `the run was cancelled${typeof d.by === "string" ? ` by ${d.by}` : ""}${typeof d.at === "string" ? ` at ${d.at}` : ""}`;
+    });
+  return result("run-not-cancelled", problems);
 }
 
 /**

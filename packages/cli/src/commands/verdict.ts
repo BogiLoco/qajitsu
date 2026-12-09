@@ -62,6 +62,7 @@ import {
   evaluateCases,
   evaluateRun,
   gateNoSecrets,
+  gateRunNotCancelled,
   type CaseEvaluation,
   type GateResult,
 } from "@qajitsu/verifier";
@@ -751,6 +752,8 @@ export async function computeVerdict(
     },
     { gate: "results-valid", ok: malformed.length === 0, problems: malformed },
     { gate: "checks-intact", ok: integrity.length === 0, problems: integrity },
+    // REQ-WEB-12/AC4: a run a person cancelled is never published as finished; read from the hash-chained journal.
+    gateRunNotCancelled(parseEventLines(journalText).events),
     // REQ-VER-06/AC4: a queued audit has reviewed nothing yet; its PASSED are not published as NEEDS_REVIEW.
     {
       gate: "audit-collected",
