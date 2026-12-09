@@ -262,3 +262,10 @@ token and is removed when the console stops with SIGTERM.
 | ID  | Where        | Defect                                                                                                                       | Fix                                                                                     |
 | --- | ------------ | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | C1  | `qj console` | in a QAJitsu home with no project yet it stopped with PROJECT_NOT_SELECTED, so its "No projects yet" page could never appear | the console needs no selected project, like `init` and `projects`; a test runs it fresh |
+
+PR 3 (job mode): with `QAJITSU_JOB_DIR` set, `qj fetch` writes its state (its pid and start time) and ends with
+`end.code` 0; `qj run` without an approved plan ends with `end.code` 3 and a plain error in the job log.
+
+| ID  | Where                   | Defect                                                                          | Fix                                                                 |
+| --- | ----------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| C2  | job mode, wrong job dir | a `QAJITSU_JOB_DIR` outside the QAJitsu home stopped with a stack trace, exit 1 | a plain `Error [JOB_DIR_INVALID]` line and exit 3; a test checks it |

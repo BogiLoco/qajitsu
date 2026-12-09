@@ -73,7 +73,7 @@ export async function runAuditCollect(
   io: CommandIO,
   ports: RuntimePorts & ModelPorts & { readonly sleep?: (ms: number) => Promise<void> },
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     const interval = seconds(options.interval, 60, "interval");
     const timeout = seconds(options.timeout, 24 * 3600, "timeout");

@@ -204,7 +204,7 @@ export async function runPublish(
   user: string,
   compressVideo?: (input: string, output: string) => Promise<boolean>,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     const session = await openSession(rawKey, options.run, io.cwd, ports, masker);
     const { ws, events, project } = session;

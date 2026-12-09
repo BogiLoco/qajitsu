@@ -153,7 +153,7 @@ export async function runBug(
   ports: RuntimePorts & ModelPorts,
   user: string,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     const session = await openSession(rawKey, options.run, io.cwd, ports, masker);
     const { ws, project, events } = session;

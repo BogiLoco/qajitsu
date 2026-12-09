@@ -148,6 +148,12 @@ export async function openSession(
     now: ports.now,
     mask: maskJson,
   });
+  // REQ-WEB-12/AC1: work the console started records it, with its job (ADR-0020).
+  if (ports.jobId !== undefined)
+    events.emit("console", { kind: "system", name: "orchestrator" }, "job.start", {
+      via: "console",
+      job: ports.jobId,
+    });
   const resolveSecret = createCliSecretResolver(project, ports, masker);
   await registerConfiguredSecrets(project, resolveSecret);
   // REQ-LLM-12/AC2: the prompt cache duration of the run, chosen once and recorded with its reason.

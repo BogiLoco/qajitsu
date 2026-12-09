@@ -216,7 +216,7 @@ export async function runRegression(
   io: CommandIO,
   ports: RuntimePorts & ModelPorts & RunPorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   let cleanup: (() => Promise<void>) | undefined;
   try {
     let target: Ticket["key"] | undefined;

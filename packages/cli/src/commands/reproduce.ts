@@ -75,7 +75,7 @@ export async function runReproduce(
   io: CommandIO,
   ports: RuntimePorts & ModelPorts & RunPorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     const files = await openRunFiles(resolve(io.cwd, source));
     const raw = files.read(CERTIFICATE_FILE);

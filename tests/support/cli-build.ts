@@ -1,3 +1,4 @@
+import type { Masker } from "@qajitsu/steps";
 import { readFileSync } from "node:fs";
 import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -78,7 +79,15 @@ export const createBuildProject = async (
   const run = async (
     args: string[],
     script: Turn[] = [{ text: "{}" }],
-    extra: { readonly env?: Readonly<Record<string, string>>; readonly ask?: readonly string[] } = {},
+    extra: {
+      readonly env?: Readonly<Record<string, string>>;
+      readonly ask?: readonly string[];
+      /** "job": as a CLI the console started (ADR-0020). */
+      readonly mode?: "terminal" | "job";
+      /** The job's one masker and id, as bin.ts passes them in job mode. */
+      readonly masker?: Masker;
+      readonly jobId?: string;
+    } = {},
   ) => {
     let out = "";
     let err = "";
@@ -93,7 +102,10 @@ export const createBuildProject = async (
       setExitCode: (c) => (exitCode = c),
       user: "qa-lead",
       ...(extra.ask ? { ask: () => Promise.resolve(answers.shift() ?? "") } : {}),
+      ...(extra.mode ? { mode: extra.mode } : {}),
       ports: {
+        ...(extra.masker ? { masker: extra.masker } : {}),
+        ...(extra.jobId ? { jobId: extra.jobId } : {}),
         env: { DEMO_USER_PASSWORD: PASSWORD, ...extra.env },
         home,
         now: options.now ?? (() => new Date()),

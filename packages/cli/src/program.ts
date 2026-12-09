@@ -104,6 +104,8 @@ export interface ProgramIO {
   readonly ports?: RuntimePorts & ModelPorts & RunPorts;
   /** Interactive question; undefined when not attached to a terminal (CI). */
   readonly ask?: (question: string) => Promise<string>;
+  /** `job` when the console started this CLI (ADR-0020). */
+  readonly mode?: "terminal" | "job";
   /** Opens a file in `$EDITOR` (plan review, REQ-PLAN-04/AC1). */
   readonly openEditor?: (file: string) => Promise<void>;
   /** User name recorded as approver. */
@@ -210,7 +212,7 @@ export function createProgram(version: string, io: ProgramIO): Command {
       }
       io.setExitCode(await run({ ...io.ports, project: resolved }));
     };
-  const commandIO = { write: io.write, writeError: io.writeError, cwd: io.cwd, ask: io.ask };
+  const commandIO = { write: io.write, writeError: io.writeError, cwd: io.cwd, ask: io.ask, mode: io.mode };
   const review = { user: io.user ?? "unknown", openEditor: io.openEditor };
 
   program
@@ -536,7 +538,7 @@ export function createProgram(version: string, io: ProgramIO): Command {
               "No registered project here: the recommendation comes from the files alone (a .qa/ in a repository being looked at is not trusted).\n",
             );
           const { createMasker } = await import("@qajitsu/steps");
-          const masker = createMasker();
+          const masker = ports.masker ?? createMasker();
           const { createModelRegistry } = await import("@qajitsu/models");
           const { createCliSecretResolver } = await import("./adapters.js");
           const { runDoctorRecommend } = await import("./recommend/doctor-recommend.js");
@@ -605,7 +607,7 @@ export function createProgram(version: string, io: ProgramIO): Command {
             const { createModelRegistry } = await import("@qajitsu/models");
             const { createMasker } = await import("@qajitsu/steps");
             const { createCliSecretResolver } = await import("./adapters.js");
-            const masker = createMasker();
+            const masker = io.ports.masker ?? createMasker();
             const { fileGatewayCache } = await import("./gateway-cache.js");
             const models = createModelRegistry({
               config: project.config.models,

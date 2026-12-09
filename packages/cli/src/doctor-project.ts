@@ -48,7 +48,7 @@ export async function projectChecks(
   options: { readonly online: boolean },
 ): Promise<DoctorCheck[]> {
   const checks: DoctorCheck[] = [];
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   const resolveSecret = createCliSecretResolver(project, ports, masker);
   const refs = secretRefs(project.config);
   for (const f of (await readdir(join(project.qaDir, "envs")).catch(() => [])).filter((x) =>

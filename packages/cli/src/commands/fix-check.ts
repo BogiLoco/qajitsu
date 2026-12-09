@@ -57,7 +57,7 @@ export async function runFixCheck(
   ports: RuntimePorts & ModelPorts & RunPorts,
   review: ReviewPorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     if (!options.build)
       throw new ConfigError(

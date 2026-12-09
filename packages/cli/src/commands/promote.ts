@@ -110,7 +110,7 @@ export async function runPromote(
   ports: RuntimePorts & ModelPorts,
   user: string,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   let cleanup: (() => Promise<void>) | undefined;
   try {
     const session = await openSession(rawKey, options.run, io.cwd, ports, masker);

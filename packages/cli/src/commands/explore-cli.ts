@@ -121,7 +121,7 @@ export async function runCliExplore(
   io: CommandIO,
   ports: RuntimePorts & ModelPorts & CliExplorePorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   let release: (() => Promise<void>) | undefined;
   try {
     const goal = (options.goal ?? "").trim();
