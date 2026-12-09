@@ -50,7 +50,13 @@ const sleep = (ms: number): Promise<void> =>
 export function createManualPrompter(
   session: RunSession,
   io: CommandIO,
-  options: { readonly user: string; readonly timeoutMs: number; readonly pollMs?: number },
+  options: {
+    readonly user: string;
+    readonly timeoutMs: number;
+    readonly pollMs?: number;
+    /** A person's cancel of the run: the step stops waiting at once, unanswered (REQ-WEB-12/AC4). */
+    readonly signal?: AbortSignal;
+  },
 ): ManualPrompter {
   const { ws, events } = session;
   const dir = ws.path("manual");
@@ -89,7 +95,17 @@ export function createManualPrompter(
             : {}),
         };
       };
-      answer = await Promise.race([interactive(), sleep(options.timeoutMs).then(() => undefined)]);
+      const cancelled = new Promise<undefined>((done) => {
+        if (options.signal?.aborted === true) done(undefined);
+        options.signal?.addEventListener(
+          "abort",
+          () => {
+            done(undefined);
+          },
+          { once: true },
+        );
+      });
+      answer = await Promise.race([interactive(), sleep(options.timeoutMs).then(() => undefined), cancelled]);
     } else {
       await mkdir(dir, { recursive: true });
       await writeFile(
@@ -100,7 +116,7 @@ export function createManualPrompter(
         `Waiting for a person (${String(Math.round(options.timeoutMs / 1000))} s): qajitsu answer ${ws.ticket} ${request.caseId} ${request.stepId} --passed|--failed [--note "..."] [--file <path>] --run ${ws.runId}\n`,
       );
       const deadline = Date.now() + options.timeoutMs;
-      while (Date.now() < deadline) {
+      while (Date.now() < deadline && options.signal?.aborted !== true) {
         const text = await readFile(join(dir, `${name}.answer.json`), "utf8").catch(() => undefined);
         const parsed = text === undefined ? undefined : AnswerFileSchema.safeParse(JSON.parse(text));
         if (parsed?.success) {

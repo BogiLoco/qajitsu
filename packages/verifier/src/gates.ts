@@ -45,17 +45,22 @@ export function gateEveryApprovedCaseHasOneStatus(
  * hash-chained journal, so removing the cancel from `run.json` does not hide it.
  *
  * @param events - The run's journal events.
+ * @param options - `cancelRequested`: the run folder holds the person's `control/cancel.json`.
  */
 export function gateRunNotCancelled(
   events: readonly { readonly event: string; readonly details?: unknown }[],
+  options: { readonly cancelRequested?: boolean } = {},
 ): GateResult {
+  // The person's cancel file is a second source: a journal that lost its last lines still cannot hide the cancel.
+  const fromFile =
+    options.cancelRequested === true ? ["a person asked to cancel the run (control/cancel.json)"] : [];
   const problems = events
     .filter((e) => e.event === RUN_CANCELLED_EVENT)
     .map((e) => {
       const d = (e.details ?? {}) as { by?: unknown; at?: unknown };
       return `the run was cancelled${typeof d.by === "string" ? ` by ${d.by}` : ""}${typeof d.at === "string" ? ` at ${d.at}` : ""}`;
     });
-  return result("run-not-cancelled", problems);
+  return result("run-not-cancelled", problems.length > 0 ? problems : fromFile);
 }
 
 /**
