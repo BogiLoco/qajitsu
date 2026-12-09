@@ -212,4 +212,17 @@ describe("console discovery and one-time sign-in links (REQ-WEB-01/AC4, ADR-0020
     expect(out).toContain("No QAJitsu console is running");
     expect(code).toBe(3);
   });
+
+  it("REQ-WEB-01/AC4: under its path the console answers a health check without sign-in, and tells nothing else", async () => {
+    const qj = await home();
+    const server = await startConsole({ env: { QAJITSU_HOME: qj }, userHome: qj, token: "z".repeat(32) });
+    closers.push(server.close);
+    const url = new URL(server.url);
+    const prefix = url.pathname.replace(/\/signin$/, "");
+    const health = await fetch(`${url.origin}${prefix}/health`);
+    expect(health.status).toBe(200);
+    expect(await health.text()).toBe("ok\n");
+    expect((await fetch(`${url.origin}/health`)).status).toBe(404);
+    expect((await fetch(`${url.origin}${prefix}/`)).status).toBe(403);
+  });
 });

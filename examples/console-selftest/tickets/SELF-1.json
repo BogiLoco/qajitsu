@@ -1,0 +1,17 @@
+{
+  "key": "SELF-1",
+  "type": "Story",
+  "status": "Ready for QA",
+  "summary": "Start a fetch from a ticket's page in the console",
+  "description": "As a person who orchestrates testing I want to start work from the browser, so that I need no terminal.\n\nThe console under test has the demo project registered with its ticket DEMO-1.",
+  "acceptanceCriteria": [
+    "A ticket's page has a Fetch form with a reference field.",
+    "Fetch with app=main starts a job and opens its page; the job ends as 'ended (exit 0)'.",
+    "The job's page shows the command it ran."
+  ],
+  "labels": ["console", "self-test"],
+  "components": ["console"],
+  "links": { "pullRequests": [] },
+  "attachments": [],
+  "comments": []
+}
