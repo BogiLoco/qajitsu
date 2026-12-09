@@ -1,6 +1,7 @@
 import { dirname } from "node:path";
 import { listProjects, projectPaths, QajitsuError, qajitsuHome, type ResolvedProject } from "@qajitsu/core";
 import type { RuntimePorts } from "../adapters.js";
+import { createSigninToken, readConsoleInfo, signinUrl } from "../console/signin.js";
 import {
   startConsole,
   type ActionResult,
@@ -88,6 +89,34 @@ export function consoleActions(ports: RuntimePorts & ModelPorts, user: string): 
   };
 }
 
+/** Whether a process with this pid runs (signal 0 only asks). */
+const processAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    // ESRCH: gone. EPERM: a process of another user holds the pid, which is never this user's console.
+    return false;
+  }
+};
+
+/**
+ * `qajitsu console --signin-url`: a fresh one-time sign-in link for the console already running on this machine
+ * (ADR-0020), valid for 60 seconds, for a second browser, `qj watch` or the console's self-test.
+ *
+ * @returns 0 with the link printed, 3 when no console runs.
+ */
+async function printSigninUrl(io: CommandIO, ports: RuntimePorts): Promise<number> {
+  const home = qajitsuHome(ports.env, ports.home);
+  const info = await readConsoleInfo(home);
+  if (info === undefined || !processAlive(info.pid)) {
+    io.writeError("No QAJitsu console is running on this machine; start one with 'qj console'.\n");
+    return 3;
+  }
+  io.write(`${signinUrl(info, await createSigninToken(home, new Date(), info))}\n`);
+  return 0;
+}
+
 /**
  * `qajitsu console [--port <n>]`: the local web console over every registered project (REQ-WEB-01), on 127.0.0.1
  * until Ctrl+C. The printed address carries a one-time token: only the browser that opens it is let in. Its buttons
@@ -96,11 +125,12 @@ export function consoleActions(ports: RuntimePorts & ModelPorts, user: string): 
  * @returns 0 after Ctrl+C, 3 on errors.
  */
 export async function runConsole(
-  options: { readonly port?: string | undefined },
+  options: { readonly port?: string | undefined; readonly signinUrl?: boolean | undefined },
   io: CommandIO,
   ports: RuntimePorts & ModelPorts & Pick<RunPorts, "signals">,
   user = "unknown",
 ): Promise<number> {
+  if (options.signinUrl === true) return printSigninUrl(io, ports);
   const signals = ports.signals ?? process;
   let stop: () => void = () => undefined;
   const onSignal = (): void => {

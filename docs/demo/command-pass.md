@@ -249,3 +249,16 @@ Runs with that `qj`, the reviewed plans and specs of the repository, and gemma4:
 | P4  | plugin guard              | the first scan found five manifests that declared less than their code does                                                                                         | corrected; a contract test runs the scan on every adapter                                  |
 | P5  | `pnpm pack` after a move  | `tsc` keeps stale files in `dist/`: `ticket-jira` still carried the moved `file-source.js`, and the guard refused it                                                | packed after `pnpm clean`; CI publishes from a fresh checkout                              |
 | P6  | `qj plugin remove`        | removing a plugin that comes with the installation said "still used"                                                                                                | says it comes with the installation                                                        |
+
+## Console pass, stage A1 (from 2026-12-06)
+
+Each pull request of the web console plan (`docs/architecture/console-a1-plan.md`) is tried with the built `qj` in a lab
+with its own QAJitsu home, and from PR 4 on also by QAJitsu testing its own console (`examples/console-selftest/`).
+
+PR 2 (one-time sign-in links): `qj console --signin-url` with no console running says so; with one running it prints a
+link that signs in once (303, then 403), as does the address the console printed; `console.json` is 0600, holds no
+token and is removed when the console stops with SIGTERM.
+
+| ID  | Where        | Defect                                                                                                                       | Fix                                                                                     |
+| --- | ------------ | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| C1  | `qj console` | in a QAJitsu home with no project yet it stopped with PROJECT_NOT_SELECTED, so its "No projects yet" page could never appear | the console needs no selected project, like `init` and `projects`; a test runs it fresh |
