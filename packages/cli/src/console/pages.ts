@@ -19,7 +19,9 @@ table{border-collapse:collapse;width:100%;max-width:1100px}th,td{text-align:left
 th{color:var(--muted);font-weight:500}code,pre{font:12px/1.45 ui-monospace,monospace}pre{background:var(--chip);padding:12px;overflow:auto;border-radius:6px}
 .s{display:inline-block;padding:0 6px;border-radius:4px;background:var(--chip);font-size:12px}
 .PASSED{color:#1a7f37}.FAILED{color:#cf222e}.FLAKY,.NEEDS_REVIEW{color:#9a6700}.BLOCKED,.NOT_RUN{color:var(--muted)}
-.muted{color:var(--muted)}section{margin:20px 0}h1{font-size:20px}h2{font-size:16px;margin-top:24px}`;
+.muted{color:var(--muted)}section{margin:20px 0}h1{font-size:20px}h2{font-size:16px;margin-top:24px}
+aside.jobs{border:1px solid var(--line);border-radius:6px;padding:6px 12px;margin-bottom:12px;max-width:1100px}aside.jobs ul{margin:4px 0;padding-left:18px}
+form{margin:6px 0}`;
 
 /**
  * A console page: header with the path, the content; no scripts, so nothing in a page runs code (REQ-WEB-01).
@@ -27,10 +29,16 @@ th{color:var(--muted);font-weight:500}code,pre{font:12px/1.45 ui-monospace,monos
  * @param title - Page title (escaped here).
  * @param crumbs - Links of the path, `[label, href]` (escaped here).
  * @param body - Content, already escaped HTML.
+ * @param head - Extra head elements, already escaped (a refresh while a job runs).
  */
-export function page(title: string, crumbs: readonly (readonly [string, string])[], body: string): string {
+export function page(
+  title: string,
+  crumbs: readonly (readonly [string, string])[],
+  body: string,
+  head = "",
+): string {
   const nav = crumbs.map(([label, href]) => `<a href="${esc(href)}">${esc(label)}</a>`).join(" / ");
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · QAJitsu</title><style>${STYLE}</style></head><body><header><a href="/">QAJitsu console</a><nav>${nav}</nav></header><h1>${esc(title)}</h1>${body}</body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${head}<title>${esc(title)} · QAJitsu</title><style>${STYLE}</style></head><body><header><a href="/">QAJitsu console</a><nav>${nav}</nav></header><h1>${esc(title)}</h1>${body}</body></html>`;
 }
 
 const status = (s: string): string => `<span class="s ${esc(s.replace(/[^A-Z_]/g, ""))}">${esc(s)}</span>`;
@@ -78,7 +86,12 @@ export function ticketsPage(
 }
 
 /** A ticket's runs. */
-export function runsPage(slug: string, ticket: string, runs: readonly ConsoleRunEntry[]): string {
+export function runsPage(
+  slug: string,
+  ticket: string,
+  runs: readonly ConsoleRunEntry[],
+  actions = "",
+): string {
   const rows = runs
     .map(
       (r) =>
@@ -91,7 +104,7 @@ export function runsPage(slug: string, ticket: string, runs: readonly ConsoleRun
       [slug, `/p/${seg(slug)}`],
       [ticket, `/p/${seg(slug)}/t/${seg(ticket)}`],
     ],
-    `<table><tr><th>Run</th><th>Status</th><th>Started</th></tr>${rows}</table>`,
+    `<table><tr><th>Run</th><th>Status</th><th>Started</th></tr>${rows}</table>${actions}`,
   );
 }
 

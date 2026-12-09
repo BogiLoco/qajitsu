@@ -125,7 +125,11 @@ async function printSigninUrl(io: CommandIO, ports: RuntimePorts): Promise<numbe
  * @returns 0 after Ctrl+C, 3 on errors.
  */
 export async function runConsole(
-  options: { readonly port?: string | undefined; readonly signinUrl?: boolean | undefined },
+  options: {
+    readonly port?: string | undefined;
+    readonly signinUrl?: boolean | undefined;
+    readonly maxJobs?: string | undefined;
+  },
   io: CommandIO,
   ports: RuntimePorts & ModelPorts & Pick<RunPorts, "signals">,
   user = "unknown",
@@ -142,6 +146,11 @@ export async function runConsole(
       io.writeError("--port must be a port number.\n");
       return 3;
     }
+    const maxJobs = options.maxJobs === undefined ? undefined : Number(options.maxJobs);
+    if (maxJobs !== undefined && (!Number.isInteger(maxJobs) || maxJobs < 1 || maxJobs > 50)) {
+      io.writeError("--max-jobs must be a number from 1 to 50.\n");
+      return 3;
+    }
     const stopped = new Promise<void>((resolve) => (stop = resolve));
     signals.on("SIGINT", onSignal);
     signals.on("SIGTERM", onSignal);
@@ -150,6 +159,8 @@ export async function runConsole(
       userHome: ports.home,
       port,
       actions: consoleActions(ports, user),
+      // REQ-WEB-12: the console starts work as jobs, as the person who started it (ADR-0020).
+      jobs: { user, ...(maxJobs === undefined ? {} : { maxJobs }) },
     });
     io.write(
       `QAJitsu console: ${server.url}\nOpen it in your browser (the address signs you in once; keep it to yourself). Approvals are recorded as ${user}. Press Ctrl+C to stop.\n`,
