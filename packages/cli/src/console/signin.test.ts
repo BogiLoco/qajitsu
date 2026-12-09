@@ -225,4 +225,18 @@ describe("console discovery and one-time sign-in links (REQ-WEB-01/AC4, ADR-0020
     expect((await fetch(`${url.origin}/health`)).status).toBe(404);
     expect((await fetch(`${url.origin}${prefix}/`)).status).toBe(403);
   });
+
+  it("REQ-WEB-01/AC3: console pages let the browser send their own Origin with a form, and no referrer to other sites (dogfood C4)", async () => {
+    const qj = await home();
+    const server = await startConsole({ env: { QAJITSU_HOME: qj }, userHome: qj, token: "w".repeat(32) });
+    closers.push(server.close);
+    const signin = await fetch(server.url, { redirect: "manual" });
+    const cookie = (signin.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    const url = new URL(server.url);
+    const page = await fetch(`${url.origin}${url.pathname.replace(/\/signin$/, "")}/`, {
+      headers: { cookie },
+    });
+    expect(page.status).toBe(200);
+    expect(page.headers.get("referrer-policy")).toBe("same-origin");
+  });
 });

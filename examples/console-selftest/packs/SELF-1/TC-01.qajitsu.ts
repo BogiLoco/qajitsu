@@ -11,7 +11,8 @@ export async function run({ step, verify, plan, ui }: CaseContext): Promise<void
   await step("S2", async () => {
     await ui.fill("label:Ref", "app=main");
     await ui.click("role:button:Fetch");
-    await ui.waitFor("text:ended (exit 0)");
+    // The state cell of the job page (the job tray names the state too).
+    await ui.waitFor("role:cell:ended (exit 0)");
     verify("S2", "texts.0", undefined, plan.expect("TC-01.S2.texts.0"));
     verify("S2", "texts.1", undefined, plan.expect("TC-01.S2.texts.1"));
   });

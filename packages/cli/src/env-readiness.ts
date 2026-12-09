@@ -10,6 +10,7 @@ import {
   type ReadinessConfig,
   type ReadinessReport,
   type ResolvedEnvironment,
+  appUrl,
 } from "@qajitsu/core";
 import type { Masker } from "@qajitsu/steps";
 import { accountHeaders } from "./commands/lanes.js";
@@ -85,7 +86,7 @@ export async function checkRunReadiness(
         .map(([alias, r]) => ({ alias, sha: r.sha })),
       built: options.built,
       get: async (target, as) => {
-        const url = new URL(target, env.baseUrl);
+        const url = appUrl(env.baseUrl, target);
         // Invariant 10: readiness reads only the environment and the origins the project allows.
         if (!allowed.has(url.origin)) throw new Error(`${url.origin} is not an allowed origin`);
         const res = await options.fetch(url, {

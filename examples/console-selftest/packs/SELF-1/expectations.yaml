@@ -11,7 +11,7 @@ plan:
 promoted_by: scripts/build-pack.mjs
 promoted_at: 2026-12-09T00:00:00.000Z
 specs:
-  TC-01: 8f65c476a7ee9d5f44dcfb69972963d87ef2ebd8f9516bd9dcae35c545450ce5
+  TC-01: d7180816af6c17f527575418bdee4e97a6d9b34462269912d73fa3f2096ac418
 cases_sha256: 721d51ce6aa10b7718879bd981a2d3af3929540b63f8256d935f39e6308de0b6
 cases:
   - id: TC-01

@@ -1,3 +1,4 @@
+import { appUrl } from "@qajitsu/core";
 import { readFile } from "node:fs/promises";
 import type { ResolvedEnvironment } from "@qajitsu/core";
 import { buildGraphqlSchema, getIntrospectionQuery } from "@qajitsu/verifier";
@@ -29,7 +30,7 @@ export async function graphqlSchemaOf(
         source: `${alias}/${where}`,
       };
     if (options.env === undefined) return undefined;
-    const url = new URL(where, options.env.baseUrl);
+    const url = appUrl(options.env.baseUrl, where);
     const res = await options.fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },

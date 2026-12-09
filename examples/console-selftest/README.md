@@ -16,7 +16,6 @@ CONSOLE_SELFTEST_HOME=<home A> QAJITSU_HOME=<home B> qj --project selftest regre
   --env "http://127.0.0.1:48123/<the console's path>"
 ```
 
-Status: the first run (2026-12-09) ended BLOCKED with "health check answered HTTP 404". A `base_url` with a path (the
-console's random path) is not kept for paths that start with `/`: health checks, `ui.goto` and API requests go to the
-root of the host. That is finding C3 in `docs/demo/command-pass.md`; until applications under a sub-path are
-supported, this self-test cannot pass.
+Status: SELF-1 passes (2026-12-09). Its first runs found three defects, fixed since: applications under a sub-path
+(C3, REQ-ENV-14), console forms refused in real browsers (C4) and regression runs that could not pass with the auditor
+on (C5); see `docs/demo/command-pass.md`.

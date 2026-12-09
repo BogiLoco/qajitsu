@@ -53,8 +53,8 @@ const writePack = async (
   return { root, dir };
 };
 
-const setup = async (flag?: string) => {
-  const p = await createDemoPipeline(flag ? { flag } : {});
+const setup = async (flag?: string, config?: readonly string[]) => {
+  const p = await createDemoPipeline({ ...(flag ? { flag } : {}), ...(config ? { config } : {}) });
   cleanups.push(p.cleanup);
   const reports = async () => {
     const base = join(p.home, ".qajitsu", "projects", "demo", "exports", "regression");
@@ -88,6 +88,14 @@ describe("qj regression (REQ-EXEC-17)", () => {
     expect(record.data.approval.approver).toBe("qa-lead (regression pack 20261001-0900-abcd)");
     const { events } = parseEventLines(await readFile(join(runs, runId, "journal", "events.jsonl"), "utf8"));
     expect(events.filter((e) => e.actor.kind === "agent" || e.event === "model.usage")).toEqual([]);
+  }, 240_000);
+
+  it("REQ-EXEC-17/AC1+AC3: with the auditor on, as by default, a regression run calls no model and its cases still pass (dogfood C5)", async () => {
+    const p = await setup(undefined, ["verification: { auditor: optional, triage: off }"]);
+    const { root } = await writePack();
+    const r = await p.run(["regression", "--from", root]);
+    expect(r.out).toContain("**NO REGRESSIONS: 2 case(s) in 1 pack(s): 2 PASSED.**");
+    expect(r.exitCode).toBe(0);
   }, 240_000);
 
   it("REQ-EXEC-17/AC3+AC4: a case that passed when promoted and fails now is a regression; exit 1", async () => {

@@ -363,8 +363,16 @@ export async function computeVerdict(
     if (!parsed.success) integrity.push(`checks/${name} is not a valid record`);
     return parsed.success ? parsed.data : undefined;
   };
-  const audit = await readChecked("audit.json", AuditRecordSchema, verification.auditor !== "off");
-  const canary = await readChecked("canary.json", CanaryRecordSchema, verification.canary);
+  // REQ-EXEC-17/AC1: a regression run calls no model, so no auditor or canary record can exist; its specs were audited
+  // when they passed and were promoted, and their hashes are checked before they run (dogfood C5). The mark is the
+  // orchestrator's, in run.json, which agents cannot write (invariant 2). A record that does exist is still checked.
+  const regression = ws.record.data["regression"] !== undefined;
+  const audit = await readChecked(
+    "audit.json",
+    AuditRecordSchema,
+    verification.auditor !== "off" && !regression,
+  );
+  const canary = await readChecked("canary.json", CanaryRecordSchema, verification.canary && !regression);
   // REQ-VER-12: hints are shown next to the results and never read by status computation (invariant 1).
   const triage = await readChecked("triage.json", TriageRecordSchema, false);
   // REQ-VER-13: hints for BLOCKED cases, shown the same way, with the next step.

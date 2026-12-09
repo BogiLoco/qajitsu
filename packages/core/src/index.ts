@@ -18,6 +18,7 @@ export * from "./events/transcript.js";
 export * from "./certificate.js";
 export * from "./secrets/secret-resolver.js";
 export * from "./http/http-client.js";
+export * from "./http/app-url.js";
 export * from "./git/git-repos.js";
 export * from "./context/discover-changes.js";
 export * from "./context/ticket-snapshot.js";
