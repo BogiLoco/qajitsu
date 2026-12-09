@@ -152,8 +152,11 @@ The plan of stage A1 (`docs/architecture/console-a1-plan.md`) settles what this 
    creates it, so values registered at runtime (session tokens, codes) are masked before they reach `output.log`. The
    console masks again on display with the built-in patterns and never resolves a secret. In job mode the CLI also
    masks everything it writes to its own stdout and stderr, prints errors without stacks, and drops `QAJITSU_JOB_DIR`
-   from its environment so no nested `qj` joins the job. The console scans `output.log` once more after the job's
-   process has ended and its output is drained (a scan by the child itself would race the console's writes).
+   from its environment so no nested `qj` joins the job. At its end the job masks `output.log` with the secrets it
+   knows (lines a tool still writes after that are lost, never left raw), and the console scans it once more for
+   credential-shaped values after the process has ended; a log that is a link, not private or too large is reported
+   unscanned. Starts are checked and made one at a time (a lock), and a job whose record would not read back is never
+   started.
 2. **Live screen:** Chromium CDP screencast, PNG frames with black boxes drawn with `pngjs` (already a dependency). The
    box of every secret field is read before and after each frame; a frame whose boxes cannot be read or moved is
    dropped. Firefox and WebKit show the labelled latest screenshot; mobile uses the masked screenshot about once a

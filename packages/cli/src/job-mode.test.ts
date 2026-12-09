@@ -88,6 +88,17 @@ describe("job mode of the CLI (REQ-WEB-12, ADR-0020)", () => {
     expect(out.join("")).toContain("logged in with");
   });
 
+  it("REQ-WEB-12/AC7: at the end the job masks its log with the secrets it knows, which a tool may have printed raw", async () => {
+    const { home, paths } = await lab();
+    const { job, masker } = await start(home, paths.dir);
+    masker.register("raw-tool-printed-secret");
+    await writeFile(paths.output, "playwright: login with raw-tool-printed-secret failed\n", { mode: 0o600 });
+    await job.finish(3);
+    const log = await readFile(paths.output, "utf8");
+    expect(log).not.toContain("raw-tool-printed-secret");
+    expect(log).toContain("playwright: login with");
+  });
+
   it("REQ-WEB-12/AC4: the end is recorded once and no heartbeat still being written can replace it", async () => {
     const { home, paths } = await lab();
     const { job } = await start(home, paths.dir);

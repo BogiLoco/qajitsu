@@ -44,23 +44,31 @@ const CREDENTIALS: readonly RegExp[] = [
   /\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}\b/g,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
-  /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{16,}/g,
+  /\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{16,}/g,
 ];
 // References name a secret without containing it and are left alone: `secret://`, `{{template}}`, `${VAR}`, `$VAR`,
 // `process.env.X`.
+// The key may carry a prefix (`DB_PASSWORD`, `access_token`) and be a quoted JSON key (`"password": "..."`).
 const ASSIGNED =
-  /\b(password|passwd|pwd|secret|api[_-]?key|token|client[_-]?secret)(?!:\/\/)(\s*[:=]\s*)(["']?)(?!secret:\/\/|\{\{|\$\{|\$[A-Z_]|process\.env|env\.)([^\s"']{6,})\3/gi;
+  /\b([A-Za-z0-9_]*?(?:password|passwd|pwd|secret|api[_-]?key|token|client[_-]?secret|secret[_-]?access[_-]?key))(?!:\/\/)(["']?\s*[:=]\s*)(["']?)(?!secret:\/\/|\{\{|\$\{|\$[A-Z_]|process\.env|env\.)([^\s"']{6,})\3/gi;
+/** A password in a URL: `https://user:pass@host`. */
+const URL_USERINFO = /\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:)([^\s@/]+)(@)/gi;
+/** Cookies a request carried or a response set. */
+const COOKIE = /\b((?:Set-)?Cookie:\s*)([^\r\n]+)/gi;
 
 /**
- * Masks credential-shaped values: private keys, provider tokens, JWTs, bearer headers and `password: ...`
- * assignments (REQ-KNOW-09/AC1). Registered secret values are masked separately by the project's masker.
+ * Masks credential-shaped values: private keys, provider tokens, JWTs, bearer and token headers, cookies, passwords in
+ * URLs and `password: ...` assignments, JSON keys and prefixed names included (REQ-KNOW-09/AC1, REQ-WEB-12/AC7). Registered secret values are masked separately by the project's masker.
  *
  * @param text - Document text.
  */
 export function maskCredentials(text: string): string {
   let out = text;
   for (const re of CREDENTIALS)
-    out = out.replace(re, (m) => (/^(Bearer|Basic)\s/.test(m) ? `${m.split(/\s+/)[0] ?? ""} ***` : "***"));
+    out = out.replace(re, (m) =>
+      /^(Bearer|Basic|Token)\s/.test(m) ? `${m.split(/\s+/)[0] ?? ""} ***` : "***",
+    );
+  out = out.replace(URL_USERINFO, "$1***$3").replace(COOKIE, "$1***");
   return out.replace(ASSIGNED, (_m, key: string, sep: string, q: string) => `${key}${sep}${q}***${q}`);
 }
 
