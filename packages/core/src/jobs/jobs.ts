@@ -75,6 +75,9 @@ export const JobReplySchema = z.strictObject({
 /** A person's reply to a job's question. */
 export type JobReply = z.infer<typeof JobReplySchema>;
 
+/** The journal event of a person's cancel (REQ-WEB-12/AC4): the gate `run-not-cancelled` fails every run that has it. */
+export const RUN_CANCELLED_EVENT = "run.cancelled";
+
 /** `<run>/control/cancel.json`: a person asked to cancel the run (REQ-WEB-12/AC4). It carries no status. */
 export const RunCancelSchema = z.strictObject({ by: z.string().min(1).max(200), at: z.iso.datetime() });
 

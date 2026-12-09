@@ -82,6 +82,11 @@ export interface RunCasesOptions {
   readonly manualTimeoutMs?: number;
   /** Checked before each case; a reason leaves the case NOT_RUN with it (REQ-PLAN-08/AC3, a time budget). */
   readonly stopReason?: (() => string | undefined) | undefined;
+  /**
+   * A person's cancel (REQ-WEB-12/AC4, ADR-0020): cases not started are NOT_RUN with the reason, the attempt in progress
+   * is aborted and recorded as an error with the reason whatever its executor returns, and no retry or heal starts.
+   */
+  readonly cancel?: { readonly signal: AbortSignal; readonly reason: () => string } | undefined;
   /** Baselines and image comparison of this run's variant (REQ-EXEC-12). */
   readonly visual?: VisualCheck | undefined;
   /** Pause before every step for a person watching (REQ-EXEC-16/AC3). */
@@ -322,12 +327,25 @@ export async function runCases(options: RunCasesOptions): Promise<Map<string, Ca
     };
   };
 
+  const cancelled = (): boolean => options.cancel?.signal.aborted === true;
   const runAttempt = async (
     caseId: string,
     spec: string,
     attempt: number,
     healed: boolean,
   ): Promise<{ entry: Attempt; record?: AttemptRecord }> => {
+    // REQ-WEB-12/AC4: an attempt that would start after a cancel does not log in or make test data.
+    if (cancelled() && options.cancel)
+      return {
+        entry: {
+          attempt,
+          outcome: "error",
+          assertions: [],
+          error: options.cancel.reason(),
+          steps: [],
+          evidence: [],
+        },
+      };
     const started = options.now();
     // REQ-PUB-08/AC2: which spec ran is recorded by the runner, so only that exact code can be promoted.
     const specSha256 = await readFile(spec).then(
@@ -399,6 +417,7 @@ export async function runCases(options: RunCasesOptions): Promise<Map<string, Ca
         ...(options.locale ? { locale: options.locale } : {}),
         ...(options.visual ? { visual: options.visual } : {}),
         ...(options.pause ? { pause: options.pause } : {}),
+        ...(options.cancel ? { signal: options.cancel.signal } : {}),
         // REQ-OBS-09: step starts go to the journal as they happen, so `qj run` and `qj watch` can show progress.
         progress: {
           step: (stepId: string) => {
@@ -416,14 +435,29 @@ export async function runCases(options: RunCasesOptions): Promise<Map<string, Ca
           ? { testData: Object.fromEntries(data.created.map((r) => [r.name, r.record])) }
           : {}),
       })
+      // An executor that throws (for one, when it is cancelled) records an error, so every case still gets its result.
+      .catch((error: unknown): AttemptRecord => ({
+        caseId,
+        attempt,
+        outcome: "error",
+        error: error instanceof Error ? error.message : String(error),
+        steps: [],
+        assertions: [],
+        evidence: [],
+      }))
       // The accounts go back to the pool as soon as the attempt ends, also when it throws (REQ-ENV-09/AC2).
       .finally(() => release?.())
       // REQ-EXEC-53/AC1: the records go too, unless the run keeps them for debugging.
       .finally(() => data.finish());
     const dataEvidence = await data.finish();
+    // A cancelled attempt is an error with the reason, whatever the executor says: it may not have stopped, or may lie.
+    const settled: typeof executed =
+      cancelled() && options.cancel
+        ? { ...executed, outcome: "error", error: options.cancel.reason() }
+        : executed;
     const contracted = checkUiContract(
       applyContract(
-        dataEvidence ? { ...executed, evidence: [...executed.evidence, dataEvidence] } : executed,
+        dataEvidence ? { ...settled, evidence: [...settled.evidence, dataEvidence] } : settled,
         options.contract,
       ),
       options.contract,
@@ -483,7 +517,7 @@ export async function runCases(options: RunCasesOptions): Promise<Map<string, Ca
   };
 
   const runCase = async (caseId: string): Promise<CaseResultFile> => {
-    const stop = options.stopReason?.();
+    const stop = cancelled() ? options.cancel?.reason() : options.stopReason?.();
     if (stop !== undefined) {
       options.events.emit("run", actor, "case.not_run", { caseId, reason: stop });
       const skipped = CaseResultFileSchema.parse({
@@ -516,10 +550,14 @@ export async function runCases(options: RunCasesOptions): Promise<Map<string, Ca
         const { entry, record } = await runAttempt(caseId, spec, attempt, false);
         attempts.push(entry);
         last = record;
-        if (entry.outcome === "passed") break;
+        if (entry.outcome === "passed" || cancelled()) break;
       }
       // REQ-EXEC-09: only a case that could not run (error, not a failed assertion) is healed.
-      for (let heal = 1; !manual && options.heal && last?.outcome === "error" && heal <= 2; heal += 1) {
+      for (
+        let heal = 1;
+        !manual && !cancelled() && options.heal && last?.outcome === "error" && heal <= 2;
+        heal += 1
+      ) {
         const healedSpec = await options.heal(caseId, spec, last, heal);
         if (healedSpec === undefined) break;
         const { entry, record } = await runAttempt(caseId, healedSpec, attempts.length + 1, true);

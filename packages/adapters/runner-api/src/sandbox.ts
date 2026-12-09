@@ -361,6 +361,7 @@ export function createSandboxExecutor(
           if (settled) return;
           settled = true;
           deadline.clear();
+          input.signal?.removeEventListener("abort", onCancel);
           child.kill("SIGKILL");
           void runtime.finish(fatal ?? error).then(async (record) => {
             const media = [
@@ -379,6 +380,12 @@ export function createSandboxExecutor(
         const deadline = startDeadline(input.timeoutMs, () => {
           done(`case timed out after ${String(input.timeoutMs)} ms`);
         });
+        // REQ-WEB-12/AC4: a person's cancel stops the spec at once; the run loop records the attempt as cancelled.
+        const onCancel = (): void => {
+          done("cancelled");
+        };
+        if (input.signal?.aborted === true) onCancel();
+        else input.signal?.addEventListener("abort", onCancel, { once: true });
         // Operations are processed strictly in order, one at a time.
         let queue: Promise<void> = Promise.resolve();
         child.on("message", (raw: unknown) => {
