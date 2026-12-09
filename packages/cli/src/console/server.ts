@@ -4,7 +4,7 @@ import { lstat, open, readFile, realpath } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { RunIdSchema, TicketKeySchema } from "@qajitsu/core";
+import { RunIdSchema, TicketKeySchema, qajitsuHome } from "@qajitsu/core";
 import {
   consolePlan,
   consoleProjects,
@@ -16,6 +16,7 @@ import {
 import { notFoundPage, page, planPage, projectsPage, runPage, runsPage, ticketsPage } from "./pages.js";
 import { actionPage, reviewPage } from "./pages-review.js";
 import { consolePlanReview } from "./review.js";
+import { consumeSigninToken, removeConsoleInfo, writeConsoleInfo, type ConsoleInfo } from "./signin.js";
 
 /** Folders of a run the console serves files from; the journal, `env/`, `repos/` and `checks/` never are. */
 const SERVED = ["report", "evidence"] as const;
@@ -118,7 +119,13 @@ export async function startConsole(options: {
   readonly token?: string;
   /** What the buttons do (REQ-WEB-01/AC3); without them the console only reads. */
   readonly actions?: ConsoleActions;
+  /** The clock, for one-time sign-in links (replaced in tests). */
+  readonly now?: () => Date;
 }): Promise<ConsoleServer> {
+  const qjHome = qajitsuHome(options.env, options.userHome);
+  const now = options.now ?? (() => new Date());
+  /** This console, as console.json names it; links are made for it alone (ADR-0020). */
+  const self: { info?: ConsoleInfo } = {};
   let signinToken: string | undefined = options.token ?? randomBytes(24).toString("base64url");
   /** Session id → the form token of that session (REQ-WEB-01/AC3: changing actions need it). */
   const sessions = new Map<string, string>();
@@ -322,11 +329,16 @@ export async function startConsole(options: {
     if (path === "/signin") {
       const given = url.searchParams.get("token") ?? "";
       // The token signs in once: the address in a browser history or a terminal log is worth nothing afterwards.
-      if (signinToken === undefined || !same(given, signinToken)) {
-        notSignedIn(res, "Start qj console again and open the address it prints.");
+      // `qj console --signin-url` makes more one-time links for this console (ADR-0020), each valid for 60 seconds.
+      const printed = signinToken !== undefined && same(given, signinToken);
+      if (
+        !printed &&
+        (self.info === undefined || !(await consumeSigninToken(qjHome, given, now(), self.info)))
+      ) {
+        notSignedIn(res, "Open a fresh address: qj console --signin-url prints one.");
         return;
       }
-      signinToken = undefined;
+      if (printed) signinToken = undefined;
       const session = randomBytes(24).toString("base64url");
       sessions.set(session, randomBytes(24).toString("base64url"));
       res.writeHead(303, {
@@ -436,14 +448,19 @@ export async function startConsole(options: {
   hosts = [`127.0.0.1:${String(port)}`, `localhost:${String(port)}`];
   // Two consoles on one machine never overwrite each other's sign-in.
   cookieName = `qj_console_${String(port)}`;
+  // Where it listens, for qj watch and qj console --signin-url; no token (ADR-0020).
+  self.info = { schema: 1, port, prefix, pid: process.pid, startedAt: now().toISOString() };
+  await writeConsoleInfo(qjHome, self.info);
   return {
     url: `http://127.0.0.1:${String(port)}${prefix}/signin?token=${signinToken}`,
-    close: () =>
-      new Promise((resolve) => {
+    close: async () => {
+      await removeConsoleInfo(qjHome, process.pid, port);
+      await new Promise<void>((resolve) => {
         server.closeAllConnections();
         server.close(() => {
           resolve();
         });
-      }),
+      });
+    },
   };
 }

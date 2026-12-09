@@ -164,6 +164,8 @@ export function createProgram(version: string, io: ProgramIO): Command {
     "projects unarchive",
     // Checks every registered project for settings that still use the plugin (REQ-GEN-11/AC10).
     "plugin remove",
+    // Shows every registered project, including none yet (REQ-WEB-01/AC1).
+    "console",
   ]);
   // These commands write machine-readable output to stdout; the project line goes to stderr.
   const MACHINE_OUTPUT = new Set(["ci detect", "metrics", "setup"]);
@@ -1205,9 +1207,10 @@ export function createProgram(version: string, io: ProgramIO): Command {
     .command("console")
     .description("The local web console: projects, tickets, runs, plans, reports and evidence, on 127.0.0.1")
     .option("--port <n>", "port to listen on (default: a free one)")
-    .action((options: { port?: string }) =>
-      withPorts((ports) => runConsole(options, commandIO, ports, io.user ?? "unknown"))(),
-    );
+    .option("--signin-url", "print a one-time sign-in link (60 s) for the console already running")
+    .action(async (options: { port?: string; signinUrl?: boolean }) => {
+      io.setExitCode(io.ports ? await runConsole(options, commandIO, io.ports, io.user ?? "unknown") : 3);
+    });
 
   program
     .command("budget")

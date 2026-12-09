@@ -932,9 +932,15 @@ confirmations as `qajitsu approve` and the project's approval flow), revise (an 
 `qajitsu plan --revise`) and edit (the plan's YAML, checked like an edit in `qajitsu plan`). They are recorded as the
 person who started the console; a change needs the console's own page and the session's form token.
 
-- `--port <n>`: port to listen on (default: a free one)
+A running console writes `console.json` into the QAJitsu home (its port, path and process id, readable by its owner
+only, no token) and removes it when it stops. `qajitsu console --signin-url` prints a new sign-in address for that
+console, for a second browser: it works once and for 60 seconds, and being the same user of the machine is what lets
+you make one (ADR-0020).
 
-Exit codes: `0` stopped with Ctrl+C, `3` errors.
+- `--port <n>`: port to listen on (default: a free one)
+- `--signin-url`: print a one-time sign-in address (60 s) for the console already running
+
+Exit codes: `0` stopped with Ctrl+C (or the address printed), `3` errors or no console running.
 
 ### `qajitsu status`
 
