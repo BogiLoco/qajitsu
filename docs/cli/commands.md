@@ -937,8 +937,17 @@ only, no token) and removes it when it stops. `qajitsu console --signin-url` pri
 console, for a second browser: it works once and for 60 seconds, and being the same user of the machine is what lets
 you make one (ADR-0020).
 
+A ticket's page starts work (REQ-WEB-12, ADR-0020): fetch (with a `repo=ref` or a pull or merge request), plan, run
+(with an environment) and resume, each as the matching `qajitsu` command in the background, under the person who
+started the console. Every page lists the jobs that run and the latest that ended; a job's page shows its command, its
+state in words ("running", "waiting for you", "ended (exit 0)", "failed (exit 3)", "interrupted") and its log, masked
+again for display. A job's state describes its process; results and statuses stay on the run's pages. Starting the
+same work twice, a run another process holds, or more jobs than the machine allows (two that drive a browser or a
+device, six in all by default) is refused with the reason, never queued.
+
 - `--port <n>`: port to listen on (default: a free one)
 - `--signin-url`: print a one-time sign-in address (60 s) for the console already running
+- `--max-jobs <n>`: jobs this machine runs at once from the console (default 6; at most two drive a browser)
 
 Exit codes: `0` stopped with Ctrl+C (or the address printed), `3` errors or no console running.
 

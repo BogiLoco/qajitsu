@@ -4,7 +4,15 @@ import { lstat, open, readFile, realpath } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { RunIdSchema, TicketKeySchema, qajitsuHome } from "@qajitsu/core";
+import {
+  JobCommandSchema,
+  JobIdSchema,
+  RunIdSchema,
+  TicketKeySchema,
+  jobPaths,
+  maskCredentials,
+  qajitsuHome,
+} from "@qajitsu/core";
 import {
   consolePlan,
   consoleProjects,
@@ -17,6 +25,17 @@ import { notFoundPage, page, planPage, projectsPage, runPage, runsPage, ticketsP
 import { actionPage, reviewPage } from "./pages-review.js";
 import { consolePlanReview } from "./review.js";
 import { consumeSigninToken, removeConsoleInfo, writeConsoleInfo, type ConsoleInfo } from "./signin.js";
+import {
+  listJobs,
+  processStartOf,
+  scanEndedJobLog,
+  startJob,
+  type ConsoleJob,
+  type JobSpawn,
+  type ProcessStart,
+} from "./jobs.js";
+import { jobForms, jobPage, jobTray } from "./pages-jobs.js";
+import { openPrivateFile } from "../private-file.js";
 
 /** Folders of a run the console serves files from; the journal, `env/`, `repos/` and `checks/` never are. */
 const SERVED = ["report", "evidence"] as const;
@@ -121,6 +140,17 @@ export async function startConsole(options: {
   readonly actions?: ConsoleActions;
   /** The clock, for one-time sign-in links (replaced in tests). */
   readonly now?: () => Date;
+  /**
+   * Starting work as jobs (REQ-WEB-12, ADR-0020): who starts it and the machine's limit; the spawn, the process start
+   * times and the CLI's entry point are replaced in tests. Without it the console starts nothing.
+   */
+  readonly jobs?: {
+    readonly user: string;
+    readonly maxJobs?: number;
+    readonly spawn?: JobSpawn;
+    readonly processStart?: (pid: number) => ProcessStart | Promise<ProcessStart>;
+    readonly binPath?: string;
+  };
 }): Promise<ConsoleServer> {
   const qjHome = qajitsuHome(options.env, options.userHome);
   const now = options.now ?? (() => new Date());
@@ -150,9 +180,26 @@ export async function startConsole(options: {
     return found?.[1];
   };
   // Every link of a page is written from the root by code; the console's pages live under its random path.
+  /** The jobs of every project, read again at most every two seconds (each one asks `ps`). */
+  let jobsCache: { readonly at: number; readonly list: Promise<ConsoleJob[]> } | undefined;
+  const jobs = (): Promise<ConsoleJob[]> => {
+    if (jobsCache === undefined || Date.now() - jobsCache.at > 2_000)
+      jobsCache = {
+        at: Date.now(),
+        list: listJobs(qjHome, now, options.jobs?.processStart ?? processStartOf).catch(() => []),
+      };
+    return jobsCache.list;
+  };
+  /** The tray shown under every page's header, set per request (REQ-WEB-12/AC2). */
+  let tray = "";
   const send = (res: ServerResponse, status: number, html: string): void => {
     res.writeHead(status, PAGE_HEADERS);
-    res.end(html.replaceAll('href="/', `href="${prefix}/`).replaceAll('action="/', `action="${prefix}/`));
+    res.end(
+      html
+        .replace("</header>", `</header>${tray}`)
+        .replaceAll('href="/', `href="${prefix}/`)
+        .replaceAll('action="/', `action="${prefix}/`),
+    );
   };
   let projects: { readonly at: number; readonly list: Promise<ConsoleProject[]> } | undefined;
   const projectRoot = async (slug: string): Promise<string | undefined> => {
@@ -216,6 +263,81 @@ export async function startConsole(options: {
     return true;
   };
 
+  /** Starts a job from a ticket's form; a refusal is shown with its reason and starts nothing (REQ-WEB-12/AC1–AC3). */
+  const startFromForm = async (
+    res: ServerResponse,
+    slug: string,
+    ticket: string,
+    form: URLSearchParams,
+  ): Promise<void> => {
+    const root = await projectRoot(slug);
+    const command = JobCommandSchema.safeParse(form.get("command"));
+    const back = `/p/${encodeURIComponent(slug)}/t/${encodeURIComponent(ticket)}`;
+    if (options.jobs === undefined || root === undefined || !TicketKeySchema.safeParse(ticket).success) {
+      send(res, 404, notFoundPage("Not found."));
+      return;
+    }
+    if (!command.success || !["fetch", "plan", "run", "resume"].includes(command.data)) {
+      send(res, 400, actionPage("Start", back, false, "Choose fetch, plan, run or resume."));
+      return;
+    }
+    const value = (name: string): string | undefined => {
+      const v = form.get(name)?.trim();
+      return v === undefined || v === "" ? undefined : v;
+    };
+    const run = value("run");
+    const result = await startJob({
+      qjHome,
+      slug,
+      command: command.data,
+      form: { ticket, run, env: value("env"), ref: value("ref"), pr: value("pr") },
+      ...(run !== undefined && RunIdSchema.safeParse(run).success ? { runDir: join(root, ticket, run) } : {}),
+      user: options.jobs.user,
+      env: options.env,
+      cwd: options.userHome,
+      now,
+      random: Math.random,
+      ...(options.jobs.maxJobs === undefined ? {} : { maxJobs: options.jobs.maxJobs }),
+      ...(options.jobs.spawn ? { spawn: options.jobs.spawn } : {}),
+      ...(options.jobs.processStart ? { processStart: options.jobs.processStart } : {}),
+      ...(options.jobs.binPath ? { binPath: options.jobs.binPath } : {}),
+    });
+    jobsCache = undefined;
+    if (!result.ok) {
+      send(res, 409, actionPage("Start", back, false, result.reason));
+      return;
+    }
+    res.writeHead(303, {
+      location: `${prefix}/jobs/${encodeURIComponent(slug)}/${encodeURIComponent(result.job.id)}`,
+      "cache-control": "no-store",
+    });
+    res.end();
+  };
+
+  /** A job's page; its log is scanned once more when it has ended, and masked again for display (REQ-WEB-12/AC7). */
+  const showJob = async (res: ServerResponse, slug: string, id: string): Promise<void> => {
+    const job = (await jobs()).find((j) => j.project === slug && j.id === id);
+    if (job === undefined || !JobIdSchema.safeParse(id).success) {
+      send(res, 404, notFoundPage("No such job."));
+      return;
+    }
+    const paths = jobPaths(qjHome, slug, id);
+    const finished = job.state?.end !== undefined || job.liveness === "interrupted";
+    const scan = finished ? await scanEndedJobLog(paths) : undefined;
+    // Read without following a link, only this user's private log and only up to its scan limit.
+    const found = scan === "unscanned" ? "refused" : await openPrivateFile(paths.output, 64 * 1024 * 1024);
+    const raw = typeof found === "string" ? (found === "missing" ? "" : undefined) : found.text;
+    send(
+      res,
+      200,
+      jobPage(
+        job,
+        raw === undefined ? undefined : maskCredentials(raw.slice(-200_000)),
+        raw === undefined ? "unscanned" : scan,
+      ),
+    );
+  };
+
   const notSignedIn = (res: ServerResponse, text: string): void => {
     send(res, 403, page("Not signed in", [], `<p class="muted">${text}</p>`));
   };
@@ -260,6 +382,11 @@ export async function startConsole(options: {
       .split("/")
       .filter((x) => x !== "")
       .map((x) => decodeURIComponent(x));
+    // REQ-WEB-12/AC1: /p/<slug>/t/<ticket>/jobs starts work on a ticket as a job (ADR-0020).
+    if (parts.length === 5 && parts[0] === "p" && parts[2] === "t" && parts[4] === "jobs") {
+      await startFromForm(res, parts[1] ?? "", parts[3] ?? "", form);
+      return;
+    }
     const [p, slug = "", t, ticket = "", r, runId = "", action, ...rest] = parts;
     const actions = options.actions;
     if (
@@ -367,6 +494,12 @@ export async function startConsole(options: {
       .split("/")
       .filter((p) => p !== "")
       .map((p) => decodeURIComponent(p));
+    tray = jobTray(await jobs());
+    if (parts.length === 3 && parts[0] === "jobs") {
+      jobsCache = undefined;
+      await showJob(res, parts[1] ?? "", parts[2] ?? "");
+      return;
+    }
     if (parts.length === 0) {
       send(res, 200, projectsPage(await consoleProjects(options.env, options.userHome)));
       return;
@@ -386,7 +519,17 @@ export async function startConsole(options: {
       return;
     }
     if (r === undefined) {
-      send(res, 200, runsPage(slug, ticket, await consoleRuns(root, ticket)));
+      const runs = await consoleRuns(root, ticket);
+      const forms =
+        options.jobs === undefined
+          ? ""
+          : jobForms(
+              slug,
+              ticket,
+              runs.map((x) => x.runId),
+              csrfOf(req) ?? "",
+            );
+      send(res, 200, runsPage(slug, ticket, runs, forms));
       return;
     }
     if (r !== "r" || !RunIdSchema.safeParse(runId).success) {

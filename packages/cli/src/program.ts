@@ -1210,7 +1210,11 @@ export function createProgram(version: string, io: ProgramIO): Command {
     .description("The local web console: projects, tickets, runs, plans, reports and evidence, on 127.0.0.1")
     .option("--port <n>", "port to listen on (default: a free one)")
     .option("--signin-url", "print a one-time sign-in link (60 s) for the console already running")
-    .action(async (options: { port?: string; signinUrl?: boolean }) => {
+    .option(
+      "--max-jobs <n>",
+      "jobs this machine runs at once from the console (default 6; two drive a browser)",
+    )
+    .action(async (options: { port?: string; signinUrl?: boolean; maxJobs?: string }) => {
       io.setExitCode(io.ports ? await runConsole(options, commandIO, io.ports, io.user ?? "unknown") : 3);
     });
 

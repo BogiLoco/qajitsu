@@ -269,3 +269,9 @@ PR 3 (job mode): with `QAJITSU_JOB_DIR` set, `qj fetch` writes its state (its pi
 | ID  | Where                   | Defect                                                                          | Fix                                                                 |
 | --- | ----------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | C2  | job mode, wrong job dir | a `QAJITSU_JOB_DIR` outside the QAJitsu home stopped with a stack trace, exit 1 | a plain `Error [JOB_DIR_INVALID]` line and exit 3; a test checks it |
+
+PR 4 (the console starts jobs): from a ticket's page in a running console (signed in with `qj console --signin-url`),
+Fetch with `ref=app=main` started a job, the browser was sent to its page, the job ended "ended (exit 0)" with its log
+shown, a `file://` pull request address was refused (409) and the home page listed the job in its tray. Self-review of
+the job page: a log replaced by a link was read through the link while its job still ran; it is now read without
+following links, only as this user's private file and within the scan limit, with a test.
