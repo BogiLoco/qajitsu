@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import {
@@ -189,8 +190,10 @@ export async function runAnswer(
       ...(file ? { attachment: file } : {}),
     });
     const target = join(dir, `${name}.answer.json`);
-    await writeFile(`${target}.tmp`, `${JSON.stringify(answer, null, 2)}\n`);
-    await rename(`${target}.tmp`, target);
+    // A random temp name opened exclusively: a link planted at a known name is never written through.
+    const temp = `${target}.${randomBytes(6).toString("hex")}.tmp`;
+    await writeFile(temp, `${JSON.stringify(answer, null, 2)}\n`, { mode: 0o600, flag: "wx" });
+    await rename(temp, target);
     io.write(`Answered ${caseId} ${stepId}: ${answer.outcome} (by ${user}).\n`);
     return 0;
   } catch (error) {

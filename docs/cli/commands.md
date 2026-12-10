@@ -965,8 +965,12 @@ SIGTERM at once. Only a job alive by its own pid and start time is signalled; on
 A ticket's page starts with its pipeline: fetch, plan, approve, run, audit and publish, each with its state read from
 the latest run's records ("done", "waiting", "running", "interrupted", "cancelled", "not run", "not needed" for a
 regression, "not allowed" for publishing a cancelled run), and one next step: a button that starts the next job, the
-link to the plan review, the job that runs, or the `qj publish` command. Approving and publishing stay a person's
-decision on their own page. A job's state describes its process; results and statuses stay on the run's pages. Starting the
+link to the plan review, the job that runs, or Publish. Approving and publishing stay a person's decision on their own
+page. What the CLI asks a person becomes a form: a job waiting for an answer shows what it printed (the publish
+preview, the bug and similar open bugs) with the answers it takes (Publish / Do not publish; Create, Link to a key or
+Skip), and only the question the job waits on is answered. Publish and bugs start from the ticket's page as jobs that
+always ask first (never `--auto-publish` or `--yes`). A run waiting for a manual step shows it on the run's page with
+Passed and Failed and a note, which runs `qajitsu answer` as the person who started the console. A job's state describes its process; results and statuses stay on the run's pages. Starting the
 same work twice, a run another process holds, or more jobs than the machine allows (two that drive a browser or a
 device, six in all by default) is refused with the reason, never queued.
 

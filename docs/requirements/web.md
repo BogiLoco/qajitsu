@@ -216,7 +216,7 @@ the decisions the CLI asks for.
       job whose process died is shown as interrupted with resume offered.
 - [x] AC5: The ticket page shows the stages (fetch, plan, approve, run, audit, publish) with the state of each, read
       from the run records, and one next step to take.
-- [ ] AC6: What the CLI asks a person is a form: a manual step the run waits for (as `qj answer`), the publish preview
+- [x] AC6: What the CLI asks a person is a form: a manual step the run waits for (as `qj answer`), the publish preview
       with its confirm button, bugs to create after similar open bugs are shown; nothing is approved, published or
       created without that confirmation.
 - [ ] AC7: A job's output passes the masking layer; a job that fails shows its error and exit code, never a success.

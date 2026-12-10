@@ -1,6 +1,8 @@
 import type { JobLiveness } from "@qajitsu/core";
 import type { ConsoleJob } from "./jobs.js";
 import { esc, page } from "./pages.js";
+import { questionChoices, type JobQuestion } from "./questions.js";
+import type { ManualPending } from "./data.js";
 
 const seg = (s: string): string => encodeURIComponent(s);
 
@@ -66,7 +68,9 @@ ${form("fetch", "Fetch", `<label>Ref <input name="ref" placeholder="repo=branch"
 ${form("plan", "Plan", runSelect)}
 ${form("run", "Run", `${runSelect}<label>Environment <input name="env" placeholder="profile or URL" size="18"></label> `)}
 ${runs.length === 0 ? "" : form("resume", "Resume", runSelect)}
-<p class="muted">Each runs in the background as the matching qj command; you can leave the page.</p></section>`;
+${runs.length === 0 ? "" : form("publish", "Publish…", runSelect)}
+${runs.length === 0 ? "" : form("bug", "File bugs…", `${runSelect}<label>Cases <input name="cases" placeholder="all FAILED, or TC-01,TC-03" size="22" pattern="TC-[0-9]{2,4}(,TC-[0-9]{2,4})*"></label> `)}
+<p class="muted">Each runs in the background as the matching qj command; you can leave the page. Publish and bugs show what they would send and ask first.</p></section>`;
 }
 
 /**
@@ -78,11 +82,13 @@ export function jobPage(
   log: string | undefined,
   scan: string | undefined,
   csrf?: string,
+  question?: JobQuestion,
 ): string {
   const title = `${job.job?.command ?? "Job"}${job.job?.ticket ? ` ${job.job.ticket}` : ""}`;
   const crumbs: [string, string][] = [[job.project, `/p/${seg(job.project)}`]];
   if (job.job?.ticket) crumbs.push([job.job.ticket, `/p/${seg(job.project)}/t/${seg(job.job.ticket)}`]);
-  const refresh = holding(job) ? `<meta http-equiv="refresh" content="3">` : "";
+  // A page that waits for a person's answer never reloads under their hand.
+  const refresh = holding(job) && question === undefined ? `<meta http-equiv="refresh" content="3">` : "";
   const rows = [
     ["State", jobStateText(job)],
     ["Command", `qj ${job.job?.command ?? ""} ${(job.job?.args ?? []).join(" ")}`],
@@ -101,10 +107,66 @@ export function jobPage(
           job.liveness === "not-responding" ? `<input type="hidden" name="confirm" value="1">` : ""
         }<button type="submit">Cancel</button></form>`
       : "";
-  const body = `<table>${rows}</table>${cancel}${results}<h2>Output</h2>${
+  const body = `<table>${rows}</table>${csrf === undefined || question === undefined ? "" : questionSection(job, question, csrf)}${cancel}${results}<h2>Output</h2>${
     scan === "unscanned"
       ? `<p class="muted">The log could not be scanned for credentials and is not shown.</p>`
       : ""
   }<pre>${esc(log ?? "")}</pre>`;
   return page(title, crumbs, body, refresh);
+}
+
+/**
+ * The question a job waits on, as a form (REQ-WEB-12/AC6): what the command printed before asking (the publish
+ * preview, the bug and similar open bugs) and the answers it takes. Nothing is confirmed until a person presses one.
+ */
+function questionSection(job: ConsoleJob, question: JobQuestion, csrf: string): string {
+  const action = `/jobs/${seg(job.project)}/${seg(job.id)}/answer`;
+  const hidden = `<input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="n" value="${String(question.n)}">`;
+  const form = questionChoices(question.prompt);
+  const listed = question.answers.map((a) => ({ answer: a, label: a }));
+  const buttons = (choices: readonly { answer: string; label: string }[]) =>
+    choices
+      .map(
+        (c) =>
+          `<form method="post" action="${action}">${hidden}<input type="hidden" name="answer" value="${esc(c.answer)}"><button type="submit">${esc(c.label)}</button></form>`,
+      )
+      .join("");
+  const controls =
+    listed.length > 0
+      ? buttons(listed)
+      : form.kind === "choice"
+        ? `${buttons(form.choices)}${
+            form.link
+              ? `<form method="post" action="${action}">${hidden}<label>Link to <input name="answer" value="l " pattern="l [A-Z][A-Z0-9_]+-[0-9]+" size="16"></label> <button type="submit">Link</button></form>`
+              : ""
+          }`
+        : `<form method="post" action="${action}">${hidden}<input name="answer" maxlength="200" size="40" autofocus> <button type="submit">Answer</button></form>`;
+  return `<section class="question"><h2>The job asks</h2><pre>${esc(question.context)}</pre><p><strong>${esc(question.prompt)}</strong></p>${controls}</section>`;
+}
+
+/**
+ * Manual steps a run waits for, as forms (REQ-WEB-12/AC6, REQ-EXEC-11): what to do and what to check, from the approved
+ * plan, and passed or failed with an optional note, which runs `qj answer` as the person who started the console.
+ * The outcome is the person's observation; the step's status is still computed by the run.
+ */
+export function manualSection(
+  slug: string,
+  ticket: string,
+  runId: string,
+  steps: readonly ManualPending[],
+  csrf: string | undefined,
+  mask: (text: string) => string,
+): string {
+  if (steps.length === 0) return "";
+  const action = `/p/${seg(slug)}/t/${seg(ticket)}/r/${seg(runId)}/answer`;
+  const items = steps
+    .map((m) => {
+      const form =
+        csrf === undefined
+          ? `<p><code>qj answer ${esc(ticket)} ${esc(m.caseId)} ${esc(m.stepId)} --passed|--failed --run ${esc(runId)}</code></p>`
+          : `<form method="post" action="${action}"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="case" value="${esc(m.caseId)}"><input type="hidden" name="step" value="${esc(m.stepId)}"><label>Note <input name="note" maxlength="2000" size="40"></label> <button type="submit" name="outcome" value="passed">Passed</button> <button type="submit" name="outcome" value="failed">Failed</button></form>`;
+      return `<li><strong>${esc(m.caseId)} ${esc(m.stepId)}</strong>: ${esc(mask(m.action))}<br>Do: ${esc(mask(m.instructions))}<br>Expected: ${esc(mask(m.expected))}${form}</li>`;
+    })
+    .join("");
+  return `<section class="question"><h2>Waiting for a person</h2><ul>${items}</ul></section>`;
 }

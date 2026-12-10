@@ -154,7 +154,7 @@ without touching assertions, `qj logs` and the report timeline show what happene
 - [REQ-WEB-04](requirements/web.md#req-web-04--dojo-mode-and-professional-mode) Dojo mode and Professional mode (should, proposed, AC 0/6)
 - [REQ-WEB-05](requirements/web.md#req-web-05--run-details-live-steps-and-logs) Run details: live steps and logs (should, accepted, AC 0/8)
 - [REQ-WEB-07](requirements/web.md#req-web-07--plan-review-screen) Plan review screen (should, implemented, AC 3/3)
-- [REQ-WEB-12](requirements/web.md#req-web-12--run-the-pipeline-from-the-console) Run the pipeline from the console (must, in-progress, AC 1/7)
+- [REQ-WEB-12](requirements/web.md#req-web-12--run-the-pipeline-from-the-console) Run the pipeline from the console (must, in-progress, AC 2/7)
 <!-- /req-stage -->
 <!-- prettier-ignore-end -->
 

@@ -100,6 +100,8 @@ export interface JobForm {
   readonly ref?: string | undefined;
   /** A pull or merge request URL. */
   readonly pr?: string | undefined;
+  /** `qj bug --cases`: comma-separated case ids. */
+  readonly cases?: string | undefined;
 }
 
 const invalid = (message: string): never => {
@@ -161,6 +163,10 @@ export function jobArgs(command: JobCommand, form: JobForm): string[] {
   }
   if (form.pr !== undefined && form.pr !== "")
     args.push(`--pr=${httpUrl(form.pr, "The pull or merge request")}`);
+  if (form.cases !== undefined && form.cases !== "") {
+    if (!/^TC-\d{2,4}(,TC-\d{2,4}){0,49}$/.test(form.cases)) invalid("Cases are ids like TC-01,TC-03.");
+    args.push(`--cases=${form.cases}`);
+  }
   return args;
 }
 
