@@ -75,7 +75,7 @@ After approval the execute stage plays as an automatic fight that is the progres
 
 ### REQ-WEB-05 · Run details: live steps and logs
 
-- Status: accepted
+- Status: in-progress
 - Priority: should
 - Stage: 5
 - Related: REQ-WEB-01, REQ-WEB-12, REQ-OBS-02, REQ-OBS-09, REQ-EXEC-16, REQ-EVD-02, REQ-CFG-06, INV-1
@@ -86,11 +86,11 @@ The tester can look inside a run when they want to; by default the progress view
 
 **Acceptance criteria**
 
-- [ ] AC1: A collapsible details panel is available in both modes and is closed by default.
+- [x] AC1: A collapsible details panel is available in both modes and is closed by default.
 - [ ] AC2: It shows the current case and step, step descriptions, the latest screenshot, network calls (method, URL, status, timing) and runner output as they happen.
 - [ ] AC3: Logs per run, per case and per service, with filtering by level and text search, and download.
-- [ ] AC4: Every value shown passes the masking layer (REQ-CFG-06); secrets are never displayed.
-- [ ] AC5: Opening or closing the panel has no effect on the run.
+- [x] AC4: Every value shown passes the masking layer (REQ-CFG-06); secrets are never displayed.
+- [x] AC5: Opening or closing the panel has no effect on the run.
 - [ ] AC6: The screen of a web or mobile case is shown live (a screencast of the browser, also without a window, and of
       the emulator), masked like screenshots; when no live picture can be had, the latest screenshot is shown and
       labelled as such.
