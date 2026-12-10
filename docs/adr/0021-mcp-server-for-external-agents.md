@@ -1,7 +1,7 @@
 # ADR-0021: An external agent works through a QAJitsu MCP server, never through the run's files
 
-- Status: proposed
-- Date: 2026-12-09
+- Status: accepted
+- Date: 2026-12-09 (accepted 2026-12-10)
 - Related: REQ-GEN-16, REQ-GEN-07, REQ-WEB-12, REQ-PLAN-07, REQ-PLAN-10, REQ-EXEC-03, REQ-LLM-08, INV-1, INV-2, INV-3,
   INV-4, INV-8, INV-10, ADR-0003, ADR-0020
 
@@ -59,6 +59,11 @@ QAJitsu ships an MCP server, `qj mcp` (REQ-GEN-16), and it is the only way an ex
   adversarial suite checks that.
 
 ## Consequences
+
+- **First form (accepted 2026-12-10): a tool for the repository.** The server lives in a private workspace package,
+  `packages/mcp`, that is never published. It is started with `pnpm mcp` and wired for Claude Code by the repository's
+  `.mcp.json`. Its tool surface can change freely until it moves into the published CLI as `qj mcp`, which is a later
+  decision with its own changeset and documentation.
 
 - REQ-GEN-07's subagents stop writing files into the run. They call the draft tools, and AC1 changes accordingly once
   this ADR is accepted.

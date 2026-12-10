@@ -307,12 +307,15 @@ what the repository's tests say they do; nothing is released from a person's lap
 
 ### REQ-GEN-16 · QAJitsu MCP server for an external agent
 
-- Status: proposed
+- Status: accepted
 - Priority: should
 - Stage: later
 - Related: REQ-GEN-07, REQ-WEB-12, REQ-PLAN-07, REQ-PLAN-10, REQ-EXEC-03, REQ-CFG-06, REQ-NFR-03, ADR-0021, ADR-0020, INV-1, INV-2, INV-3, INV-4, INV-8, INV-10
 
-- Note: proposed on 2026-12-09 as the way in for REQ-GEN-07. Waits for the owner's acceptance, together with ADR-0021.
+- Note: proposed on 2026-12-09 as the way in for REQ-GEN-07; accepted by the owner on 2026-12-10, together with
+  ADR-0021, as a tool for the repository first: a private workspace package (`packages/mcp`, never published)
+  started from the repository and wired for Claude Code by the repository's `.mcp.json`. In this first form the
+  command of AC1 is `pnpm mcp` instead of `qj mcp`; moving it into the published CLI is a later decision.
 
 `qj mcp` serves QAJitsu as an MCP server (stdio) to a tester's own agent, such as Claude Code on their subscription.
 The agent reads tickets, plans and runs, sends drafts, and starts and follows work through tools that are QAJitsu
