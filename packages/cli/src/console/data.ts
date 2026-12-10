@@ -15,6 +15,7 @@ import {
   type RunRecord,
   type TicketKey,
 } from "@qajitsu/core";
+import { z } from "zod";
 import { loadProject } from "../project.js";
 
 /** A project as the console lists it. */
@@ -56,7 +57,49 @@ export interface ConsoleRun {
    * the `run-not-cancelled` gate reads (REQ-WEB-12/AC4).
    */
   readonly cancelled: boolean;
+  /** Manual steps the run waits for (`manual/<TC>.<S>.pending.json` without an answer, REQ-EXEC-11). */
+  readonly manual: readonly ManualPending[];
 }
+
+/** A manual step waiting for a person's outcome. */
+export interface ManualPending {
+  readonly caseId: string;
+  readonly stepId: string;
+  readonly action: string;
+  readonly instructions: string;
+  readonly expected: string;
+}
+
+const ManualPendingSchema = z.object({
+  caseId: z.string().regex(/^TC-\d{2,4}$/),
+  stepId: z.string().regex(/^S\d{1,3}$/),
+  action: z.string().max(4000),
+  instructions: z.string().max(20_000),
+  expected: z.string().max(20_000),
+});
+
+const pendingManual = async (dir: string): Promise<ManualPending[]> => {
+  const names = (await readdir(join(dir, "manual")).catch(() => [] as string[])).sort();
+  const out: ManualPending[] = [];
+  for (const name of names) {
+    const base = /^(TC-\d{2,4}\.S\d{1,3})\.pending\.json$/.exec(name)?.[1];
+    if (base === undefined || names.includes(`${base}.answer.json`)) continue;
+    // A pending file that is a link is never read.
+    const file = join(dir, "manual", name);
+    const info = await lstat(file).catch(() => undefined);
+    if (info?.isFile() !== true) continue;
+    const parsed = ManualPendingSchema.safeParse(await json(file));
+    if (parsed.success)
+      out.push({
+        caseId: parsed.data.caseId,
+        stepId: parsed.data.stepId,
+        action: parsed.data.action,
+        instructions: parsed.data.instructions,
+        expected: parsed.data.expected,
+      });
+  }
+  return out;
+};
 
 /**
  * The registered projects with their runs roots (REQ-WEB-01/AC1): a project whose configuration does not load is
@@ -206,6 +249,7 @@ export async function consoleRun(
       (await readFile(join(dir, "journal", "events.jsonl"), "utf8").catch(() => "")).includes(
         `"event":"${RUN_CANCELLED_EVENT}"`,
       ),
+    manual: record.data.status === "running" ? await pendingManual(dir) : [],
   };
 }
 

@@ -278,4 +278,77 @@ describe("console jobs: pages (REQ-WEB-12)", () => {
       `<strong>Next:</strong> <a href="${s.prefix}/jobs/demo/${id}">Follow the plan job</a>`,
     );
   }, 240_000);
+
+  it("REQ-WEB-12/AC6: the publish preview is a form; nothing is confirmed but the question the job waits on", async () => {
+    const s = await setup();
+    const csrf = await s.csrfFrom("/p/demo/t/DEMO-1");
+    const location =
+      (await s.post("/p/demo/t/DEMO-1/jobs", { csrf, command: "publish" })).headers.get("location") ?? "";
+    expect(s.spawned[0]?.args.slice(-2)).toEqual(["publish", "DEMO-1"]);
+    // Publish in a job never passes --auto-publish: the CLI asks for the preview's confirmation.
+    expect(s.spawned[0]?.args.join(" ")).not.toContain("auto-publish");
+    const id = location.split("/").at(-1) ?? "";
+    const paths = jobPaths(s.qjHome, "demo", id);
+    const record = JSON.parse(await readFile(paths.record, "utf8")) as { pid: number };
+    const state = (waiting?: number) =>
+      writeFile(
+        paths.state,
+        JSON.stringify({
+          pid: record.pid,
+          processStartedAt: new Date().toISOString(),
+          heartbeatAt: new Date().toISOString(),
+          ...(waiting === undefined ? {} : { waiting }),
+        }),
+      );
+    await mkdir(paths.ask, { recursive: true, mode: 0o700 });
+    await writeFile(
+      join(paths.ask, "0.json"),
+      JSON.stringify({
+        n: 0,
+        prompt: "Publish this to DEMO-1? [y/N] ",
+        answers: [],
+        context: "DEMO-1: 2 PASSED\ntoken=sk-ant-abcdefghijklmnopqrstuvwxyz\n",
+      }),
+      { mode: 0o600 },
+    );
+    await state(0);
+    const waiting = await (await s.get(`/jobs/demo/${id}`)).text();
+    expect(waiting).toContain(`action="${s.prefix}/jobs/demo/${id}/answer"`);
+    expect(waiting).toContain(">Publish</button>");
+    expect(waiting).toContain(">Do not publish</button>");
+    expect(waiting).toContain("DEMO-1: 2 PASSED");
+    expect(waiting).not.toContain("sk-ant-abcdefghijklmnopqrstuvwxyz");
+    // A page that waits for a person never reloads under their hand.
+    expect(waiting).not.toContain('http-equiv="refresh"');
+    const reply = join(paths.ask, "0.reply.json");
+    expect((await s.post(`/jobs/demo/${id}/answer`, { csrf, n: "0", answer: "yes please" })).status).toBe(
+      400,
+    );
+    expect((await s.post(`/jobs/demo/${id}/answer`, { csrf, n: "1", answer: "y" })).status).toBe(409);
+    expect((await s.post(`/jobs/demo/${id}/answer`, { csrf: "wrong", n: "0", answer: "y" })).status).toBe(
+      403,
+    );
+    await expect(readFile(reply)).rejects.toThrow();
+    expect((await s.post(`/jobs/demo/${id}/answer`, { csrf, n: "0", answer: "y" })).status).toBe(303);
+    expect(JSON.parse(await readFile(reply, "utf8"))).toEqual({ n: 0, answer: "y", by: "qa-lead" });
+    // No question open any more: nothing is written.
+    await rm(reply);
+    await state();
+    expect((await s.post(`/jobs/demo/${id}/answer`, { csrf, n: "0", answer: "y" })).status).toBe(409);
+    await expect(readFile(reply)).rejects.toThrow();
+  }, 240_000);
+
+  it("REQ-WEB-12/AC6: bugs are filed by a job that asks first; the cases are checked", async () => {
+    const s = await setup();
+    const csrf = await s.csrfFrom("/p/demo/t/DEMO-1");
+    expect(
+      (await s.post("/p/demo/t/DEMO-1/jobs", { csrf, command: "bug", cases: "TC-01,TC-03" })).status,
+    ).toBe(303);
+    expect(s.spawned[0]?.args.slice(-3)).toEqual(["bug", "DEMO-1", "--cases=TC-01,TC-03"]);
+    expect(s.spawned[0]?.args.join(" ")).not.toMatch(/--yes|--force-new/);
+    expect(
+      (await s.post("/p/demo/t/DEMO-1/jobs", { csrf, command: "bug", cases: "TC-01;rm -rf" })).status,
+    ).toBe(409);
+    expect(s.spawned).toHaveLength(1);
+  }, 240_000);
 });

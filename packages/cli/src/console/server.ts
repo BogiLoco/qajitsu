@@ -38,9 +38,10 @@ import {
   type JobSpawn,
   type ProcessStart,
 } from "./jobs.js";
-import { jobForms, jobPage, jobTray } from "./pages-jobs.js";
+import { jobForms, jobPage, jobTray, manualSection } from "./pages-jobs.js";
 import { stagesSection } from "./pages-stages.js";
 import { ticketStages } from "./stages.js";
+import { acceptableAnswer, readQuestion, writeReply } from "./questions.js";
 import { openPrivateFile } from "../private-file.js";
 
 /** Folders of a run the console serves files from; the journal, `env/`, `repos/` and `checks/` never are. */
@@ -112,6 +113,16 @@ export interface ConsoleActions {
   ) => Promise<ActionResult>;
   readonly revise: (target: ActionTarget, instruction: string) => Promise<ActionResult>;
   readonly edit: (target: ActionTarget, planYaml: string) => Promise<ActionResult>;
+  /** `qj answer`: a person's outcome of a manual step the run waits for (REQ-WEB-12/AC6, REQ-EXEC-11). */
+  readonly answer?: (
+    target: ActionTarget,
+    step: {
+      readonly caseId: string;
+      readonly stepId: string;
+      readonly outcome: "passed" | "failed";
+      readonly note?: string | undefined;
+    },
+  ) => Promise<ActionResult>;
 }
 
 /** The largest form an action takes (an edited plan). */
@@ -289,8 +300,8 @@ export async function startConsole(options: {
       send(res, 404, notFoundPage("Not found."));
       return;
     }
-    if (!command.success || !["fetch", "plan", "run", "resume"].includes(command.data)) {
-      send(res, 400, actionPage("Start", back, false, "Choose fetch, plan, run or resume."));
+    if (!command.success || !["fetch", "plan", "run", "resume", "publish", "bug"].includes(command.data)) {
+      send(res, 400, actionPage("Start", back, false, "Choose fetch, plan, run, resume, publish or bug."));
       return;
     }
     const value = (name: string): string | undefined => {
@@ -302,7 +313,7 @@ export async function startConsole(options: {
       qjHome,
       slug,
       command: command.data,
-      form: { ticket, run, env: value("env"), ref: value("ref"), pr: value("pr") },
+      form: { ticket, run, env: value("env"), ref: value("ref"), pr: value("pr"), cases: value("cases") },
       ...(run !== undefined && RunIdSchema.safeParse(run).success ? { runDir: join(root, ticket, run) } : {}),
       user: options.jobs.user,
       env: options.env,
@@ -427,6 +438,58 @@ export async function startConsole(options: {
     res.end();
   };
 
+  /**
+   * Answers a job's question (REQ-WEB-12/AC6, ADR-0020): only the question the job waits on now, by its own pid and
+   * start time, and only an answer that question offers; the reply is the person's, as if typed in the terminal.
+   */
+  const answerFromForm = async (
+    res: ServerResponse,
+    slug: string,
+    id: string,
+    form: URLSearchParams,
+  ): Promise<void> => {
+    jobsCache = undefined;
+    const job = JobIdSchema.safeParse(id).success
+      ? (await jobs()).find((j) => j.project === slug && j.id === id)
+      : undefined;
+    const back = `/jobs/${encodeURIComponent(slug)}/${encodeURIComponent(id)}`;
+    if (options.jobs === undefined || job?.job === undefined) {
+      send(res, 404, notFoundPage("No such job."));
+      return;
+    }
+    const n = Number(form.get("n") ?? "");
+    const waiting = job.liveness === "waiting" ? job.state?.waiting : undefined;
+    const paths = jobPaths(qjHome, slug, id);
+    const question = waiting === n ? await readQuestion(paths.ask, n) : undefined;
+    if (question === undefined) {
+      send(res, 409, actionPage("Answer", back, false, "The job is not waiting for this answer."));
+      return;
+    }
+    const answer = form.get("answer") ?? "";
+    if (!acceptableAnswer(question.prompt, question.answers, answer)) {
+      send(res, 400, actionPage("Answer", back, false, "That is not an answer this question takes."));
+      return;
+    }
+    const written = await writeReply(paths.ask, { n, answer, by: options.jobs.user });
+    if (written !== true) {
+      send(
+        res,
+        409,
+        actionPage(
+          "Answer",
+          back,
+          false,
+          written === "answered"
+            ? "This question has an answer already; the first one counts."
+            : "The job's question folder cannot be trusted.",
+        ),
+      );
+      return;
+    }
+    res.writeHead(303, { location: `${prefix}${back}`, "cache-control": "no-store" });
+    res.end();
+  };
+
   /** A job's page; its log is scanned once more when it has ended, and masked again for display (REQ-WEB-12/AC7). */
   const showJob = async (
     req: IncomingMessage,
@@ -445,6 +508,19 @@ export async function startConsole(options: {
     // Read without following a link, only this user's private log and only up to its scan limit.
     const found = scan === "unscanned" ? "refused" : await openPrivateFile(paths.output, 64 * 1024 * 1024);
     const raw = typeof found === "string" ? (found === "missing" ? "" : undefined) : found.text;
+    // REQ-WEB-12/AC6: the question the job waits on, masked again for display.
+    const asked =
+      job.liveness === "waiting" && job.state?.waiting !== undefined
+        ? await readQuestion(paths.ask, job.state.waiting)
+        : undefined;
+    const question =
+      asked === undefined
+        ? undefined
+        : {
+            ...asked,
+            prompt: maskCredentials(asked.prompt),
+            context: maskCredentials(asked.context.slice(-100_000)),
+          };
     send(
       res,
       200,
@@ -453,6 +529,7 @@ export async function startConsole(options: {
         raw === undefined ? undefined : maskCredentials(raw.slice(-200_000)),
         raw === undefined ? "unscanned" : scan,
         options.jobs === undefined ? undefined : (csrfOf(req) ?? ""),
+        question,
       ),
     );
   };
@@ -501,6 +578,11 @@ export async function startConsole(options: {
       .split("/")
       .filter((x) => x !== "")
       .map((x) => decodeURIComponent(x));
+    // REQ-WEB-12/AC6: /jobs/<slug>/<id>/answer answers the question the job waits on (ADR-0020).
+    if (parts.length === 4 && parts[0] === "jobs" && parts[3] === "answer") {
+      await answerFromForm(res, parts[1] ?? "", parts[2] ?? "", form);
+      return;
+    }
     // REQ-WEB-12/AC1+AC4: /jobs/<slug>/<id>/cancel stops a job (ADR-0020).
     if (parts.length === 4 && parts[0] === "jobs" && parts[3] === "cancel") {
       await cancelFromForm(res, parts[1] ?? "", parts[2] ?? "", form);
@@ -551,6 +633,35 @@ export async function startConsole(options: {
       result = await actions.revise(target, instruction);
     } else if (action === "edit") {
       result = await actions.edit(target, form.get("plan") ?? "");
+    } else if (action === "answer" && actions.answer !== undefined) {
+      const runPath = `/p/${encodeURIComponent(slug)}/t/${encodeURIComponent(ticket)}/r/${encodeURIComponent(runId)}`;
+      const caseId = form.get("case") ?? "";
+      const stepId = form.get("step") ?? "";
+      const outcome = form.get("outcome");
+      const note = (form.get("note") ?? "").trim();
+      if (
+        !/^TC-\d{2,4}$/.test(caseId) ||
+        !/^S\d{1,3}$/.test(stepId) ||
+        (outcome !== "passed" && outcome !== "failed") ||
+        note.length > 2000
+      ) {
+        send(res, 400, actionPage("Answer", runPath, false, "Name the step and choose passed or failed."));
+        return;
+      }
+      const root = await projectRoot(slug);
+      const current = root === undefined ? undefined : await consoleRun(root, ticket, runId);
+      if (current?.manual.some((m) => m.caseId === caseId && m.stepId === stepId) !== true) {
+        send(res, 409, actionPage("Answer", runPath, false, "The run is not waiting for this step."));
+        return;
+      }
+      result = await actions.answer(target, {
+        caseId,
+        stepId,
+        outcome,
+        note: note === "" ? undefined : note,
+      });
+      send(res, result.ok ? 200 : 422, actionPage("Answer", runPath, result.ok, result.output));
+      return;
     } else {
       send(res, 404, notFoundPage("Not found."));
       return;
@@ -686,7 +797,24 @@ export async function startConsole(options: {
     }
     if (kind === undefined) {
       const run = await consoleRun(root, ticket, runId);
-      if (run) send(res, 200, runPage(slug, ticket, run));
+      if (run)
+        send(
+          res,
+          200,
+          runPage(
+            slug,
+            ticket,
+            run,
+            manualSection(
+              slug,
+              ticket,
+              runId,
+              run.manual,
+              options.actions?.answer === undefined ? undefined : (csrfOf(req) ?? ""),
+              maskCredentials,
+            ),
+          ),
+        );
       else send(res, 404, notFoundPage("No such run."));
       return;
     }

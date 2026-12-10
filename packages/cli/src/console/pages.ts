@@ -122,7 +122,7 @@ const size = (bytes: number): string =>
       : `${String(bytes)} B`;
 
 /** A run: what it computed and stored, with links to its report, evidence and plans (REQ-WEB-01/AC1+AC2). */
-export function runPage(slug: string, ticket: string, run: ConsoleRun): string {
+export function runPage(slug: string, ticket: string, run: ConsoleRun, waiting = ""): string {
   const base = `/p/${seg(slug)}/t/${seg(ticket)}/r/${seg(run.record.runId)}`;
   const results = Object.entries(run.results);
   const facts = [
@@ -164,7 +164,7 @@ export function runPage(slug: string, ticket: string, run: ConsoleRun): string {
       [ticket, `/p/${seg(slug)}/t/${seg(ticket)}`],
       [run.record.runId, base],
     ],
-    `<section><table>${facts}</table></section>` +
+    `<section><table>${facts}</table></section>${waiting}` +
       `<section><h2>Results (computed by the run)</h2>${
         results.length === 0
           ? `<p class="muted">No results yet.</p>`

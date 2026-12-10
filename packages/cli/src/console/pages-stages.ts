@@ -41,8 +41,6 @@ export function stagesSection(
         return runId === undefined ? "" : `<a href="${base}/r/${seg(runId)}/review">${esc(next.label)}</a>`;
       case "job":
         return `<a href="/jobs/${seg(slug)}/${seg(next.id)}">${esc(next.label)}</a>`;
-      case "terminal":
-        return `${esc(next.label)}: <code>${esc(next.command)}</code>`;
       case "done":
         return esc(next.label);
     }

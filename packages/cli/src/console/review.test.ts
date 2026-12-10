@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
@@ -195,5 +195,54 @@ describe("plan review in the console (REQ-WEB-07, REQ-WEB-01/AC3)", () => {
     const review = await get(`${base}/review`);
     expect(review.status).toBe(404);
     expect(await review.text()).not.toContain("Approve and freeze");
+  }, 240_000);
+
+  it("REQ-WEB-12/AC6: a manual step the run waits for is a form that answers it as qj answer does", async () => {
+    const s = await setup(realActions);
+    const record = JSON.parse(await readFile(join(s.runDir, "run.json"), "utf8")) as Record<string, unknown>;
+    await writeFile(
+      join(s.runDir, "run.json"),
+      JSON.stringify({ ...record, status: "running", stage: "run" }),
+    );
+    await mkdir(join(s.runDir, "manual"), { recursive: true });
+    await writeFile(
+      join(s.runDir, "manual", "TC-01.S2.pending.json"),
+      JSON.stringify({
+        caseId: "TC-01",
+        stepId: "S2",
+        attempt: 1,
+        action: "Print the receipt",
+        instructions: "Press Print on the confirmation page",
+        expected: "The printer prints one receipt",
+      }),
+    );
+    const page = await (await s.get(s.base)).text();
+    expect(page).toContain("Waiting for a person");
+    expect(page).toContain("The printer prints one receipt");
+    expect(page).toContain(`action="${s.prefix}${s.base}/answer"`);
+    const csrf = /name="csrf" value="([^"]+)"/.exec(page)?.[1] ?? "";
+    const answer = join(s.runDir, "manual", "TC-01.S2.answer.json");
+    expect(
+      (await s.post(`${s.base}/answer`, { csrf, case: "TC-01", step: "S2", outcome: "maybe" })).status,
+    ).toBe(400);
+    expect(
+      (await s.post(`${s.base}/answer`, { csrf, case: "TC-09", step: "S1", outcome: "passed" })).status,
+    ).toBe(409);
+    await expect(readFile(answer)).rejects.toThrow();
+    const ok = await s.post(`${s.base}/answer`, {
+      csrf,
+      case: "TC-01",
+      step: "S2",
+      outcome: "failed",
+      note: "two receipts",
+    });
+    expect(ok.status).toBe(200);
+    expect(JSON.parse(await readFile(answer, "utf8"))).toMatchObject({
+      outcome: "failed",
+      by: "qa-lead",
+      note: "two receipts",
+    });
+    // Answered: the form is gone.
+    expect(await (await s.get(s.base)).text()).not.toContain("Waiting for a person");
   }, 240_000);
 });

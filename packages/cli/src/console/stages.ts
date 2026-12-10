@@ -32,10 +32,13 @@ export interface StageView {
 
 /** The one next step the ticket page offers. */
 export type NextStep =
-  | { readonly kind: "start"; readonly command: "fetch" | "plan" | "run" | "resume"; readonly label: string }
+  | {
+      readonly kind: "start";
+      readonly command: "fetch" | "plan" | "run" | "resume" | "publish";
+      readonly label: string;
+    }
   | { readonly kind: "review"; readonly label: string }
   | { readonly kind: "job"; readonly id: string; readonly label: string }
-  | { readonly kind: "terminal"; readonly command: string; readonly label: string }
   | { readonly kind: "done"; readonly label: string };
 
 /** A job of this ticket that is still alive. */
@@ -145,11 +148,7 @@ export function ticketStages(
       case "run":
         return { kind: "start", command: "run", label: "Run the approved plan" };
       case "publish":
-        return {
-          kind: "terminal",
-          command: `qj publish ${record.ticket} --run ${record.runId}`,
-          label: "Publish the results after their preview",
-        };
+        return { kind: "start", command: "publish", label: "Preview the results to publish" };
       case "done":
         return { kind: "done", label: "Done: the results are published" };
     }

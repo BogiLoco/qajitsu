@@ -25,6 +25,7 @@ const run = (over: Partial<ConsoleRun> = {}, rec: Partial<RunRecord> = {}): Cons
   evidence: [],
   planVersions: [],
   cancelled: false,
+  manual: [],
   ...over,
 });
 
@@ -102,10 +103,8 @@ describe("ticketStages", () => {
     );
     expect(states(r)).toMatchObject({ run: "done", audit: "done", publish: "to do" });
     expect(r.stages.find((s) => s.stage === "run")?.detail).toBe("1 FAILED, 1 PASSED");
-    expect(r.next).toMatchObject({
-      kind: "terminal",
-      command: "qj publish DEMO-1 --run 20261209-100000-abcd",
-    });
+    // A job that shows the preview and asks; nothing is published from the button itself.
+    expect(r.next).toMatchObject({ kind: "start", command: "publish" });
   });
 
   it("REQ-WEB-12/AC5: the audit's state is shown as recorded: failed, queued, not run, not needed for a regression", () => {

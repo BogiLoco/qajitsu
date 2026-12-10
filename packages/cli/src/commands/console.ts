@@ -10,6 +10,7 @@ import {
 } from "../console/server.js";
 import type { ModelPorts } from "../session.js";
 import type { CommandIO } from "./fetch.js";
+import { runAnswer } from "./manual.js";
 import { applyPlanEdit, runApprove, runPlan } from "./plan.js";
 import type { RunPorts } from "./run.js";
 
@@ -85,6 +86,23 @@ export function consoleActions(ports: RuntimePorts & ModelPorts, user: string): 
     edit: (target, text) =>
       serial(target, () =>
         on(target, (io, p) => applyPlanEdit(target.ticket, { run: target.runId, text }, io, p, review)),
+      ),
+    answer: (target, step) =>
+      on(target, (io, p) =>
+        runAnswer(
+          target.ticket,
+          step.caseId,
+          step.stepId,
+          {
+            run: target.runId,
+            passed: step.outcome === "passed",
+            failed: step.outcome === "failed",
+            note: step.note,
+          },
+          io,
+          p,
+          user,
+        ),
       ),
   };
 }
