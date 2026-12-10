@@ -64,6 +64,14 @@ describe("evaluateToolCall (REQ-VER-03)", () => {
     });
   });
 
+  it("REQ-GEN-07/AC3: an agent never writes a heal request or a heal draft; only the run and qj heal do", () => {
+    for (const path of ["heal/TC-01.1.request.json", "heal/TC-01.1.draft.spec.ts"])
+      expect(evaluateToolCall({ tool: "write_file", input: { path } }, policy)).toMatchObject({
+        allowed: false,
+        code: "PROTECTED_PATH",
+      });
+  });
+
   it.each(["../other-run/results/x.json", "/etc/passwd", "specs/../../x", "..\\..\\x"])(
     "denies escaping the workspace: %s",
     (path) => {

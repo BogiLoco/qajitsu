@@ -1,5 +1,6 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { fragment, type ContextFragment, type Plan, type UiScreen } from "@qajitsu/core";
 import {
   assertionLockDiff,
@@ -158,4 +159,38 @@ export async function healSpec(
     problems: problems.length > 0 ? formatSpecProblems(problems).slice(0, 2000) : undefined,
   });
   return { ...(file ? { file } : {}), problems };
+}
+
+/**
+ * Checks a healed spec written outside QAJitsu (REQ-GEN-07/AC3) exactly as the healer's own answer is checked: the
+ * assertion lock (only selectors and waits may change; every `verify()` call stays as it was, invariant 4), the static
+ * checks of the spec and its typecheck. No model is called.
+ *
+ * @param original - The spec that failed.
+ * @param healed - The healed spec (untrusted).
+ * @param caseId - The case.
+ * @param plan - The approved plan.
+ * @param options - The run's spec checks.
+ * @returns Every problem; empty when the healed spec may run.
+ */
+export async function checkHealDraft(
+  original: string,
+  healed: string,
+  caseId: string,
+  plan: Plan,
+  options: Parameters<typeof checkSpecSource>[3] = {},
+): Promise<SpecProblem[]> {
+  const problems = [
+    ...assertionLockDiff(original, healed),
+    ...blockingProblems(checkSpecSource(healed, caseId, plan, options)),
+  ];
+  if (problems.length > 0) return problems;
+  const dir = await mkdtemp(join(tmpdir(), "qj-heal-"));
+  try {
+    const file = join(dir, `${caseId}.spec.ts`);
+    await writeFile(file, healed, "utf8");
+    return typecheckSpecs([file]).get(file) ?? [];
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }

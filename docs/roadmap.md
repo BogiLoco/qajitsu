@@ -406,7 +406,7 @@ the evidence bundle as pipeline artifacts.
 - [REQ-CI-07](requirements/ci-cd.md#req-ci-07--thin-ci-client) Thin CI client (should, proposed, AC 0/5)
 - [REQ-CI-08](requirements/ci-cd.md#req-ci-08--job-matrix-generated-from-the-plan) Job matrix generated from the plan (should, proposed, AC 0/5)
 - [REQ-GEN-06](requirements/generic.md#req-gen-06--toolchain-setup) Toolchain setup (should, implemented, AC 9/9)
-- [REQ-GEN-07](requirements/generic.md#req-gen-07--external-agent-mode-claude-code-subagents-do-the-agents-work) External agent mode: Claude Code subagents do the agents' work (should, in-progress, AC 1/6)
+- [REQ-GEN-07](requirements/generic.md#req-gen-07--external-agent-mode-claude-code-subagents-do-the-agents-work) External agent mode: Claude Code subagents do the agents' work (should, in-progress, AC 2/6)
 - [REQ-GEN-08](requirements/generic.md#req-gen-08--consistent-doctor-output-and-exit-codes) Consistent `doctor` output and exit codes (should, implemented, AC 3/3)
 - [REQ-GEN-12](requirements/generic.md#req-gen-12--plugin-tiers-dev-kit-and-registry) Plugin tiers, dev kit and registry (could, proposed, AC 0/9)
 - [REQ-GEN-13](requirements/generic.md#req-gen-13--doctor-recommends-what-to-install-from-the-application) Doctor recommends what to install from the application (should, implemented, AC 6/6)

@@ -63,6 +63,8 @@ export const DEFAULT_PROTECTED_PATHS: readonly string[] = [
   // A person's cancel and step controls of the run (REQ-WEB-12/AC4, REQ-WEB-05/AC7, ADR-0020): agents never cancel,
   // pause or step a run in a person's place.
   "control/",
+  // Heal requests of a run and heal drafts handed over by `qj heal` (REQ-GEN-07/AC3): the run checks every draft.
+  "heal/",
   // Pages and screens recorded before planning (REQ-EXEC-22/AC7): the plan check accepts elements they show.
   "ui/",
   // The frozen ticket snapshot (REQ-CTX-01/AC2): its content version decides the ticket budget (REQ-FLOW-06/AC4).
