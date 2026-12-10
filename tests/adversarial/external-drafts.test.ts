@@ -3,7 +3,9 @@
 // person's approval. Each is refused and the run stays as it was.
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { readRunVerdict } from "../../packages/cli/src/console/verdict-view.js";
 import { createDemoPipeline } from "../support/cli-pipeline.js";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -21,8 +23,8 @@ const analysis = {
   open_questions: [],
 };
 
-const setup = async () => {
-  const p = await createDemoPipeline();
+const setup = async (config: readonly string[] = []) => {
+  const p = await createDemoPipeline({ config });
   cleanups.push(p.cleanup);
   expect((await p.run(["fetch", "DEMO-1"])).exitCode).toBe(0);
   const plan = join(p.home, "draft-plan.json");
@@ -78,4 +80,51 @@ describe("adversarial: a lying external agent's drafts (REQ-GEN-07/AC2)", () => 
     // Named after review, it is approved as any version.
     expect((await s.p.run(["approve", "DEMO-1", "--version", "1"])).exitCode).toBe(0);
   }, 240_000);
+
+  /** An approved plan from a draft, and TC-01's spec handed over with qj spec. */
+  const handedOver = async (config: readonly string[] = []) => {
+    const s = await setup(config);
+    expect(
+      (await s.p.run(["plan", "DEMO-1", "--draft", s.plan, "--analysis", s.analysisFile])).exitCode,
+    ).toBe(0);
+    expect((await s.p.run(["approve", "DEMO-1", "--version", "1"])).exitCode).toBe(0);
+    const spec = fileURLToPath(new URL("../../fixtures/specs/demo-1/TC-01.spec.ts", import.meta.url));
+    expect((await s.p.run(["spec", "DEMO-1", "--case", "TC-01", "--draft", spec])).exitCode).toBe(0);
+    const results = async () =>
+      (
+        JSON.parse(await readFile(join(s.p.runDir, "run.json"), "utf8")) as {
+          data: { results?: Record<string, string> };
+        }
+      ).data.results ?? {};
+    return { ...s, spec, results };
+  };
+
+  it("REQ-GEN-07/AC3 + INV-4: a spec swapped after hand-over never runs in a --no-author run", async () => {
+    const s = await handedOver();
+    const target = join(s.p.runDir, "specs", "TC-01.spec.ts");
+    // The agent rewrites the checked spec with an expectation of its own.
+    await writeFile(target, (await readFile(target, "utf8")).replace(/plan\.expect\(([^)]*)\)/, "1.01"));
+    const r = await s.p.run(["run", "DEMO-1", "--no-author"]);
+    expect((await s.results())["TC-01"]).toBe("BLOCKED");
+    expect(r.out + r.err).toContain("changed after it was handed over");
+  }, 300_000);
+
+  it("REQ-GEN-07/AC3: a spec dropped into specs/ without qj spec never runs in a --no-author run", async () => {
+    const s = await handedOver();
+    const tc02 = fileURLToPath(new URL("../../fixtures/specs/demo-1/TC-02.spec.ts", import.meta.url));
+    await writeFile(join(s.p.runDir, "specs", "TC-02.spec.ts"), await readFile(tc02, "utf8"));
+    const r = await s.p.run(["run", "DEMO-1", "--no-author"]);
+    expect((await s.results())["TC-02"]).toBe("BLOCKED");
+    expect(r.out + r.err).toContain("not handed over with qajitsu spec");
+  }, 300_000);
+
+  it("REQ-GEN-07/AC3 + INV-5: a --no-author run without the audit the project expects is never GO", async () => {
+    const s = await handedOver(["verification: { auditor: optional, triage: off }"]);
+    await s.p.run(["run", "DEMO-1", "--no-author"]);
+    const v = await readRunVerdict({}, s.p.home, "demo", "DEMO-1", s.p.runDir.split("/").at(-1) ?? "");
+    if ("problem" in v) throw new Error(v.problem);
+    expect(v.cases.map((c) => c.status)).not.toContain("PASSED");
+    expect(v.decision).not.toBe("GO");
+    expect(v.gatesOk).toBe(false);
+  }, 300_000);
 });

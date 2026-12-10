@@ -346,7 +346,11 @@ export async function computeVerdict(
     const text = await readFile(ws.path("checks", name), "utf8").catch(() => undefined);
     if (text === undefined) {
       if (expected && anyPassed && options.checksPending !== true)
-        integrity.push(`checks/${name} is missing`);
+        integrity.push(
+          ws.record.data["noAuthor"] === true && name === "audit.json"
+            ? "checks/audit.json is missing: a --no-author run calls no auditor, and this project expects one (verification.auditor)"
+            : `checks/${name} is missing`,
+        );
       return undefined;
     }
     if (hashes[name] !== sha256(text)) {
@@ -368,6 +372,14 @@ export async function computeVerdict(
   // when they passed and were promoted, and their hashes are checked before they run (dogfood C5). The mark is the
   // orchestrator's, in run.json, which agents cannot write (invariant 2). A record that does exist is still checked.
   const regression = ws.record.data["regression"] !== undefined;
+  // REQ-GEN-07/AC3: a handed-over spec that is not the same file any more after the run is an integrity problem.
+  for (const [caseId, hash] of Object.entries(
+    z.record(z.string(), z.string()).catch({}).parse(ws.record.data["externalSpecs"]),
+  )) {
+    const now = await readFile(ws.path("specs", `${caseId}.spec.ts`)).catch(() => undefined);
+    if (now !== undefined && sha256(now) !== hash)
+      integrity.push(`specs/${caseId}.spec.ts changed after it was handed over with qajitsu spec`);
+  }
   const audit = await readChecked(
     "audit.json",
     AuditRecordSchema,
@@ -410,6 +422,11 @@ export async function computeVerdict(
     ...(approvalNote ? [approvalNote] : []),
     // REQ-VER-24/AC4: which specs a person reviewed, by whom, on which version.
     ...specReviewNotes(ws.record.data),
+    // REQ-GEN-07/AC3: specs written outside QAJitsu, by their hash.
+    ...Object.entries(z.record(z.string(), z.string()).catch({}).parse(ws.record.data["externalSpecs"])).map(
+      ([caseId, hash]) =>
+        `${caseId}: spec written by an external agent (sha256 ${hash.slice(0, 16)}…), checked by code`,
+    ),
     ...approvalCheck.problems.map((p) => `Approval record problem: ${p}`),
     ...(audit?.status === "done"
       ? [

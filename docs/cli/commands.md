@@ -455,6 +455,12 @@ page or screen showed, masked), which the healer gets; mobile cases are healed t
   (REQ-EXEC-19/AC2); also `execution.sequential: true`. Without it the lanes run at the same time: API cases
   (`execution.workers.api`), web cases (`execution.workers.web`, with `execution.web_combinations` browser combinations
   at once) and mobile cases on every device; each case holds its own pool accounts while it runs (REQ-ENV-09)
+- `--no-author`: call no model (REQ-GEN-07/AC3): the specs handed over with `qajitsu spec --draft` run, a case
+  without one is BLOCKED with the reason; no author, healer, auditor or failure hints run, and a project that expects
+  an audit (`verification.auditor`) gets a run whose gate reports the missing audit, so it is never GO or published. Every
+  spec must be the one handed over, byte for byte (its SHA-256), and carry no secret; a spec put into `specs/`
+  otherwise, or changed after it was handed over, is BLOCKED. The verdict names each spec written outside QAJitsu
+  (`--fix-check` does not go with `--no-author`)
 - `--review-specs`: a person reads every generated spec next to its planned steps before it runs (REQ-VER-24); also
   `spec_review: { always: true }` or `{ first_runs: N }` for the project's first runs. In a terminal each spec is
   accepted (`y`) or sent back with a reason; the author writes it again once, a second send-back makes the case
@@ -478,6 +484,22 @@ Publishes the results comment and attachments to the ticket after a confirmed pr
 - `--auto-publish`: skip the preview (CI); recorded in `run.json`
 
 Exit codes: `0` published, `2` preview declined, `3` refused by the gates or failed.
+
+### `qajitsu spec <ticket>`
+
+Takes a spec written by an external agent (REQ-GEN-07/AC3, ADR-0021) for a case of the run's approved plan, before
+the run. The spec gets exactly the checks the author's specs get: the static checks of REQ-EXEC-03 (expectations through `plan.expect()`, the planned steps verified) and the
+typecheck, and a secret scan. With problems nothing is written and each is printed for the agent to fix. A clean spec is written by QAJitsu
+into the run's `specs/`, journaled with its SHA-256, who wrote it and the checks it passed (`spec.draft_checked`), and runs with
+`qajitsu run --no-author`, which checks every spec again before it executes. A spec is never taken for a regression
+run, a run that has run, a running run or a case the approved plan does not have.
+
+- `--case <id>`: the case of the approved plan, e.g. `TC-01`
+- `--draft <file>`: the spec (TypeScript), as the author would write it
+- `--run <id>`: run id (default: latest run of the ticket)
+- `--draft-by <name>`: who wrote the spec, as journaled
+
+Exit codes: `0` the spec was taken, `2` it was refused (the problems are printed), `3` errors.
 
 ### `qajitsu cancel <ticket>`
 
