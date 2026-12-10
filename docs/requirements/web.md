@@ -192,7 +192,7 @@ which are cheap, and why, before the monthly budget runs out.
 
 ### REQ-WEB-12 · Run the pipeline from the console
 
-- Status: accepted
+- Status: in-progress
 - Priority: must
 - Stage: 5
 - Related: REQ-WEB-01, REQ-WEB-05, REQ-WEB-07, REQ-FLOW-09, REQ-PRJ-04, REQ-EXEC-11, REQ-PUB-01, REQ-PUB-07, INV-1, INV-3, INV-9, ADR-0019
@@ -214,7 +214,7 @@ the decisions the CLI asks for.
 - [ ] AC4: Cancel stops a job through the run's own cancel path and the run ends BLOCKED or NOT_RUN with the reason,
       never PASSED; `qj cancel` does the same from a terminal. Jobs outlive a console restart and are shown again; a
       job whose process died is shown as interrupted with resume offered.
-- [ ] AC5: The ticket page shows the stages (fetch, plan, approve, run, audit, publish) with the state of each, read
+- [x] AC5: The ticket page shows the stages (fetch, plan, approve, run, audit, publish) with the state of each, read
       from the run records, and one next step to take.
 - [ ] AC6: What the CLI asks a person is a form: a manual step the run waits for (as `qj answer`), the publish preview
       with its confirm button, bugs to create after similar open bugs are shown; nothing is approved, published or

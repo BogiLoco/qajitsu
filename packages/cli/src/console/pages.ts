@@ -21,7 +21,12 @@ th{color:var(--muted);font-weight:500}code,pre{font:12px/1.45 ui-monospace,monos
 .PASSED{color:#1a7f37}.FAILED{color:#cf222e}.FLAKY,.NEEDS_REVIEW{color:#9a6700}.BLOCKED,.NOT_RUN{color:var(--muted)}
 .muted{color:var(--muted)}section{margin:20px 0}h1{font-size:20px}h2{font-size:16px;margin-top:24px}
 aside.jobs{border:1px solid var(--line);border-radius:6px;padding:6px 12px;margin-bottom:12px;max-width:1100px}aside.jobs ul{margin:4px 0;padding-left:18px}
-form{margin:6px 0}`;
+form{margin:6px 0}
+ol.stages{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:8px 0;max-width:1100px}
+.stage{border:1px solid var(--line);border-radius:6px;padding:4px 10px}.stage-name{font-weight:600}
+.stage-done .stage-state{color:#1a7f37}.stage-waiting,.stage-running{border-color:#9a6700}
+.stage-interrupted .stage-state,.stage-failed .stage-state,.stage-cancelled .stage-state,.stage-not-allowed .stage-state{color:#cf222e}
+p.next{font-size:15px}p.next form{display:inline}`;
 
 /**
  * A console page: header with the path, the content; no scripts, so nothing in a page runs code (REQ-WEB-01).
@@ -91,6 +96,7 @@ export function runsPage(
   ticket: string,
   runs: readonly ConsoleRunEntry[],
   actions = "",
+  pipeline = "",
 ): string {
   const rows = runs
     .map(
@@ -104,7 +110,7 @@ export function runsPage(
       [slug, `/p/${seg(slug)}`],
       [ticket, `/p/${seg(slug)}/t/${seg(ticket)}`],
     ],
-    `<table><tr><th>Run</th><th>Status</th><th>Started</th></tr>${rows}</table>${actions}`,
+    `${pipeline}<table><tr><th>Run</th><th>Status</th><th>Started</th></tr>${rows}</table>${actions}`,
   );
 }
 

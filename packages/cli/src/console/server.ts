@@ -39,6 +39,8 @@ import {
   type ProcessStart,
 } from "./jobs.js";
 import { jobForms, jobPage, jobTray } from "./pages-jobs.js";
+import { stagesSection } from "./pages-stages.js";
+import { ticketStages } from "./stages.js";
 import { openPrivateFile } from "../private-file.js";
 
 /** Folders of a run the console serves files from; the journal, `env/`, `repos/` and `checks/` never are. */
@@ -648,16 +650,34 @@ export async function startConsole(options: {
     }
     if (r === undefined) {
       const runs = await consoleRuns(root, ticket);
+      const csrf = options.jobs === undefined ? undefined : (csrfOf(req) ?? "");
       const forms =
-        options.jobs === undefined
+        csrf === undefined
           ? ""
           : jobForms(
               slug,
               ticket,
               runs.map((x) => x.runId),
-              csrfOf(req) ?? "",
+              csrf,
             );
-      send(res, 200, runsPage(slug, ticket, runs, forms));
+      const latest = runs[0]?.runId;
+      const live = (await jobs()).find(
+        (j) =>
+          j.project === slug &&
+          j.job?.ticket === ticket &&
+          (j.liveness === "running" || j.liveness === "waiting"),
+      );
+      const pipeline = stagesSection(
+        slug,
+        ticket,
+        latest,
+        ticketStages(
+          latest === undefined ? undefined : await consoleRun(root, ticket, latest),
+          live?.job === undefined ? undefined : { id: live.id, command: live.job.command },
+        ),
+        csrf,
+      );
+      send(res, 200, runsPage(slug, ticket, runs, forms, pipeline));
       return;
     }
     if (r !== "r" || !RunIdSchema.safeParse(runId).success) {

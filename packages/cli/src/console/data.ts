@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { lstat, readdir, readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   AuditRecordSchema,
@@ -8,6 +8,7 @@ import {
   qajitsuHome,
   readRunIndex,
   resolveWorkspaceRoot,
+  RUN_CANCELLED_EVENT,
   RunIdSchema,
   RunRecordSchema,
   TicketKeySchema,
@@ -50,6 +51,11 @@ export interface ConsoleRun {
   readonly approvedVersion?: number | undefined;
   readonly audit?: string | undefined;
   readonly publishedUrl?: string | undefined;
+  /**
+   * A person cancelled the run: its `control/cancel.json` or a `run.cancelled` event in its journal, the two sources
+   * the `run-not-cancelled` gate reads (REQ-WEB-12/AC4).
+   */
+  readonly cancelled: boolean;
 }
 
 /**
@@ -192,6 +198,14 @@ export async function consoleRun(
     ...(typeof approved?.version === "number" ? { approvedVersion: approved.version } : {}),
     ...(audit.success ? { audit: audit.data.status } : {}),
     ...(typeof publish?.url === "string" ? { publishedUrl: publish.url } : {}),
+    cancelled:
+      (await lstat(join(dir, "control", "cancel.json")).then(
+        (i) => i.isFile(),
+        () => false,
+      )) ||
+      (await readFile(join(dir, "journal", "events.jsonl"), "utf8").catch(() => "")).includes(
+        `"event":"${RUN_CANCELLED_EVENT}"`,
+      ),
   };
 }
 

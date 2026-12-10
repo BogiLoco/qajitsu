@@ -251,4 +251,31 @@ describe("console jobs: pages (REQ-WEB-12)", () => {
     await expect(readFile(join(elsewhere, "cancel.json"))).rejects.toThrow();
     expect(s.signals).toEqual([[-job.pid, "SIGTERM"]]);
   }, 240_000);
+
+  it("REQ-WEB-12/AC5: the ticket page shows the stages from the run's records and one next step", async () => {
+    const s = await setup();
+    const before = await (await s.get("/p/demo/t/DEMO-1")).text();
+    expect(before).toContain("<h2>Pipeline</h2>");
+    expect(before).toMatch(
+      /name="command" value="fetch"><input type="hidden" name="run" value=""><button type="submit">Fetch the ticket/,
+    );
+    await s.p.run(["fetch", "DEMO-1"]);
+    const runId = s.p.runDir.split("/").at(-1) ?? "";
+    const fetched = await (await s.get("/p/demo/t/DEMO-1")).text();
+    expect(fetched).toContain('<span class="stage-name">fetch</span> <span class="stage-state">done</span>');
+    expect(fetched).toContain(
+      `name="command" value="plan"><input type="hidden" name="run" value="${runId}">`,
+    );
+    // A job of the ticket that runs is the one next step: follow it.
+    const csrf = await s.csrfFrom("/p/demo/t/DEMO-1");
+    const location =
+      (await s.post("/p/demo/t/DEMO-1/jobs", { csrf, command: "plan", run: runId })).headers.get(
+        "location",
+      ) ?? "";
+    const id = location.split("/").at(-1) ?? "";
+    const busy = await (await s.get("/p/demo/t/DEMO-1")).text();
+    expect(busy).toContain(
+      `<strong>Next:</strong> <a href="${s.prefix}/jobs/demo/${id}">Follow the plan job</a>`,
+    );
+  }, 240_000);
 });

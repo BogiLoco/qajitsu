@@ -961,7 +961,12 @@ state in words ("running", "waiting for you", "ended (exit 0)", "failed (exit 3)
 again for display. A running job's page has a Cancel button: a run, resume or explore is asked to stop through its run's
 `control/cancel.json` (its cases end cancelled, nothing is published; see `qajitsu cancel`) and its process group gets
 SIGTERM if it still runs after 60 seconds, SIGKILL 15 seconds later; fetch, plan, publish and bug are stopped with
-SIGTERM at once. Only a job alive by its own pid and start time is signalled; one that does not respond asks first. A job's state describes its process; results and statuses stay on the run's pages. Starting the
+SIGTERM at once. Only a job alive by its own pid and start time is signalled; one that does not respond asks first.
+A ticket's page starts with its pipeline: fetch, plan, approve, run, audit and publish, each with its state read from
+the latest run's records ("done", "waiting", "running", "interrupted", "cancelled", "not run", "not needed" for a
+regression, "not allowed" for publishing a cancelled run), and one next step: a button that starts the next job, the
+link to the plan review, the job that runs, or the `qj publish` command. Approving and publishing stay a person's
+decision on their own page. A job's state describes its process; results and statuses stay on the run's pages. Starting the
 same work twice, a run another process holds, or more jobs than the machine allows (two that drive a browser or a
 device, six in all by default) is refused with the reason, never queued.
 
