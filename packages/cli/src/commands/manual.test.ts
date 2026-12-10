@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createGuard, createJournal, DEFAULT_PROTECTED_PATHS } from "@qajitsu/guard";
 import { createMasker, type Masker } from "@qajitsu/steps";
@@ -233,5 +233,16 @@ describe("agents cannot answer for a tester (REQ-EXEC-11/AC4)", () => {
     expect(r.err).toContain("is not a qj process; it was not signalled");
     expect(stranger.exitCode).toBeNull();
     expect(stranger.signalCode).toBeNull();
+  }, 240_000);
+
+  it("REQ-WEB-12/AC4: qj cancel never writes through a control folder that is a link", async () => {
+    const p = await setup();
+    const elsewhere = join(p.dir, "..", "elsewhere");
+    await mkdir(elsewhere, { recursive: true });
+    await symlink(elsewhere, join(p.dir, "control"));
+    const r = await p.run(["cancel", "DEMO-1", "--no-wait"]);
+    expect(r.exitCode).toBe(3);
+    expect(r.err).toContain("control folder is a link");
+    await expect(readFile(join(elsewhere, "cancel.json"))).rejects.toThrow();
   }, 240_000);
 });

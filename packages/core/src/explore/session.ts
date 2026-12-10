@@ -64,7 +64,8 @@ export const ExploreSessionSchema = z.strictObject({
   startedAt: z.string(),
   endedAt: z.string(),
   /** Why the session stopped; the time box and the step budget are enforced by code (REQ-EXEC-15/AC5). */
-  endReason: z.enum(["finished", "time-box", "step-budget", "error"]),
+  /** `cancelled`: a person's cancel (REQ-WEB-12/AC4) stopped the session. */
+  endReason: z.enum(["finished", "time-box", "step-budget", "error", "cancelled"]),
   error: z.string().max(2000).optional(),
   budget: z.strictObject({ minutes: z.number().positive(), steps: z.number().int().positive() }),
   /** The explorer's comment, checked against the actions; the checklist and findings carry the claims. */

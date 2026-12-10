@@ -1,4 +1,4 @@
-import { readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { jobPaths, qajitsuHome } from "@qajitsu/core";
 import { afterEach, describe, expect, it } from "vitest";
@@ -13,12 +13,13 @@ afterEach(async () => {
 const TOKEN = "fictional-console-token-0123456789abcd";
 
 /** A demo project, a console over its home whose jobs start through a fake spawn, signed in. */
-const setup = async (options: { maxJobs?: number } = {}) => {
+const setup = async (options: { maxJobs?: number; cancelGraceMs?: number } = {}) => {
   const p = await createDemoPipeline();
   cleanups.push(p.cleanup);
   const spawned: { args: readonly string[]; env: Readonly<Record<string, string | undefined>> }[] = [];
   let pid = 7000;
   const alive = new Map<number, number>();
+  const signals: [number, string][] = [];
   const spawn: JobSpawn = (_cmd, args, opts) => {
     spawned.push({ args, env: opts.env });
     pid += 1;
@@ -34,6 +35,9 @@ const setup = async (options: { maxJobs?: number } = {}) => {
       spawn,
       processStart: (n) => alive.get(n),
       binPath: "/opt/qj/bin.js",
+      kill: (pid: number, signal: NodeJS.Signals) => {
+        signals.push([pid, signal]);
+      },
       ...options,
     },
   });
@@ -53,7 +57,7 @@ const setup = async (options: { maxJobs?: number } = {}) => {
       headers: { cookie, origin: start.origin, "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(form).toString(),
     });
-  return { p, spawned, alive, get, post, csrfFrom, prefix, qjHome: qajitsuHome({}, p.home) };
+  return { p, spawned, alive, signals, get, post, csrfFrom, prefix, qjHome: qajitsuHome({}, p.home) };
 };
 
 describe("console jobs: pages (REQ-WEB-12)", () => {
@@ -166,5 +170,85 @@ describe("console jobs: pages (REQ-WEB-12)", () => {
     expect(running).not.toContain("password-of-someone-else-123");
     expect((await s.get("/jobs/demo/not-a-job")).status).toBe(404);
     expect((await s.get("/jobs/other/20261209-150000-abcd")).status).toBe(404);
+  }, 240_000);
+
+  it("REQ-WEB-12/AC1+AC4: Cancel on a run's job asks the run to stop, then signals its process group if it does not", async () => {
+    const s = await setup({ cancelGraceMs: 100 });
+    await s.p.run(["fetch", "DEMO-1"]);
+    const runId = s.p.runDir.split("/").at(-1) ?? "";
+    const csrf = await s.csrfFrom("/p/demo/t/DEMO-1");
+    const location =
+      (await s.post("/p/demo/t/DEMO-1/jobs", { csrf, command: "run", run: runId })).headers.get("location") ??
+      "";
+    const id = location.split("/").at(-1) ?? "";
+    const page = await (await s.get(`/jobs/demo/${id}`)).text();
+    expect(page).toContain(`action="${s.prefix}/jobs/demo/${id}/cancel"`);
+    // The job holds its run, as a real run does.
+    const job = JSON.parse(await readFile(jobPaths(s.qjHome, "demo", id).record, "utf8")) as { pid: number };
+    await writeFile(join(s.p.runDir, "run.lock"), String(job.pid));
+    const cancelled = await s.post(`/jobs/demo/${id}/cancel`, { csrf });
+    expect(cancelled.status).toBe(303);
+    const request = JSON.parse(await readFile(join(s.p.runDir, "control", "cancel.json"), "utf8")) as {
+      by: string;
+    };
+    expect(request.by).toBe("qa-lead");
+    // Still alive after the grace: the process group gets SIGTERM; nothing before.
+    expect(s.signals).toEqual([]);
+    await new Promise((r) => setTimeout(r, 400));
+    const pid = JSON.parse(await readFile(jobPaths(s.qjHome, "demo", id).record, "utf8")) as { pid: number };
+    expect(s.signals[0]).toEqual([-pid.pid, "SIGTERM"]);
+  }, 240_000);
+
+  it("REQ-WEB-12/AC4: Cancel on a fetch stops its process group at once; a job that is gone or a forged id is refused", async () => {
+    const s = await setup();
+    const csrf = await s.csrfFrom("/p/demo/t/DEMO-1");
+    const location =
+      (await s.post("/p/demo/t/DEMO-1/jobs", { csrf, command: "fetch" })).headers.get("location") ?? "";
+    const id = location.split("/").at(-1) ?? "";
+    const record = JSON.parse(await readFile(jobPaths(s.qjHome, "demo", id).record, "utf8")) as {
+      pid: number;
+    };
+    expect((await s.post(`/jobs/demo/${id}/cancel`, { csrf })).status).toBe(303);
+    expect(s.signals).toEqual([[-record.pid, "SIGTERM"]]);
+    // A job whose process is gone is never signalled.
+    s.alive.delete(record.pid);
+    expect((await s.post(`/jobs/demo/${id}/cancel`, { csrf })).status).toBe(409);
+    expect(s.signals).toHaveLength(1);
+    expect((await s.post(`/jobs/demo/20261209-150000-zzzz/cancel`, { csrf })).status).toBe(404);
+    expect((await s.post(`/jobs/demo/${id}/cancel`, { csrf: "wrong" })).status).toBe(403);
+  }, 240_000);
+
+  it("REQ-WEB-12/AC4: a cancel never lands in a run the job does not hold; that job is stopped directly", async () => {
+    const s = await setup({ cancelGraceMs: 100 });
+    await s.p.run(["fetch", "DEMO-1"]);
+    const csrf = await s.csrfFrom("/p/demo/t/DEMO-1");
+    // A run job without --run; meanwhile another process holds the ticket's latest run.
+    const location =
+      (await s.post("/p/demo/t/DEMO-1/jobs", { csrf, command: "run" })).headers.get("location") ?? "";
+    const id = location.split("/").at(-1) ?? "";
+    const job = JSON.parse(await readFile(jobPaths(s.qjHome, "demo", id).record, "utf8")) as { pid: number };
+    await writeFile(join(s.p.runDir, "run.lock"), String(process.pid));
+    expect((await s.post(`/jobs/demo/${id}/cancel`, { csrf })).status).toBe(303);
+    await expect(readFile(join(s.p.runDir, "control", "cancel.json"))).rejects.toThrow();
+    expect(s.signals).toEqual([[-job.pid, "SIGTERM"]]);
+  }, 240_000);
+
+  it("REQ-WEB-12/AC4: a control folder that is a link is never written through", async () => {
+    const s = await setup({ cancelGraceMs: 100 });
+    await s.p.run(["fetch", "DEMO-1"]);
+    const runId = s.p.runDir.split("/").at(-1) ?? "";
+    const csrf = await s.csrfFrom("/p/demo/t/DEMO-1");
+    const location =
+      (await s.post("/p/demo/t/DEMO-1/jobs", { csrf, command: "run", run: runId })).headers.get("location") ??
+      "";
+    const id = location.split("/").at(-1) ?? "";
+    const job = JSON.parse(await readFile(jobPaths(s.qjHome, "demo", id).record, "utf8")) as { pid: number };
+    await writeFile(join(s.p.runDir, "run.lock"), String(job.pid));
+    const elsewhere = join(s.qjHome, "elsewhere");
+    await mkdir(elsewhere, { recursive: true });
+    await symlink(elsewhere, join(s.p.runDir, "control"));
+    await s.post(`/jobs/demo/${id}/cancel`, { csrf });
+    await expect(readFile(join(elsewhere, "cancel.json"))).rejects.toThrow();
+    expect(s.signals).toEqual([[-job.pid, "SIGTERM"]]);
   }, 240_000);
 });

@@ -958,7 +958,10 @@ A ticket's page starts work (REQ-WEB-12, ADR-0020): fetch (with a `repo=ref` or 
 (with an environment) and resume, each as the matching `qajitsu` command in the background, under the person who
 started the console. Every page lists the jobs that run and the latest that ended; a job's page shows its command, its
 state in words ("running", "waiting for you", "ended (exit 0)", "failed (exit 3)", "interrupted") and its log, masked
-again for display. A job's state describes its process; results and statuses stay on the run's pages. Starting the
+again for display. A running job's page has a Cancel button: a run, resume or explore is asked to stop through its run's
+`control/cancel.json` (its cases end cancelled, nothing is published; see `qajitsu cancel`) and its process group gets
+SIGTERM if it still runs after 60 seconds, SIGKILL 15 seconds later; fetch, plan, publish and bug are stopped with
+SIGTERM at once. Only a job alive by its own pid and start time is signalled; one that does not respond asks first. A job's state describes its process; results and statuses stay on the run's pages. Starting the
 same work twice, a run another process holds, or more jobs than the machine allows (two that drive a browser or a
 device, six in all by default) is refused with the reason, never queued.
 
