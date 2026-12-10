@@ -99,6 +99,8 @@ QAJitsu was tested with, without touching tools the user installed and without c
 - Stage: later
 - Related: REQ-GEN-04, REQ-GEN-16, REQ-PLAN-04, REQ-PLAN-07, REQ-PLAN-09, REQ-EXEC-03, REQ-EXEC-09, REQ-LLM-02, REQ-PLAN-10, ADR-0003, ADR-0009, ADR-0021, INV-1, INV-2, INV-3, INV-4
 - Note: TO BE REVIEWED (owner, 2026-10-16): the idea is agreed, the design is not; think it through before accepting (protection without the guard while Claude Code runs, how drafts reach QAJitsu, how the run shows an external agent wrote them).
+- Note: 2026-12-10: AC3 in progress: `qj spec <TICKET> --case <id> --draft <file>` hands over a spec with the author's
+  checks and `qj run --no-author` calls no model; `qj heal --draft` follows.
 - Note: 2026-12-10: the owner accepted ADR-0021, which settles the open questions above; AC2 is built (files instead
   of a folder, so the MCP server of REQ-GEN-16 can hand over one draft at a time).
 - Note: 2026-12-09 proposal (ADR-0021): drafts reach QAJitsu only through the tools of the QAJitsu MCP server (REQ-GEN-16), which run the checks and write `drafts/` themselves, so the subagents of AC1 need no file writes into the run; the hooks of AC4 stay as a second line.

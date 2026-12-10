@@ -46,9 +46,12 @@ import {
   type LocalBrowser,
   type WebBrowser,
   type WebCombination,
+  sha256,
+  maskCredentials,
 } from "@qajitsu/core";
 import { idleCancelWatch, watchCancel, type CancelWatch } from "./cancel-watch.js";
 import { createMasker } from "@qajitsu/steps";
+import { z } from "zod";
 import {
   checkApprovalRecords,
   checkGraphqlAttempt,
@@ -189,6 +192,11 @@ export interface RunOptions extends LiveOptions {
   readonly sequential?: boolean | undefined;
   /** A person reviews every generated spec before it runs (REQ-VER-24/AC1). */
   readonly reviewSpecs?: boolean | undefined;
+  /**
+   * Calls no model (REQ-GEN-07/AC3): the specs were handed over with `qj spec --draft`; a case without one is BLOCKED.
+   * No author, healer, auditor or failure hints run; a run without the audit the project expects fails its gate.
+   */
+  readonly noAuthor?: boolean | undefined;
   /**
    * Runs although the environment is not ready, with this reason (REQ-ENV-13/AC5): every result is "environment not
    * confirmed" and the run never counts as verified for a release.
@@ -809,6 +817,7 @@ export async function runRun(
             live,
             sequential: options.sequential === true,
             reviewSpecs: options.reviewSpecs === true,
+            noAuthor: options.noAuthor === true,
             keep: options.keep === true,
             cancel: cancelWatch.cancel,
           });
@@ -816,8 +825,11 @@ export async function runRun(
             io.write(`Rejected spec files (not in the approved plan or misplaced): ${pending.join(", ")}\n`);
           // REQ-VER-06: the independent auditor reviews what PASSED; it can only downgrade. Regression runs call no
           // model (REQ-EXEC-17/AC1): their specs were audited when they passed and were promoted.
+          // REQ-GEN-07/AC3: a --no-author run calls no model, so no auditor: its gate then reports the missing audit.
           const audit =
-            ws.record.data["regression"] === undefined ? await auditRun(session, ports.now) : undefined;
+            ws.record.data["regression"] === undefined && options.noAuthor !== true
+              ? await auditRun(session, ports.now)
+              : undefined;
           if (audit?.status === "failed")
             io.writeError(`Auditor did not complete (${audit.mode}): ${audit.error}\n`);
           if (audit?.status === "queued")
@@ -859,6 +871,7 @@ export async function runRun(
     if (
       ws.record.data["bench"] === undefined &&
       ws.record.data["regression"] === undefined &&
+      options.noAuthor !== true &&
       verdict.cases.some((c) => c.status === "FAILED")
     ) {
       const triage = await triageRun(session, ports.now);
@@ -1009,6 +1022,8 @@ async function executeCases(
     readonly sequential?: boolean | undefined;
     /** `--review-specs` (REQ-VER-24/AC1). */
     readonly reviewSpecs?: boolean | undefined;
+    /** `--no-author`: specs from `qj spec --draft` only, no model (REQ-GEN-07/AC3). */
+    readonly noAuthor?: boolean | undefined;
     /** `--keep`: containers and worktrees of a build, and the cases' test data (REQ-EXEC-53/AC1). */
     readonly keep?: boolean | undefined;
     /** A person's cancel (REQ-WEB-12/AC4, ADR-0020). */
@@ -1124,6 +1139,15 @@ async function executeCases(
     for (const [caseId, reason] of Object.entries(regression.data.blocked)) blocked.set(caseId, reason);
     for (const c of missing)
       if (!blocked.has(c.id)) blocked.set(c.id, "regression pack has no spec for this case");
+  } else if (run.noAuthor === true) {
+    // REQ-GEN-07/AC3: no model writes a spec in this run; what was not handed over is BLOCKED with the reason. The mark
+    // is the orchestrator's (run.json), so the verdict can say why no audit exists.
+    await ws.update({ data: { ...ws.record.data, noAuthor: true } });
+    for (const c of missing)
+      blocked.set(
+        c.id,
+        `no spec was handed over for this case (qajitsu spec ${ws.ticket} --case ${c.id} --draft <file>); a --no-author run calls no author`,
+      );
   } else if (missing.length > 0) {
     io.write(`Writing specs for ${missing.map((c) => c.id).join(", ")}…\n`);
     for (const a of await writeSpecs(missing))
@@ -1137,9 +1161,36 @@ async function executeCases(
   for (const file of rejected)
     events.emit("run", SYSTEM, "spec.rejected", { file: file.slice(ws.dir.length + 1) });
   const specs = new Map<string, string>();
+  // REQ-GEN-07/AC3: in a --no-author run every spec is the one handed over with `qj spec`, byte for byte, and carries
+  // no secret; anything else in specs/ is BLOCKED, never run.
+  const handedOver =
+    run.noAuthor === true
+      ? z.record(z.string(), z.string()).catch({}).parse(ws.record.data["externalSpecs"])
+      : undefined;
   for (const file of execute) {
     const caseId = /(TC-\d{2,4})\.spec\.ts$/.exec(file)?.[1] ?? "";
-    const problems = await checkSpec(await readFile(file, "utf8"), caseId, plan, specChecks);
+    const bytes = await readFile(file);
+    const source = bytes.toString("utf8");
+    if (handedOver !== undefined && !notRun.has(caseId)) {
+      const hash = sha256(bytes);
+      if (handedOver[caseId] === undefined) {
+        blocked.set(
+          caseId,
+          "the spec was not handed over with qajitsu spec; a --no-author run runs only those",
+        );
+        continue;
+      }
+      if (handedOver[caseId] !== hash) {
+        blocked.set(caseId, "the spec changed after it was handed over with qajitsu spec");
+        continue;
+      }
+      if (masker.containsSecret(source) || maskCredentials(source) !== source) {
+        blocked.set(caseId, "the spec contains a secret");
+        continue;
+      }
+      events.emit("run", SYSTEM, "spec.external_run", { caseId, sha256: hash });
+    }
+    const problems = await checkSpec(source, caseId, plan, specChecks);
     if (notRun.has(caseId)) continue;
     if (problems.length > 0)
       blocked.set(caseId, `spec failed static checks: ${formatSpecProblems(problems)}`);
@@ -1359,7 +1410,9 @@ async function executeCases(
     // Regression runs run the promoted specs as they are: no healing (REQ-EXEC-17/AC1).
     // REQ-EXEC-09 + REQ-EXEC-22/AC4: web and mobile cases are healed; API cases have no selectors.
     const type = plan.cases.find((c) => c.id === caseId)?.type;
-    if (regression.success || (type !== "web" && type !== "mobile")) return undefined;
+    // REQ-GEN-07/AC3: a --no-author run calls no healer; a healed spec comes from outside through qj heal --draft.
+    if (regression.success || run.noAuthor === true || (type !== "web" && type !== "mobile"))
+      return undefined;
     const usage = runUsage(session, { costBudget: false });
     const dom = failed.evidence.find((e) => e.name === "failure.html")?.content;
     const recorded = failed.evidence.find((e) => e.name === "failure-elements.json")?.content;

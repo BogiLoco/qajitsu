@@ -17,6 +17,7 @@ import { runFixCheck } from "./commands/fix-check.js";
 import { runClean, runGc, runResume, runRuns, runWorkReset } from "./commands/runs.js";
 import { runBudget } from "./commands/budget.js";
 import { runConsole } from "./commands/console.js";
+import { runSpecDraft } from "./commands/spec-draft.js";
 import { runCancel } from "./commands/cancel.js";
 import { runAuditCollect } from "./commands/audit-collect.js";
 import { runEnvCheck, runEnvRender, runEnvUp } from "./commands/env.js";
@@ -919,6 +920,10 @@ export function createProgram(version: string, io: ProgramIO): Command {
     )
     .option("--review-specs", "a person reviews every generated spec before it runs (REQ-VER-24)")
     .option(
+      "--no-author",
+      "call no model: run the specs handed over with qj spec --draft; a case without one is BLOCKED (REQ-GEN-07)",
+    )
+    .option(
       "--env-not-confirmed <reason>",
       "run although the environment is not ready for the ticket; results are marked environment not confirmed",
     )
@@ -943,9 +948,19 @@ export function createProgram(version: string, io: ProgramIO): Command {
           sequential?: boolean;
           reviewSpecs?: boolean;
           envNotConfirmed?: string;
+          /** `--no-author` (commander's negation: false when given). */
+          author?: boolean;
         },
       ) => {
-        const { fixCheck, ...runOptions } = options;
+        const { fixCheck, author, ...rest } = options;
+        const runOptions = { ...rest, noAuthor: author === false };
+        if (fixCheck === true && runOptions.noAuthor) {
+          commandIO.writeError(
+            "--fix-check runs a base run with the author; it does not go with --no-author.\n",
+          );
+          io.setExitCode(3);
+          return Promise.resolve();
+        }
         return withPorts((ports) =>
           fixCheck === true
             ? runFixCheck(ticket, runOptions, commandIO, ports, review)
@@ -1602,6 +1617,20 @@ export function createProgram(version: string, io: ProgramIO): Command {
     .option("--yes", "publish without asking")
     .action((name: string, options: ReleaseOptions) =>
       withPorts((ports) => runRelease(name, options, commandIO, ports))(),
+    );
+
+  program
+    .command("spec")
+    .description(
+      "Hand over a spec written by an external agent for a case of the approved plan; it gets the author's checks (REQ-GEN-07)",
+    )
+    .argument("<ticket>", "Jira key, e.g. SHOP-482")
+    .requiredOption("--case <id>", "the case of the approved plan, e.g. TC-01")
+    .requiredOption("--draft <file>", "the spec (TypeScript), as the author would write it")
+    .option("--run <id>", "run id (default: latest run of the ticket)")
+    .option("--draft-by <name>", "who wrote the spec, as journaled")
+    .action((ticket: string, options: { case: string; draft: string; run?: string; draftBy?: string }) =>
+      withPorts((ports) => runSpecDraft(ticket, options, commandIO, ports))(),
     );
 
   program
