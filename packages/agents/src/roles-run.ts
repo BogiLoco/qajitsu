@@ -799,6 +799,120 @@ export interface PlanRevision {
 }
 
 /**
+ * What code finds wrong with a planner's answer (REQ-PLAN-04, REQ-CTX-06/AC2, REQ-PLAN-11/AC5): the plan schema,
+ * test data, GraphQL and SOAP operations, verbatim sources, claimed existing coverage, and at least one case grounded
+ * in more than exploration. The same checks for the planner's own answers and for external drafts (REQ-GEN-07/AC2).
+ */
+function planAnswerProblems(
+  answer: PlanDraft,
+  context: ChangeContext,
+  sources: ReturnType<typeof sourceContext>,
+): string[] {
+  const draft = coverageAsQuestions(answer, sources);
+  const plan = PlanSchema.safeParse({ schema: 1, ticket: context.ticket.key, version: 1, ...draft });
+  if (!plan.success)
+    return plan.error.issues.map((i) => `${i.path.join(".")}: ${withPlacementHint(i.path, i.message)}`);
+  // REQ-CTX-06/AC2: claimed existing coverage must name real tests of the tests repository.
+  const errors = [
+    ...testDataProblems(plan.data, context),
+    ...graphqlProblems(plan.data, context),
+    ...soapProblems(plan.data, context),
+    ...issuesAsErrors(checkPlanSources(plan.data, sources)),
+    ...checkExistingCoverage(plan.data, sources),
+  ];
+  // REQ-PLAN-11/AC5: a plan must keep at least one case grounded in the ticket, documents or imported cases.
+  if (errors.length === 0 && plan.data.cases.every(onlyExplored))
+    errors.push(
+      "every case cites only exploration, which says what is worth testing but not what the result must be: ground the cases in the ticket's criteria ({kind: ac}), quotes or documents, and keep the exploration item as an extra source",
+    );
+  return errors;
+}
+
+/** What code does to an accepted plan answer: coverage and exploration as questions, document ages on sources. */
+function finishPlanDraft(
+  raw: PlanDraft,
+  context: ChangeContext,
+  sources: ReturnType<typeof sourceContext>,
+  maxAgeDays: number | undefined,
+  now: Date,
+): PlanDraft {
+  return annotateDocSources(
+    explorationAsQuestions(coverageAsQuestions(raw, sources), context),
+    context.docs,
+    maxAgeDays,
+    now,
+  );
+}
+
+/** The outcome of checking a draft written outside QAJitsu: the draft as code finished it, or every problem. */
+export type DraftCheck<T> =
+  | { readonly ok: true; readonly value: T; readonly filledEvidence: readonly string[] }
+  | { readonly ok: false; readonly problems: readonly string[] };
+
+/**
+ * Checks a plan draft written by an external agent (REQ-GEN-07/AC2) with exactly the checks the planner's own answers
+ * get, and finishes it the same way. No model is called. The plan-quality flags (REQ-PLAN-09) are the caller's, since
+ * they need the run's selectors and snapshot.
+ *
+ * @param input - The parsed JSON of the draft (untrusted).
+ * @param context - The run's change context, as the planner gets it.
+ * @param options - Document age limit and the clock.
+ * @returns The finished draft, or every problem found, for the agent to fix.
+ */
+export function checkPlanDraft(
+  input: unknown,
+  context: ChangeContext,
+  options: { readonly maxAgeDays?: number | undefined; readonly now: Date },
+): DraftCheck<PlanDraft> {
+  // As for the planner's answers: missing evidence kinds are filled in before the schema is checked.
+  const { value: filledInput, filled } = fillMissingEvidence(input);
+  const parsed = PlanDraftSchema.safeParse(filledInput);
+  if (!parsed.success)
+    return {
+      ok: false,
+      problems: parsed.error.issues.map(
+        (i) => `${i.path.join(".")}: ${withPlacementHint(i.path, i.message)}`,
+      ),
+    };
+  const value = parsed.data;
+  const sources = sourceContext(context);
+  const problems = planAnswerProblems(value, context, sources);
+  if (problems.length > 0) return { ok: false, problems };
+  return {
+    ok: true,
+    value: finishPlanDraft(value, context, sources, options.maxAgeDays, options.now),
+    filledEvidence: filled,
+  };
+}
+
+/**
+ * Checks an analysis draft written by an external agent (REQ-GEN-07/AC2) with the analyst's checks: the schema and
+ * sources the change really has; it is finished as the analyst's (document ages on sources). No model is called.
+ *
+ * @param input - The parsed JSON of the draft (untrusted).
+ * @param context - The run's change context.
+ * @param options - Document age limit and the clock.
+ * @returns The analysis, or every problem found.
+ */
+export function checkAnalysisDraft(
+  input: unknown,
+  context: ChangeContext,
+  options: { readonly maxAgeDays?: number | undefined; readonly now: Date },
+): DraftCheck<Analysis> {
+  const parsed = AnalysisSchema.safeParse(input);
+  if (!parsed.success)
+    return { ok: false, problems: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) };
+  const problems = issuesAsErrors(checkAnalysisSources(parsed.data, sourceContext(context)));
+  if (problems.length > 0) return { ok: false, problems };
+  // As the analyst's own answer: the age of every document it cites is noted on the source.
+  return {
+    ok: true,
+    value: annotateDocSources(parsed.data, context.docs, options.maxAgeDays, options.now),
+    filledEvidence: [],
+  };
+}
+
+/**
  * Stage `plan`: the planner drafts a plan; code validates the schema and every source before it
  * is accepted (REQ-PLAN-02, REQ-PLAN-03). Returns the draft; storing a version is the caller's job.
  */
@@ -886,26 +1000,7 @@ export async function runPlanner(
       if (filled.length > 0) deps.events.emit("plan", actor, "plan.evidence_filled", { cases: filled });
       return value;
     },
-    validate: (answer) => {
-      const draft = coverageAsQuestions(answer, sources);
-      const plan = PlanSchema.safeParse({ schema: 1, ticket: context.ticket.key, version: 1, ...draft });
-      if (!plan.success)
-        return plan.error.issues.map((i) => `${i.path.join(".")}: ${withPlacementHint(i.path, i.message)}`);
-      // REQ-CTX-06/AC2: claimed existing coverage must name real tests of the tests repository.
-      const errors = [
-        ...testDataProblems(plan.data, context),
-        ...graphqlProblems(plan.data, context),
-        ...soapProblems(plan.data, context),
-        ...issuesAsErrors(checkPlanSources(plan.data, sources)),
-        ...checkExistingCoverage(plan.data, sources),
-      ];
-      // REQ-PLAN-11/AC5: a plan must keep at least one case grounded in the ticket, documents or imported cases.
-      if (errors.length === 0 && plan.data.cases.every(onlyExplored))
-        errors.push(
-          "every case cites only exploration, which says what is worth testing but not what the result must be: ground the cases in the ticket's criteria ({kind: ac}), quotes or documents, and keep the exploration item as an extra source",
-        );
-      return errors;
-    },
+    validate: (answer) => planAnswerProblems(answer, context, sources),
     tools: [
       ...createReadOnlyTools({ root: deps.ws.dir, mask: deps.maskText, wrap: contextOf(deps).wrap }),
       ...docs.tools,
@@ -914,12 +1009,7 @@ export async function runPlanner(
     usage: deps.usage,
     ...(deps.signal ? { signal: deps.signal } : {}),
   });
-  const value = annotateDocSources(
-    explorationAsQuestions(coverageAsQuestions(raw, sources), context),
-    context.docs,
-    deps.knowledge?.maxAgeDays,
-    deps.now(),
-  );
+  const value = finishPlanDraft(raw, context, sources, deps.knowledge?.maxAgeDays, deps.now());
   deps.events.emit("plan", actor, "stage.end", {
     attempts,
     cases: value.cases.length,

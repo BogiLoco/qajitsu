@@ -812,6 +812,15 @@ export function createProgram(version: string, io: ProgramIO): Command {
       "--override-readiness <reason>",
       "plan although the readiness gate did not find the ticket READY; the reason is recorded",
     )
+    .option(
+      "--draft <file>",
+      "take this plan draft (JSON, written by an external agent) instead of calling models; it gets every check of planning and becomes the next version for review, or is refused with its problems",
+    )
+    .option(
+      "--analysis <file>",
+      "with --draft: the analysis draft (JSON), needed when the run has no analysis yet",
+    )
+    .option("--draft-by <name>", "with --draft: who wrote the drafts, as journaled")
     .action(
       (
         ticket: string,
@@ -823,8 +832,14 @@ export function createProgram(version: string, io: ProgramIO): Command {
           snapshot?: boolean;
           build?: boolean;
           overrideReadiness?: string;
+          draft?: string;
+          analysis?: string;
+          draftBy?: string;
         },
-      ) => withPorts((ports) => runPlan(ticket, options, commandIO, ports, review))(),
+      ) =>
+        withPorts((ports) =>
+          runPlan(ticket, { ...options, analysisDraft: options.analysis }, commandIO, ports, review),
+        )(),
     );
 
   program
