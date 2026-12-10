@@ -7,6 +7,7 @@ import {
   consoleRun,
   consoleRuns,
   consoleTickets,
+  readRunVerdict,
   ticketStages,
 } from "@qajitsu/cli";
 import { maskCredentials, ProjectSlugSchema, RunIdSchema, TicketKeySchema } from "@qajitsu/core";
@@ -130,6 +131,17 @@ const TOOLS: Readonly<Record<string, Tool<z.ZodType>>> = {
       const text = await consolePlan(root, input.ticket, runId, version);
       if (text === undefined) throw new ToolError(`Run ${runId} has no plan version ${String(version)}.`);
       return { ticket: input.ticket, run: runId, version, note: UNTRUSTED_NOTE, untrusted: text };
+    },
+  }),
+  verdict: tool({
+    description:
+      "A run's verdict computed now from its files, exactly as `qj run` and `qj publish` do: case statuses, gates and the GO / NO-GO / NO DECISION under the project's policy. Statuses come from the runner's results; nothing here can change them.",
+    input: Ticket,
+    run: async (ctx, input: z.infer<typeof Ticket>) => {
+      const { runId } = await runOf(ctx, input);
+      const v = await readRunVerdict(ctx.env, ctx.userHome, input.project, input.ticket, runId);
+      if ("problem" in v) throw new ToolError(v.problem);
+      return v;
     },
   }),
   journal_tail: tool({

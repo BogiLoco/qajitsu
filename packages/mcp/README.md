@@ -21,6 +21,7 @@ Claude Code started in this repository finds it in `.mcp.json` as the server `qa
 | `runs`         | a ticket's runs                                                                                  |
 | `run_status`   | stages, the next step, the statuses the run stored, audit, cancel, publish, waiting manual steps |
 | `plan`         | a plan version's Markdown, in `untrusted`                                                        |
+| `verdict`      | the verdict computed now from the run's files: case statuses, gates, GO / NO-GO / NO DECISION    |
 | `journal_tail` | the last events of a run's journal (at most 200)                                                 |
 
 Everything is read from the QAJitsu home as the console reads it and masked before it leaves the server. There is no

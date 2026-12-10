@@ -102,4 +102,24 @@ describe("QAJitsu MCP server, read tools (REQ-GEN-16)", () => {
       (await s.call("journal_tail", { project: "demo", ticket: "DEMO-1", lines: 100_000 })).isError,
     ).toBe(true);
   }, 240_000);
+
+  it("REQ-GEN-16/AC2: the verdict is computed from the run's files, as the run computed it; a run without an approved plan has none", async () => {
+    const s = await setup();
+    const none = await s.call("verdict", { project: "demo", ticket: "DEMO-1" });
+    expect(none.isError).toBe(true);
+    expect(none.text).toMatch(/approved|plan/i);
+    await s.p.executed();
+    const v = (await s.call("verdict", { project: "demo", ticket: "DEMO-1" })).json as {
+      decision: string;
+      gatesOk: boolean;
+      cases: { caseId: string; status: string }[];
+    };
+    // The same statuses the run computed and stored when it ran, and a decision of the policy.
+    const stored = (await s.call("run_status", { project: "demo", ticket: "DEMO-1" })).json as {
+      storedResults: Record<string, string>;
+    };
+    expect(v.cases.length).toBeGreaterThan(0);
+    expect(Object.fromEntries(v.cases.map((c) => [c.caseId, c.status]))).toEqual(stored.storedResults);
+    expect(["GO", "NO-GO", "NO DECISION"]).toContain(v.decision);
+  }, 240_000);
 });
