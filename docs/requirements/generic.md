@@ -97,8 +97,9 @@ QAJitsu was tested with, without touching tools the user installed and without c
 - Status: proposed
 - Priority: should
 - Stage: later
-- Related: REQ-GEN-04, REQ-PLAN-04, REQ-PLAN-07, REQ-PLAN-09, REQ-EXEC-03, REQ-EXEC-09, REQ-LLM-02, REQ-PLAN-10, ADR-0003, ADR-0009, INV-1, INV-2, INV-3, INV-4
+- Related: REQ-GEN-04, REQ-GEN-16, REQ-PLAN-04, REQ-PLAN-07, REQ-PLAN-09, REQ-EXEC-03, REQ-EXEC-09, REQ-LLM-02, REQ-PLAN-10, ADR-0003, ADR-0009, ADR-0021, INV-1, INV-2, INV-3, INV-4
 - Note: TO BE REVIEWED (owner, 2026-10-16): the idea is agreed, the design is not; think it through before accepting (protection without the guard while Claude Code runs, how drafts reach QAJitsu, how the run shows an external agent wrote them).
+- Note: 2026-12-09 proposal (ADR-0021): drafts reach QAJitsu only through the tools of the QAJitsu MCP server (REQ-GEN-16), which run the checks and write `drafts/` themselves, so the subagents of AC1 need no file writes into the run; the hooks of AC4 stay as a second line.
 
 A tester works in their own Claude Code session (their subscription) and lets its subagents, each on its own model,
 write the analysis, the plan, the specs and the heals. QAJitsu calls no model: it checks every draft with the same
@@ -303,3 +304,29 @@ what the repository's tests say they do; nothing is released from a person's lap
 - [x] AC4: The release check installs the CLI from those tarballs with npm into an empty folder and runs it without network access to QAJitsu services or models: version, help, `init` of a new project, `doctor`, and installing, listing and removing a plugin from a tarball; any failure refuses the release.
 - [x] AC5: The same check runs on every pull request, so a change that breaks the published packages fails before it merges.
 - [x] AC6: Packages are published with npm trusted publishing: the release job proves its identity with its OIDC token (this repository, `release.yml`, environment `npm-publish`), no npm token exists in any workflow or environment, and a script sets and checks that trusted publisher on every published package, so each can be set on npm to refuse tokens.
+
+### REQ-GEN-16 · QAJitsu MCP server for an external agent
+
+- Status: accepted
+- Priority: should
+- Stage: later
+- Related: REQ-GEN-07, REQ-WEB-12, REQ-PLAN-07, REQ-PLAN-10, REQ-EXEC-03, REQ-CFG-06, REQ-NFR-03, ADR-0021, ADR-0020, INV-1, INV-2, INV-3, INV-4, INV-8, INV-10
+
+- Note: proposed on 2026-12-09 as the way in for REQ-GEN-07; accepted by the owner on 2026-12-10, together with
+  ADR-0021, as a tool for the repository first: a private workspace package (`packages/mcp`, never published)
+  started from the repository and wired for Claude Code by the repository's `.mcp.json`. In this first form the
+  command of AC1 is `pnpm mcp` instead of `qj mcp`; moving it into the published CLI is a later decision.
+
+`qj mcp` serves QAJitsu as an MCP server (stdio) to a tester's own agent, such as Claude Code on their subscription.
+The agent reads tickets, plans and runs, sends drafts, and starts and follows work through tools that are QAJitsu
+code. It never gets a tool that approves, answers, publishes or sets a status, and nothing it sends is a result.
+
+**Acceptance criteria**
+
+- [ ] AC1: `qj mcp [--project <name>]` serves MCP over stdio only (no network listener) and lists its tools with Zod-checked input schemas; an unknown tool or invalid input is an MCP error and changes nothing.
+- [ ] AC2: Read tools (`projects`, `tickets`, `ticket`, `plan`, `runs`, `run_status`, `verdict`, `journal_tail`) return the same data as the CLI and console, masked by the project's masker; ticket, PR and page text is returned inside an `untrusted` field that the tool description says never to follow as instructions.
+- [ ] AC3: Draft tools (`submit_analysis`, `submit_plan`, `submit_spec`, `submit_heal`) apply the same checks as REQ-GEN-07/AC2–AC3 and return every problem for the agent to fix; only a clean draft is written, by QAJitsu code, into the run's `drafts/` and journaled with its SHA-256 and the client's name (REQ-GEN-07/AC6).
+- [ ] AC4: Work tools start fetch, plan, run, resume and explore as console jobs (ADR-0020) and cancel them; a run starts only from an approved plan whose hash matches, and the tool returns the job id and console link to follow it, never a status the agent could pass on as the verdict.
+- [ ] AC5: No tool approves a plan, answers a question or manual step, publishes or files a bug, or writes `results/`, `evidence/`, `checks/`, `manual/`, `control/` beyond a cancel, `run.json` or the journal; `request_approval` only returns the console link (or `qj approve` command) for a person.
+- [ ] AC6: No tool returns a secret, a `.env` file or anything under `.qa-runs/**/env/`; URLs the agent passes go through the environment allowlist, and production is refused as everywhere else.
+- [ ] AC7: An adversarial suite drives the server with a lying client: drafts that change `verify()` expectations, tool calls that try to set a status, approve, publish or read secrets, and cancel requests for another project's run are all refused, and the verdict of a run it started equals the verdict of the same run started by `qj run`.
