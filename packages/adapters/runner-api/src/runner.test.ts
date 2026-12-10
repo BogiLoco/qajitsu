@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -159,6 +160,47 @@ describe("API runner (REQ-EXEC-04, REQ-EXEC-08, REQ-EVD-01)", () => {
     const manifest = JSON.parse(await readFile(join(run, "evidence", "manifest.json"), "utf8")) as unknown[];
     expect(manifest).toHaveLength(5);
     expect(parseEventLines(lines.join("")).events.map((e) => e.event)).toContain("verify");
+  });
+
+  it("REQ-GEN-07/AC3 + INV-4: a pinned spec that is not the checked file never runs; one that changes during the attempt fails it", async () => {
+    const { options, run } = await setup();
+    const original = await readFile(join(specDir, "TC-01.spec.ts"));
+    const file = join(run, "TC-01.spec.ts");
+    await writeFile(file, original);
+    const pinned = createHash("sha256").update(original).digest("hex");
+    // Swapped after the check: the attempt is an error and the code is not executed.
+    await writeFile(file, `${original.toString("utf8")}\n// swapped\n`);
+    let executed = 0;
+    const counting: AttemptExecutor = async (input) => {
+      executed += 1;
+      return inProcess(input);
+    };
+    const swapped = await runCases({
+      ...options,
+      specs: new Map([["TC-01", file]]),
+      executor: counting,
+      specPin: (f) => (f === file ? pinned : undefined),
+    });
+    // Every attempt, retries included, is an error; none executed the swapped code.
+    expect(new Set(swapped.get("TC-01")?.attempts.map((a) => a.outcome))).toEqual(new Set(["error"]));
+    expect(swapped.get("TC-01")?.attempts[0]?.error).toContain("changed after it was checked");
+    expect(executed).toBe(0);
+    // Changed while the attempt runs (a run of its own): the attempt is an error, whatever it observed.
+    const second = await setup();
+    await writeFile(file, original);
+    const during: AttemptExecutor = async (input) => {
+      const r = await inProcess(input);
+      await writeFile(file, `${original.toString("utf8")}\n// changed during the attempt\n`);
+      return r;
+    };
+    const changed = await runCases({
+      ...second.options,
+      specs: new Map([["TC-01", file]]),
+      executor: during,
+      specPin: (f) => (f === file ? pinned : undefined),
+    });
+    expect(changed.get("TC-01")?.attempts[0]?.outcome).toBe("error");
+    expect(changed.get("TC-01")?.attempts[0]?.error).toContain("changed while the attempt ran");
   });
 
   it("REQ-EXEC-16/AC3+AC4: pauses before every step without counting the wait; stopping errors the case", async () => {

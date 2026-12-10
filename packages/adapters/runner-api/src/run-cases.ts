@@ -76,6 +76,12 @@ export interface RunCasesOptions {
   ) => Promise<string | undefined>;
   /** Cases running at the same time (REQ-EXEC-10/AC1, default 1). */
   readonly workers?: number;
+  /**
+   * The SHA-256 a spec file must have, when the orchestrator checked its bytes before (REQ-GEN-07/AC3): a file that is
+   * not those bytes at the start of an attempt is never executed, and one that changes while the attempt runs ends it
+   * as an error, so a spec swapped after its check cannot pass (invariant 4).
+   */
+  readonly specPin?: ((specFile: string) => string | undefined) | undefined;
   /** Asks a person at manual steps (REQ-EXEC-11); without it manual steps end the attempt as an error. */
   readonly manual?: ManualPrompter | undefined;
   /** How long one manual step may wait for its answer (default 15 minutes). */
@@ -352,6 +358,18 @@ export async function runCases(options: RunCasesOptions): Promise<Map<string, Ca
       (bytes) => sha256(bytes),
       () => undefined,
     );
+    const pin = options.specPin?.(spec);
+    if (pin !== undefined && specSha256 !== pin)
+      return {
+        entry: {
+          attempt,
+          outcome: "error",
+          assertions: [],
+          error: `the spec changed after it was checked (expected sha256 ${pin.slice(0, 16)}…); it was not run`,
+          steps: [],
+          evidence: [],
+        },
+      };
     const lane = options.lane ?? "api";
     options.events.emit("run", actor, "case.attempt.start", {
       caseId,
@@ -487,20 +505,31 @@ export async function runCases(options: RunCasesOptions): Promise<Map<string, Ca
         field: a.field,
         pass: a.pass,
       });
+    // A pinned spec must still be the checked file after the attempt: one changed while it ran proves nothing.
+    const changedDuring =
+      pin !== undefined &&
+      (await readFile(spec).then(
+        (bytes) => sha256(bytes),
+        () => undefined,
+      )) !== pin;
+    const outcome = changedDuring ? "error" : record.outcome;
+    const error = changedDuring
+      ? "the spec changed while the attempt ran; its result does not count"
+      : record.error;
     options.events.emit("run", actor, "case.attempt.end", {
       caseId,
       attempt,
       lane,
-      outcome: record.outcome,
+      outcome,
       healed,
     });
     return {
       record,
       entry: {
         attempt,
-        outcome: record.outcome,
+        outcome,
         assertions: [...record.assertions],
-        ...(record.error === undefined ? {} : { error: record.error }),
+        ...(error === undefined ? {} : { error }),
         steps: record.steps.map(({ network, ...s }) => ({
           ...s,
           ...(network ? { network: [...network] } : {}),

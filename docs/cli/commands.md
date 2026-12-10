@@ -461,6 +461,8 @@ page or screen showed, masked), which the healer gets; mobile cases are healed t
   spec must be the one handed over, byte for byte (its SHA-256), and carry no secret; a spec put into `specs/`
   otherwise, or changed after it was handed over, is BLOCKED. The verdict names each spec written outside QAJitsu
   (`--fix-check` does not go with `--no-author`)
+- `--external-heal <s>`: with `--no-author`, a failed web or mobile case waits this many seconds (10 to 3600) for a
+  heal handed over with `qajitsu heal`, which the run checks before it repeats the case
 - `--review-specs`: a person reads every generated spec next to its planned steps before it runs (REQ-VER-24); also
   `spec_review: { always: true }` or `{ first_runs: N }` for the project's first runs. In a terminal each spec is
   accepted (`y`) or sent back with a reason; the author writes it again once, a second send-back makes the case
@@ -484,6 +486,23 @@ Publishes the results comment and attachments to the ticket after a confirmed pr
 - `--auto-publish`: skip the preview (CI); recorded in `run.json`
 
 Exit codes: `0` published, `2` preview declined, `3` refused by the gates or failed.
+
+### `qajitsu heal <ticket>`
+
+Hands a healed spec to a run that waits for one (REQ-GEN-07/AC3, ADR-0021). In `qajitsu run --no-author
+--external-heal <s>` a web or mobile case that fails writes `heal/<TC>.<attempt>.request.json` (the masked error and
+failure page, and the spec that failed) and waits up to `<s>` seconds. `qajitsu heal` checks the healed spec at once,
+so the agent learns what to fix: the assertion lock against the spec that failed (only selectors and waits may change,
+every `verify()` stays as it was), the static checks, the typecheck and a secret scan. The run checks it again itself
+before it runs it as the next attempt; a case that then passes is NEEDS_REVIEW, never PASSED. No answer in time, a
+cancel or a draft that fails the checks leaves the case as it failed.
+
+- `--case <id>`: the case the run waits to heal, e.g. `TC-01`
+- `--draft <file>`: the healed spec (TypeScript)
+- `--run <id>`: run id (default: latest run of the ticket)
+- `--draft-by <name>`: who wrote the heal, as journaled
+
+Exit codes: `0` handed over, `2` refused (the problems are printed), `3` no run waits for a heal of the case, or errors.
 
 ### `qajitsu spec <ticket>`
 

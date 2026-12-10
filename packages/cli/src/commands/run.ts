@@ -50,6 +50,7 @@ import {
   maskCredentials,
 } from "@qajitsu/core";
 import { idleCancelWatch, watchCancel, type CancelWatch } from "./cancel-watch.js";
+import { waitForExternalHeal } from "./external-heal.js";
 import { createMasker } from "@qajitsu/steps";
 import { z } from "zod";
 import {
@@ -198,10 +199,27 @@ export interface RunOptions extends LiveOptions {
    */
   readonly noAuthor?: boolean | undefined;
   /**
+   * With `noAuthor`: seconds a failed web or mobile case waits for a heal handed over with `qj heal` (REQ-GEN-07/AC3).
+   */
+  readonly externalHeal?: string | undefined;
+  /**
    * Runs although the environment is not ready, with this reason (REQ-ENV-13/AC5): every result is "environment not
    * confirmed" and the run never counts as verified for a release.
    */
   readonly envNotConfirmed?: string | undefined;
+}
+
+/** `--external-heal <s>` as milliseconds; only with `--no-author`, 10 s to 1 h. */
+function externalHealMs(options: RunOptions): number | undefined {
+  if (options.externalHeal === undefined) return undefined;
+  const s = Number(options.externalHeal);
+  if (options.noAuthor !== true || !Number.isInteger(s) || s < 10 || s > 3600)
+    throw new ConfigError(
+      "EXTERNAL_HEAL_INVALID",
+      "--external-heal takes seconds from 10 to 3600 and goes with --no-author.",
+      {},
+    );
+  return s * 1000;
 }
 
 /** Ports `run` needs beyond the common ones; the executor is replaceable in tests. */
@@ -818,6 +836,7 @@ export async function runRun(
             sequential: options.sequential === true,
             reviewSpecs: options.reviewSpecs === true,
             noAuthor: options.noAuthor === true,
+            externalHealMs: externalHealMs(options),
             keep: options.keep === true,
             cancel: cancelWatch.cancel,
           });
@@ -1024,6 +1043,8 @@ async function executeCases(
     readonly reviewSpecs?: boolean | undefined;
     /** `--no-author`: specs from `qj spec --draft` only, no model (REQ-GEN-07/AC3). */
     readonly noAuthor?: boolean | undefined;
+    /** `--external-heal`: how long a failed case waits for `qj heal` (REQ-GEN-07/AC3). */
+    readonly externalHealMs?: number | undefined;
     /** `--keep`: containers and worktrees of a build, and the cases' test data (REQ-EXEC-53/AC1). */
     readonly keep?: boolean | undefined;
     /** A person's cancel (REQ-WEB-12/AC4, ADR-0020). */
@@ -1167,6 +1188,10 @@ async function executeCases(
     run.noAuthor === true
       ? z.record(z.string(), z.string()).catch({}).parse(ws.record.data["externalSpecs"])
       : undefined;
+  // The bytes checked here, by file and by case: the runner runs only these (specPin), and an external heal is locked
+  // against the case's checked original, never a re-read of specs/ (invariant 4).
+  const pins = new Map<string, string>();
+  const checkedSources = new Map<string, string>();
   for (const file of execute) {
     const caseId = /(TC-\d{2,4})\.spec\.ts$/.exec(file)?.[1] ?? "";
     const bytes = await readFile(file);
@@ -1189,6 +1214,8 @@ async function executeCases(
         continue;
       }
       events.emit("run", SYSTEM, "spec.external_run", { caseId, sha256: hash });
+      pins.set(file, hash);
+      checkedSources.set(caseId, source);
     }
     const problems = await checkSpec(source, caseId, plan, specChecks);
     if (notRun.has(caseId)) continue;
@@ -1319,6 +1346,8 @@ async function executeCases(
     },
   };
   const base = {
+    // REQ-GEN-07/AC3: in a --no-author run the runner executes only the bytes checked here.
+    ...(run.noAuthor === true ? { specPin: (file: string) => pins.get(file) ?? "unchecked" } : {}),
     // REQ-EXEC-48/AC3: errors where data is expected, and data that does not fit the schema, fail the step.
     // REQ-EXEC-50/AC2: an unplanned fault, and an answer outside the WSDL or XSD, fail the step.
     checkAttempt: (record: AttemptRecord) =>
@@ -1410,11 +1439,37 @@ async function executeCases(
     // Regression runs run the promoted specs as they are: no healing (REQ-EXEC-17/AC1).
     // REQ-EXEC-09 + REQ-EXEC-22/AC4: web and mobile cases are healed; API cases have no selectors.
     const type = plan.cases.find((c) => c.id === caseId)?.type;
-    // REQ-GEN-07/AC3: a --no-author run calls no healer; a healed spec comes from outside through qj heal --draft.
-    if (regression.success || run.noAuthor === true || (type !== "web" && type !== "mobile"))
-      return undefined;
-    const usage = runUsage(session, { costBudget: false });
+    if (regression.success || (type !== "web" && type !== "mobile")) return undefined;
     const dom = failed.evidence.find((e) => e.name === "failure.html")?.content;
+    // REQ-GEN-07/AC3: a --no-author run calls no healer; with --external-heal the case waits for a heal from outside,
+    // which the run checks itself (assertion lock included) before it runs it.
+    if (run.noAuthor === true) {
+      const original = checkedSources.get(caseId);
+      if (run.externalHealMs === undefined || original === undefined) return undefined;
+      // Fail closed: anything that goes wrong while waiting leaves the case as it failed.
+      const healed = await waitForExternalHeal(
+        session,
+        plan,
+        {
+          caseId,
+          original,
+          error: failed.error ?? "unknown error",
+          dom: typeof dom === "string" ? dom : undefined,
+          attempt: healAttempt,
+        },
+        { timeoutMs: run.externalHealMs, specChecks, signal: run.cancel?.signal, io, now: ports.now },
+      ).catch((error: unknown) => {
+        events.emit("heal", SYSTEM, "heal.error", {
+          caseId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return undefined;
+      });
+      if (healed === undefined) return undefined;
+      pins.set(healed.file, healed.sha256);
+      return healed.file;
+    }
+    const usage = runUsage(session, { costBudget: false });
     const recorded = failed.evidence.find((e) => e.name === "failure-elements.json")?.content;
     let elements: UiElementFact[] | undefined;
     try {

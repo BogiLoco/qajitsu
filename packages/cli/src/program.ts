@@ -18,6 +18,7 @@ import { runClean, runGc, runResume, runRuns, runWorkReset } from "./commands/ru
 import { runBudget } from "./commands/budget.js";
 import { runConsole } from "./commands/console.js";
 import { runSpecDraft } from "./commands/spec-draft.js";
+import { runHealDraft } from "./commands/external-heal.js";
 import { runCancel } from "./commands/cancel.js";
 import { runAuditCollect } from "./commands/audit-collect.js";
 import { runEnvCheck, runEnvRender, runEnvUp } from "./commands/env.js";
@@ -924,6 +925,10 @@ export function createProgram(version: string, io: ProgramIO): Command {
       "call no model: run the specs handed over with qj spec --draft; a case without one is BLOCKED (REQ-GEN-07)",
     )
     .option(
+      "--external-heal <s>",
+      "with --no-author: a failed web or mobile case waits this long for a heal handed over with qj heal",
+    )
+    .option(
       "--env-not-confirmed <reason>",
       "run although the environment is not ready for the ticket; results are marked environment not confirmed",
     )
@@ -950,6 +955,7 @@ export function createProgram(version: string, io: ProgramIO): Command {
           envNotConfirmed?: string;
           /** `--no-author` (commander's negation: false when given). */
           author?: boolean;
+          externalHeal?: string;
         },
       ) => {
         const { fixCheck, author, ...rest } = options;
@@ -1617,6 +1623,20 @@ export function createProgram(version: string, io: ProgramIO): Command {
     .option("--yes", "publish without asking")
     .action((name: string, options: ReleaseOptions) =>
       withPorts((ports) => runRelease(name, options, commandIO, ports))(),
+    );
+
+  program
+    .command("heal")
+    .description(
+      "Hand a healed spec to a run that waits for one (--external-heal); only selectors and waits may change (REQ-GEN-07)",
+    )
+    .argument("<ticket>", "Jira key, e.g. SHOP-482")
+    .requiredOption("--case <id>", "the case the run waits to heal, e.g. TC-01")
+    .requiredOption("--draft <file>", "the healed spec (TypeScript)")
+    .option("--run <id>", "run id (default: latest run of the ticket)")
+    .option("--draft-by <name>", "who wrote the heal, as journaled")
+    .action((ticket: string, options: { case: string; draft: string; run?: string; draftBy?: string }) =>
+      withPorts((ports) => runHealDraft(ticket, options, commandIO, ports))(),
     );
 
   program
