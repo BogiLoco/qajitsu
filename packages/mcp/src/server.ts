@@ -8,6 +8,7 @@ import {
   consoleRuns,
   consoleTickets,
   readRunVerdict,
+  submitDrafts,
   ticketStages,
 } from "@qajitsu/cli";
 import { maskCredentials, ProjectSlugSchema, RunIdSchema, TicketKeySchema } from "@qajitsu/core";
@@ -30,7 +31,8 @@ const Ticket = Project.extend({ ticket: TicketKeySchema, run: RunIdSchema.option
 interface Tool<S extends z.ZodType> {
   readonly description: string;
   readonly input: S;
-  readonly run: (ctx: McpContext, input: z.infer<S>) => Promise<unknown>;
+  /** `client`: the connected agent's name from the MCP handshake, as drafts are journaled. */
+  readonly run: (ctx: McpContext, input: z.infer<S>, client: string) => Promise<unknown>;
 }
 
 const tool = <S extends z.ZodType>(t: Tool<S>): Tool<z.ZodType> => t;
@@ -144,6 +146,31 @@ const TOOLS: Readonly<Record<string, Tool<z.ZodType>>> = {
       return v;
     },
   }),
+  submit_plan: tool({
+    description:
+      "Hand over a test plan draft (and, for a run without an analysis yet, the analysis draft) written by you. QAJitsu calls no model: it applies every check of planning (schema, verbatim sources against the ticket and the change, test data, coverage claims, plan quality) and a secret scan. With problems nothing is written and you get every problem to fix; send the whole draft again. A clean draft becomes the next plan version, waiting for a person's review (reviewUrl); you cannot approve it. The plan and analysis have the planner's and analyst's JSON shapes.",
+    input: Ticket.extend({
+      plan: z.record(z.string(), z.unknown()),
+      analysis: z.record(z.string(), z.unknown()).optional(),
+    }),
+    run: async (
+      ctx,
+      input: z.infer<typeof Ticket> & {
+        plan: Record<string, unknown>;
+        analysis?: Record<string, unknown> | undefined;
+      },
+      client,
+    ) => {
+      await runsRoot(ctx, input.project);
+      return submitDrafts(
+        ctx.env,
+        ctx.userHome,
+        { slug: input.project, ticket: input.ticket, run: input.run },
+        { plan: input.plan, ...(input.analysis === undefined ? {} : { analysis: input.analysis }) },
+        client,
+      );
+    },
+  }),
   journal_tail: tool({
     description: "The last events of a run's journal (at most 200), as recorded.",
     input: Ticket.extend({ lines: z.number().int().min(1).max(200).default(50) }),
@@ -168,8 +195,11 @@ const TOOLS: Readonly<Record<string, Tool<z.ZodType>>> = {
   }),
 };
 
-/** The names of the read tools, the whole tool surface of this version (REQ-GEN-16/AC1). */
-export const READ_TOOLS: readonly string[] = Object.keys(TOOLS);
+/** The tools that only read (REQ-GEN-16/AC2). */
+export const READ_TOOLS: readonly string[] = Object.keys(TOOLS).filter((t) => !t.startsWith("submit_"));
+
+/** The tools that hand over drafts for QAJitsu's checks (REQ-GEN-16/AC3); none of them approves anything. */
+export const DRAFT_TOOLS: readonly string[] = Object.keys(TOOLS).filter((t) => t.startsWith("submit_"));
 
 /**
  * The QAJitsu MCP server (REQ-GEN-16, ADR-0021): read tools over the user's QAJitsu home. Every input is checked with
@@ -197,7 +227,10 @@ export function createQajitsuMcpServer(ctx: McpContext): McpServer {
       { description: t.description, inputSchema: t.input },
       async (input: unknown) => {
         try {
-          return text(JSON.stringify(await t.run(ctx, t.input.parse(input)), null, 2));
+          // Who wrote a draft: the connected agent as it named itself, one plain line.
+          const named = server.server.getClientVersion()?.name ?? "";
+          const client = `mcp:${named.replace(/[^\w .@/-]/g, "").slice(0, 80) || "unknown"}`;
+          return text(JSON.stringify(await t.run(ctx, t.input.parse(input), client), null, 2));
         } catch (error) {
           return text(
             error instanceof ToolError
