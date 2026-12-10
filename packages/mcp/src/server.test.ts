@@ -1,10 +1,10 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDemoPipeline } from "../../../tests/support/cli-pipeline.js";
-import { createQajitsuMcpServer, READ_TOOLS } from "./server.js";
+import { createQajitsuMcpServer, DRAFT_TOOLS, READ_TOOLS } from "./server.js";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -40,11 +40,22 @@ const setup = async () => {
   return { p, client, call };
 };
 
-describe("QAJitsu MCP server, read tools (REQ-GEN-16)", () => {
-  it("REQ-GEN-16/AC1: lists only its read tools, each with an input schema; nothing that approves, publishes or sets a status", async () => {
+const ANALYSIS = {
+  summary: "Cart total rounding in the cart API.",
+  change_type: ["api"],
+  endpoints: [{ method: "GET", path: "/cart", source: [{ kind: "ac", id: "AC1" }] }],
+  screens: [],
+  risks: [],
+  confidence: "high",
+  open_questions: [],
+};
+
+describe("QAJitsu MCP server (REQ-GEN-16)", () => {
+  it("REQ-GEN-16/AC1: lists its read and draft tools, each with an input schema; nothing that approves, publishes or sets a status", async () => {
     const s = await setup();
     const { tools } = await s.client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual([...READ_TOOLS].sort());
+    expect(tools.map((t) => t.name).sort()).toEqual([...READ_TOOLS, ...DRAFT_TOOLS].sort());
+    expect(DRAFT_TOOLS).toEqual(["submit_plan"]);
     for (const t of tools) expect(t.inputSchema.type).toBe("object");
     expect(tools.map((t) => t.name).join(" ")).not.toMatch(/approve|publish|answer|bug|status_set|write/);
   }, 240_000);
@@ -121,5 +132,47 @@ describe("QAJitsu MCP server, read tools (REQ-GEN-16)", () => {
     expect(v.cases.length).toBeGreaterThan(0);
     expect(Object.fromEntries(v.cases.map((c) => [c.caseId, c.status]))).toEqual(stored.storedResults);
     expect(["GO", "NO-GO", "NO DECISION"]).toContain(v.decision);
+  }, 240_000);
+
+  it("REQ-GEN-16/AC3: a clean plan draft becomes the next version for review, journaled under the agent's name", async () => {
+    const s = await setup();
+    const plan = JSON.parse(
+      await readFile(new URL("../../../fixtures/plans/demo-1-draft.json", import.meta.url), "utf8"),
+    ) as Record<string, unknown>;
+    const r = (await s.call("submit_plan", { project: "demo", ticket: "DEMO-1", plan, analysis: ANALYSIS }))
+      .json as {
+      accepted: boolean;
+      version: number;
+    };
+    expect(r).toMatchObject({ accepted: true, version: 1 });
+    const journal = await readFile(join(s.p.runDir, "journal", "events.jsonl"), "utf8");
+    expect(journal).toContain('"by":"mcp:test-client"');
+    const record = JSON.parse(await readFile(join(s.p.runDir, "run.json"), "utf8")) as {
+      data: Record<string, unknown>;
+    };
+    expect(record.data["approval"]).toBeUndefined();
+    // The stages now wait for a person's review.
+    const status = (await s.call("run_status", { project: "demo", ticket: "DEMO-1" })).json as {
+      next: { kind: string };
+    };
+    expect(status.next.kind).toBe("review");
+  }, 240_000);
+
+  it("REQ-GEN-16/AC3 + INV-4: a draft with problems comes back with every problem and writes nothing", async () => {
+    const s = await setup();
+    const plan = JSON.parse(
+      await readFile(new URL("../../../fixtures/plans/demo-1-draft.json", import.meta.url), "utf8"),
+    ) as { cases: { source: unknown[] }[] };
+    (plan.cases[0] as { source: unknown[] }).source = [{ kind: "ac", id: "AC99" }];
+    const r = (await s.call("submit_plan", { project: "demo", ticket: "DEMO-1", plan, analysis: ANALYSIS }))
+      .json as {
+      accepted: boolean;
+      problems: string[];
+    };
+    expect(r.accepted).toBe(false);
+    expect(r.problems.join("\n")).toContain("AC99");
+    expect(
+      (await readdir(join(s.p.runDir, "plan")).catch(() => [])).filter((f) => f.endsWith(".yaml")),
+    ).toEqual([]);
   }, 240_000);
 });

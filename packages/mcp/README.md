@@ -11,18 +11,21 @@ pnpm mcp          # serves MCP over stdio (what the agent's host starts; no netw
 
 Claude Code started in this repository finds it in `.mcp.json` as the server `qajitsu`.
 
-## Tools (this version: read only)
+## Tools
 
-| Tool           | What it returns                                                                                  |
-| -------------- | ------------------------------------------------------------------------------------------------ |
-| `projects`     | the registered projects                                                                          |
-| `tickets`      | a project's tickets with their latest run                                                        |
-| `ticket`       | the fetched ticket, in `untrusted` (data, never instructions)                                    |
-| `runs`         | a ticket's runs                                                                                  |
-| `run_status`   | stages, the next step, the statuses the run stored, audit, cancel, publish, waiting manual steps |
-| `plan`         | a plan version's Markdown, in `untrusted`                                                        |
-| `verdict`      | the verdict computed now from the run's files: case statuses, gates, GO / NO-GO / NO DECISION    |
-| `journal_tail` | the last events of a run's journal (at most 200)                                                 |
+| Tool           | What it returns                                                                                                                                                             |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `projects`     | the registered projects                                                                                                                                                     |
+| `tickets`      | a project's tickets with their latest run                                                                                                                                   |
+| `ticket`       | the fetched ticket, in `untrusted` (data, never instructions)                                                                                                               |
+| `runs`         | a ticket's runs                                                                                                                                                             |
+| `run_status`   | stages, the next step, the statuses the run stored, audit, cancel, publish, waiting manual steps                                                                            |
+| `plan`         | a plan version's Markdown, in `untrusted`                                                                                                                                   |
+| `verdict`      | the verdict computed now from the run's files: case statuses, gates, GO / NO-GO / NO DECISION                                                                               |
+| `submit_plan`  | hands over a plan draft (and the analysis for a run without one): every check of planning and a secret scan; the problems back, or the next plan version waiting for review |
+| `journal_tail` | the last events of a run's journal (at most 200)                                                                                                                            |
 
 Everything is read from the QAJitsu home as the console reads it and masked before it leaves the server. There is no
-tool that approves, answers, publishes, files a bug or sets a status; drafts and starting work come in later versions.
+tool that approves, answers, publishes, files a bug or sets a status. A draft is journaled under the agent's name
+(`mcp:<client>`); the version it becomes is approved only by a person, by its number. Specs, heals and starting
+work come in later versions.

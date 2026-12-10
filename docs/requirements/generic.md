@@ -323,6 +323,10 @@ what the repository's tests say they do; nothing is released from a person's lap
 The agent reads tickets, plans and runs, sends drafts, and starts and follows work through tools that are QAJitsu
 code. It never gets a tool that approves, answers, publishes or sets a status, and nothing it sends is a result.
 
+- Note: 2026-12-10: AC3 is in progress: `submit_plan` takes the plan draft together with the analysis draft (a run's
+  analysis is written only with an accepted plan version, REQ-GEN-07/AC2), so there is no separate
+  `submit_analysis`; `submit_spec` and `submit_heal` follow with REQ-GEN-07/AC3.
+
 **Acceptance criteria**
 
 - [x] AC1: `qj mcp [--project <name>]` serves MCP over stdio only (no network listener) and lists its tools with Zod-checked input schemas; an unknown tool or invalid input is an MCP error and changes nothing.
