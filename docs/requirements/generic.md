@@ -325,15 +325,16 @@ what the repository's tests say they do; nothing is released from a person's lap
 The agent reads tickets, plans and runs, sends drafts, and starts and follows work through tools that are QAJitsu
 code. It never gets a tool that approves, answers, publishes or sets a status, and nothing it sends is a result.
 
-- Note: 2026-12-10: AC3 is in progress: `submit_plan` takes the plan draft together with the analysis draft (a run's
+- Note: 2026-12-10: AC3 is built. `submit_plan` takes the plan draft together with the analysis draft (a run's
   analysis is written only with an accepted plan version, REQ-GEN-07/AC2), so there is no separate
-  `submit_analysis`; `submit_spec` and `submit_heal` follow with REQ-GEN-07/AC3.
+  `submit_analysis`; `submit_spec` and `submit_heal` run `qj spec` and `qj heal` (REQ-GEN-07/AC3), and the read tool
+  `heal_request` shows what a waiting run asks to heal.
 
 **Acceptance criteria**
 
 - [x] AC1: `qj mcp [--project <name>]` serves MCP over stdio only (no network listener) and lists its tools with Zod-checked input schemas; an unknown tool or invalid input is an MCP error and changes nothing.
 - [x] AC2: Read tools (`projects`, `tickets`, `ticket`, `plan`, `runs`, `run_status`, `verdict`, `journal_tail`) return the same data as the CLI and console, masked by the project's masker; ticket, PR and page text is returned inside an `untrusted` field that the tool description says never to follow as instructions.
-- [ ] AC3: Draft tools (`submit_analysis`, `submit_plan`, `submit_spec`, `submit_heal`) apply the same checks as REQ-GEN-07/AC2–AC3 and return every problem for the agent to fix; only a clean draft is written, by QAJitsu code, into the run's `drafts/` and journaled with its SHA-256 and the client's name (REQ-GEN-07/AC6).
+- [x] AC3: Draft tools (`submit_analysis`, `submit_plan`, `submit_spec`, `submit_heal`) apply the same checks as REQ-GEN-07/AC2–AC3 and return every problem for the agent to fix; only a clean draft is written, by QAJitsu code, into the run's `drafts/` and journaled with its SHA-256 and the client's name (REQ-GEN-07/AC6).
 - [ ] AC4: Work tools start fetch, plan, run, resume and explore as console jobs (ADR-0020) and cancel them; a run starts only from an approved plan whose hash matches, and the tool returns the job id and console link to follow it, never a status the agent could pass on as the verdict.
 - [ ] AC5: No tool approves a plan, answers a question or manual step, publishes or files a bug, or writes `results/`, `evidence/`, `checks/`, `manual/`, `control/` beyond a cancel, `run.json` or the journal; `request_approval` only returns the console link (or `qj approve` command) for a person.
 - [ ] AC6: No tool returns a secret, a `.env` file or anything under `.qa-runs/**/env/`; URLs the agent passes go through the environment allowlist, and production is refused as everywhere else.
