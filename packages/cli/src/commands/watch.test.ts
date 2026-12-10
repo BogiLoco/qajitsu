@@ -1,11 +1,9 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { PlanSchema, type RunEvent } from "@qajitsu/core";
 import { afterEach, describe, expect, it } from "vitest";
-import { apiService, createBuildProject } from "../../../../tests/support/cli-build.js";
-import { createProgressPrinter, liveScreenshots, teeEvents } from "./progress.js";
-import { computeWatchProgress, serveWatch, WATCH_PAGE } from "./watch.js";
-import { openSession } from "../session.js";
+import { createDemoPipeline } from "../../../../tests/support/cli-pipeline.js";
+import { startConsole } from "../console/server.js";
+import { createProgressPrinter, teeEvents } from "./progress.js";
+import { computeWatchProgress } from "./watch.js";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -129,13 +127,6 @@ describe("live progress model (REQ-OBS-09)", () => {
     ]);
   });
 
-  it("the page inserts every text as text and loads nothing from outside", () => {
-    expect(WATCH_PAGE).not.toContain("innerHTML");
-    expect(WATCH_PAGE).not.toMatch(/src="http|href="http/);
-  });
-});
-
-describe("progress in the terminal (REQ-OBS-09/AC1)", () => {
   it("REQ-OBS-09/AC1: prints case starts with a counter, steps and attempt outcomes as plain lines", () => {
     let out = "";
     let t = 0;
@@ -181,89 +172,46 @@ describe("progress in the terminal (REQ-OBS-09/AC1)", () => {
 });
 
 describe("qj watch (REQ-OBS-09/AC2+AC4)", () => {
-  it("REQ-OBS-09/AC2+AC4: serves the page, the progress and live screenshots on 127.0.0.1, nothing else", async () => {
-    const p = await createBuildProject();
+  // REQ-WEB-05/AC8: qj watch has no server of its own any more; what its server did (the page, the progress, live
+  // screens, nothing else served) is the console's live view, tested in console/live.test.ts.
+  it("REQ-WEB-05/AC8: qj watch prints a one-time sign-in address of the run's live view in the running console", async () => {
+    const p = await createDemoPipeline();
     cleanups.push(p.cleanup);
-    const dir = await p.prepare();
-    const run = await p.run(["run", "DEMO-1", "--build"]);
-    expect(run.out).toMatch(/\[\d\d:\d\d\] ▶ TC-01 \(1\/2\)/);
-    expect(run.out).toMatch(/\[\d\d:\d\d\] {3}TC-01 S1: /);
-    expect(run.out).toMatch(/\[\d\d:\d\d\] ■ TC-01 attempt 1: passed/);
-    const live = liveScreenshots(join(dir, "live"));
-    live("TC-01", "S1", new Uint8Array([137, 80, 78, 71]));
-    live("../run", "S1", new Uint8Array([1]));
-    await new Promise((r) => setTimeout(r, 100));
-    await mkdir(join(dir, "live"), { recursive: true });
-    await writeFile(join(dir, "live", "secret.txt"), "x");
-
-    const ports = {
+    await p.executed();
+    const none = await p.run(["watch", "DEMO-1"]);
+    expect(none.exitCode).toBe(3);
+    expect(none.err).toContain("start one with 'qj console'");
+    const server = await startConsole({
       env: {},
-      home: p.home,
-      now: () => new Date(),
-      random: () => 0,
-      fetch: globalThis.fetch,
-      gitExec: () => Promise.reject(new Error("no git")),
-    } as unknown as Parameters<typeof openSession>[3];
-    const session = await openSession("DEMO-1", undefined, p.project, ports);
-    const watch = await serveWatch(session, 0, () => Date.now());
-    cleanups.unshift(watch.close);
-    expect(watch.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
-    const page = await fetch(watch.url);
-    expect(page.headers.get("content-security-policy")).toContain("default-src 'self'");
-    expect(await page.text()).toContain("QAJitsu watch");
-    const progress = (await (await fetch(`${watch.url}progress.json`)).json()) as {
-      state: string;
-      cases: { id: string; status?: string; screenshot: boolean }[];
-    };
-    expect(progress.state).toBe("finished");
-    expect(progress.cases.map((c) => [c.id, c.status, c.screenshot])).toEqual([
-      ["TC-01", "PASSED", true],
-      ["TC-02", "PASSED", false],
-    ]);
-    const png = await fetch(`${watch.url}live/TC-01.png`);
-    expect(png.headers.get("content-type")).toBe("image/png");
-    expect(new Uint8Array(await png.arrayBuffer())).toEqual(new Uint8Array([137, 80, 78, 71]));
-    for (const path of [
-      "live/secret.txt",
-      "live/..%2Frun.json",
-      "run.json",
-      "journal/events.jsonl",
-      "env/app.env",
-      "evidence/manifest.json",
-    ])
-      expect((await fetch(`${watch.url}${path}`)).status).toBe(404);
-    expect((await fetch(`${watch.url}progress.json`, { method: "POST" })).status).toBe(405);
-    expect(JSON.stringify(await readFile(join(dir, "results", "TC-01.json"), "utf8"))).toContain("passed");
+      userHome: p.home,
+      token: "fictional-watch-token-0123456789abcdef",
+    });
+    cleanups.unshift(server.close);
+    const r = await p.run(["watch", "DEMO-1"]);
+    expect(r.exitCode).toBe(0);
+    const runId = p.runDir.split("/").at(-1) ?? "";
+    const url = /http:\/\/127\.0\.0\.1:\d+\S+/.exec(r.out)?.[0] ?? "";
+    expect(url).toContain(`next=${encodeURIComponent(`/p/demo/t/DEMO-1/r/${runId}/live`)}`);
+    const signin = await fetch(url, { redirect: "manual" });
+    expect(signin.status).toBe(303);
+    expect(signin.headers.get("location")).toMatch(new RegExp(`/p/demo/t/DEMO-1/r/${runId}/live$`));
+    // The address signs in once.
+    expect((await fetch(url, { redirect: "manual" })).status).toBe(403);
   }, 240_000);
 
-  it("REQ-OBS-09/AC3: a watch opened before the run shows the statuses the run computed, not NEEDS_REVIEW", async () => {
-    // With the auditor on, the run records the hash of checks/audit.json in run.json after the watch opened it.
-    const p = await createBuildProject(`${apiService()}\nverification: { auditor: optional, triage: off }`);
+  it("REQ-WEB-05/AC8: a sign-in never leads anywhere but a run's live view", async () => {
+    const p = await createDemoPipeline();
     cleanups.push(p.cleanup);
-    const dir = await p.prepare();
-    const ports = {
+    const server = await startConsole({
       env: {},
-      home: p.home,
-      now: () => new Date(),
-      random: () => 0,
-      fetch: globalThis.fetch,
-      gitExec: () => Promise.reject(new Error("no git")),
-    } as unknown as Parameters<typeof openSession>[3];
-    // Opened while the run has not started: its run.json has no results and no check hashes yet.
-    const session = await openSession("DEMO-1", undefined, p.project, ports);
-    const watch = await serveWatch(session, 0, () => Date.now());
-    cleanups.unshift(watch.close);
-    await p.run(["run", "DEMO-1", "--build"]);
-    const statuses = (
-      JSON.parse(await readFile(join(dir, "run.json"), "utf8")) as { data: { results: unknown } }
-    ).data.results;
-    const progress = (await (await fetch(`${watch.url}progress.json`)).json()) as {
-      cases: { id: string; status?: string }[];
-    };
-    expect(Object.fromEntries(progress.cases.map((c) => [c.id, c.status]))).toEqual(statuses);
-    expect(progress.cases.map((c) => [c.id, c.status])).toEqual([
-      ["TC-01", "PASSED"],
-      ["TC-02", "PASSED"],
-    ]);
+      userHome: p.home,
+      token: "fictional-watch-token-abcdef0123456789",
+    });
+    cleanups.unshift(server.close);
+    const evil = `${server.url}&next=${encodeURIComponent("//evil.example/")}`;
+    const r = await fetch(evil, { redirect: "manual" });
+    expect(r.status).toBe(303);
+    expect(r.headers.get("location")).toMatch(/\/$/);
+    expect(r.headers.get("location")).not.toContain("evil");
   }, 240_000);
 });

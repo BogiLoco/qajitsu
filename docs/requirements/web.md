@@ -97,7 +97,7 @@ The tester can look inside a run when they want to; by default the progress view
 - [ ] AC7: Pause, next step and a slower pace are buttons for a run of one case and for an exploratory session: next
       step works as `--step`, the slower pace waits between steps (`--slow-mo` stays a delay per browser action set at
       launch); a run of several cases offers pause before the next case and cancel.
-- [ ] AC8: `qj watch` opens the console's live view of the run instead of a server of its own; live results stay labelled preliminary until the
+- [x] AC8: `qj watch` opens the console's live view of the run instead of a server of its own; live results stay labelled preliminary until the
       verdict is computed, and a stopped or stalled run is shown as stopped, never as passed (REQ-OBS-09).
 
 ### REQ-WEB-06 · Environment management screen
