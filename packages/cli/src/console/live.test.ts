@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createDemoPipeline } from "../../../../tests/support/cli-pipeline.js";
 import { startConsole } from "./server.js";
 import { readRunVerdict } from "./verdict-view.js";
+import { liveScreenshots } from "../commands/progress.js";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -98,5 +99,19 @@ describe("the console's live view of a run (REQ-WEB-05)", () => {
     await mkdir(join(s.p.runDir, "live"), { recursive: true });
     await symlink(join(s.p.home, "elsewhere.png"), join(s.p.runDir, "live", "TC-01.png"));
     expect((await s.get(`${s.base}/live/TC-01.png`)).status).toBe(404);
+  }, 300_000);
+
+  it("REQ-WEB-05/AC4 + REQ-OBS-09/AC2: a case's latest screen is served; no other file of the run is", async () => {
+    const s = await setup();
+    const live = liveScreenshots(join(s.p.runDir, "live"));
+    live("TC-01", "S1", new Uint8Array([137, 80, 78, 71]));
+    live("../run", "S1", new Uint8Array([1]));
+    await new Promise((r) => setTimeout(r, 100));
+    await writeFile(join(s.p.runDir, "live", "secret.txt"), "x");
+    const png = await s.get(`${s.base}/live/TC-01.png`);
+    expect(png.headers.get("content-type")).toBe("image/png");
+    expect(new Uint8Array(await png.arrayBuffer())).toEqual(new Uint8Array([137, 80, 78, 71]));
+    for (const path of ["live/secret.txt", "live/..%2Frun.json", "live/TC-02.png", "live/run.json"])
+      expect((await s.get(`${s.base}/${path}`)).status).toBe(404);
   }, 300_000);
 });

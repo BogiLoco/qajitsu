@@ -28,7 +28,13 @@ import {
 import { notFoundPage, page, planPage, projectsPage, runPage, runsPage, ticketsPage } from "./pages.js";
 import { actionPage, reviewPage } from "./pages-review.js";
 import { consolePlanReview } from "./review.js";
-import { consumeSigninToken, removeConsoleInfo, writeConsoleInfo, type ConsoleInfo } from "./signin.js";
+import {
+  consumeSigninToken,
+  removeConsoleInfo,
+  SIGNIN_NEXT,
+  writeConsoleInfo,
+  type ConsoleInfo,
+} from "./signin.js";
 import {
   listJobs,
   processStartOf,
@@ -734,7 +740,8 @@ export async function startConsole(options: {
       sessions.set(session, randomBytes(24).toString("base64url"));
       res.writeHead(303, {
         "set-cookie": `${cookieName}=${session}; HttpOnly; SameSite=Strict; Path=${prefix}/; Max-Age=${String(SESSION_S)}`,
-        location: `${prefix}/`,
+        // `qj watch` signs in to a run's live view; nothing else is ever a target.
+        location: `${prefix}${SIGNIN_NEXT.test(url.searchParams.get("next") ?? "") ? (url.searchParams.get("next") ?? "/") : "/"}`,
         "cache-control": "no-store",
         "referrer-policy": "no-referrer",
       });

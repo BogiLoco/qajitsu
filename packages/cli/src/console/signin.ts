@@ -94,9 +94,17 @@ export function signinFile(qjHome: string, token: string): string {
 }
 
 /** The address that signs a browser in with `token`. */
-export function signinUrl(info: ConsoleInfo, token: string): string {
-  return `http://127.0.0.1:${String(info.port)}${info.prefix}/signin?token=${encodeURIComponent(token)}`;
+export function signinUrl(info: ConsoleInfo, token: string, next?: string): string {
+  const after = next !== undefined && SIGNIN_NEXT.test(next) ? `&next=${encodeURIComponent(next)}` : "";
+  return `http://127.0.0.1:${String(info.port)}${info.prefix}/signin?token=${encodeURIComponent(token)}${after}`;
 }
+
+/**
+ * Where a sign-in may lead (ADR-0020 decision 9): only a run's live view, so a sign-in link never redirects anywhere
+ * else.
+ */
+export const SIGNIN_NEXT =
+  /^\/p\/[a-z0-9][a-z0-9_-]{0,63}\/t\/[A-Z][A-Z0-9_]{0,19}-\d{1,9}\/r\/\d{8}-\d{4}-[a-z0-9]{4}\/live$/;
 
 /** A second hash of the token, kept inside its file: a file renamed to another token's name no longer matches. */
 const proof = (token: string): string =>

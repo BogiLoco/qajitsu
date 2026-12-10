@@ -1781,11 +1781,12 @@ export function createProgram(version: string, io: ProgramIO): Command {
 
   program
     .command("watch")
-    .description("Watch a run in the browser while it runs: cases, current step, latest screenshot")
+    .description(
+      "Open a run's live view in the running console: cases, current step, latest screen (a one-time sign-in address)",
+    )
     .argument("<ticket>", "Jira key, e.g. SHOP-482")
     .option("--run <id>", "run id (default: latest run of the ticket)")
-    .option("--port <n>", "port on 127.0.0.1 (default: a free one)")
-    .action((ticket: string, options: { run?: string; port?: string }) =>
+    .action((ticket: string, options: { run?: string }) =>
       withPorts((ports) => runWatch(ticket, options, commandIO, ports))(),
     );
 
