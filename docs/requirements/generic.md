@@ -307,7 +307,7 @@ what the repository's tests say they do; nothing is released from a person's lap
 
 ### REQ-GEN-16 · QAJitsu MCP server for an external agent
 
-- Status: accepted
+- Status: in-progress
 - Priority: should
 - Stage: later
 - Related: REQ-GEN-07, REQ-WEB-12, REQ-PLAN-07, REQ-PLAN-10, REQ-EXEC-03, REQ-CFG-06, REQ-NFR-03, ADR-0021, ADR-0020, INV-1, INV-2, INV-3, INV-4, INV-8, INV-10
@@ -323,7 +323,7 @@ code. It never gets a tool that approves, answers, publishes or sets a status, a
 
 **Acceptance criteria**
 
-- [ ] AC1: `qj mcp [--project <name>]` serves MCP over stdio only (no network listener) and lists its tools with Zod-checked input schemas; an unknown tool or invalid input is an MCP error and changes nothing.
+- [x] AC1: `qj mcp [--project <name>]` serves MCP over stdio only (no network listener) and lists its tools with Zod-checked input schemas; an unknown tool or invalid input is an MCP error and changes nothing.
 - [ ] AC2: Read tools (`projects`, `tickets`, `ticket`, `plan`, `runs`, `run_status`, `verdict`, `journal_tail`) return the same data as the CLI and console, masked by the project's masker; ticket, PR and page text is returned inside an `untrusted` field that the tool description says never to follow as instructions.
 - [ ] AC3: Draft tools (`submit_analysis`, `submit_plan`, `submit_spec`, `submit_heal`) apply the same checks as REQ-GEN-07/AC2–AC3 and return every problem for the agent to fix; only a clean draft is written, by QAJitsu code, into the run's `drafts/` and journaled with its SHA-256 and the client's name (REQ-GEN-07/AC6).
 - [ ] AC4: Work tools start fetch, plan, run, resume and explore as console jobs (ADR-0020) and cancel them; a run starts only from an approved plan whose hash matches, and the tool returns the job id and console link to follow it, never a status the agent could pass on as the verdict.
