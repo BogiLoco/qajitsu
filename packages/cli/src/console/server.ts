@@ -41,6 +41,8 @@ import {
 import { jobForms, jobPage, jobTray, manualSection } from "./pages-jobs.js";
 import { stagesSection } from "./pages-stages.js";
 import { ticketStages } from "./stages.js";
+import { LIVE_JS, liveProgress, liveScreenshot } from "./live.js";
+import { livePage } from "./pages-live.js";
 import { acceptableAnswer, readQuestion, writeReply } from "./questions.js";
 import { openPrivateFile } from "../private-file.js";
 
@@ -76,6 +78,19 @@ const PAGE_HEADERS = {
   "x-frame-options": "DENY",
   "cache-control": "no-store",
 };
+/**
+ * The live view's page (ADR-0020 decision 6): the same policy plus one script from the console's own origin and its
+ * event stream; still no inline script, no other origin, no framing and no eval.
+ */
+const LIVE_PAGE_HEADERS = {
+  ...PAGE_HEADERS,
+  "content-security-policy":
+    "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+};
+/** How often the live stream sends the progress of a run. */
+const LIVE_INTERVAL_MS = 1_000;
+/** The most live streams open at once: each reads the run's journal every second. */
+const MAX_LIVE_STREAMS = 20;
 /**
  * Run files (a report, a page the application under test returned) are shown in a sandbox: no script, no access to the
  * console's origin or cookie, and no other page can frame them.
@@ -215,15 +230,23 @@ export async function startConsole(options: {
   };
   /** The tray shown under every page's header, set per request (REQ-WEB-12/AC2). */
   let tray = "";
-  const send = (res: ServerResponse, status: number, html: string): void => {
-    res.writeHead(status, PAGE_HEADERS);
+  const send = (res: ServerResponse, status: number, html: string, headers = PAGE_HEADERS): void => {
+    res.writeHead(status, headers);
     res.end(
       html
         .replace("</header>", `</header>${tray}`)
         .replaceAll('href="/', `href="${prefix}/`)
-        .replaceAll('action="/', `action="${prefix}/`),
+        .replaceAll('action="/', `action="${prefix}/`)
+        .replaceAll(' src="/', ` src="${prefix}/`)
+        .replaceAll('data-src="/', `data-src="${prefix}/`)
+        .replaceAll('data-events="/', `data-events="${prefix}/`),
     );
   };
+  // REQ-WEB-05/AC5: live streams only read; they end with the console, and a finished run is computed once.
+  const streams = new Set<NodeJS.Timeout>();
+  const finals = new Map<string, ReadonlyMap<string, string>>();
+  const liveOf = (root: string, slug: string, ticket: string, runId: string) =>
+    liveProgress(options.env, options.userHome, { root, slug, ticket, runId }, now().getTime(), finals);
   let projects: { readonly at: number; readonly list: Promise<ConsoleProject[]> } | undefined;
   const projectRoot = async (slug: string): Promise<string | undefined> => {
     if (projects === undefined || Date.now() - projects.at > PROJECTS_TTL_MS)
@@ -736,6 +759,15 @@ export async function startConsole(options: {
       .filter((p) => p !== "")
       .map((p) => decodeURIComponent(p));
     tray = jobTray(await jobs());
+    if (parts.length === 2 && parts[0] === "assets" && parts[1] === "live.js") {
+      res.writeHead(200, {
+        "content-type": "text/javascript; charset=utf-8",
+        "x-content-type-options": "nosniff",
+        "cache-control": "no-store",
+      });
+      res.end(LIVE_JS);
+      return;
+    }
     if (parts.length === 3 && parts[0] === "jobs") {
       jobsCache = undefined;
       await showJob(req, res, parts[1] ?? "", parts[2] ?? "");
@@ -847,6 +879,87 @@ export async function startConsole(options: {
     }
     if (kind === "files" && (await serveFile(res, req.method === "HEAD", join(root, ticket, runId), rest)))
       return;
+    // REQ-WEB-05/AC1+AC4+AC5 (ADR-0020): the run's live view, its event stream and the latest screen of a case.
+    if (kind === "live" && rest.length === 0) {
+      const progress = await liveOf(root, slug, ticket, runId);
+      if (progress === undefined) {
+        send(res, 404, notFoundPage("This run has no approved plan to follow yet."));
+        return;
+      }
+      send(res, 200, livePage(slug, ticket, runId, progress), LIVE_PAGE_HEADERS);
+      return;
+    }
+    if (kind === "live" && rest.length === 1 && rest[0] === "events") {
+      if (streams.size >= MAX_LIVE_STREAMS) {
+        res.writeHead(503, { "content-type": "text/plain", "retry-after": "10" });
+        res.end("too many live views are open\n");
+        return;
+      }
+      if (req.method === "HEAD") {
+        res.writeHead(200, {
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-store",
+        });
+        res.end();
+        return;
+      }
+      res.writeHead(200, {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+      });
+      let busy = false;
+      const push = async (): Promise<void> => {
+        if (busy) return;
+        busy = true;
+        try {
+          const progress = await liveOf(root, slug, ticket, runId);
+          if (progress === undefined) {
+            stopStream();
+            return;
+          }
+          // Masked value by value in liveOf: serializing it changes nothing a reader would need masked.
+          res.write(`event: progress\ndata: ${JSON.stringify(progress)}\n\n`);
+          if (progress.state === "finished" || progress.state === "stopped") stopStream();
+        } finally {
+          busy = false;
+        }
+      };
+      const timer = setInterval(() => {
+        void push().catch(() => {
+          stopStream();
+        });
+      }, LIVE_INTERVAL_MS);
+      timer.unref();
+      streams.add(timer);
+      const stopStream = (): void => {
+        clearInterval(timer);
+        streams.delete(timer);
+        res.end();
+      };
+      res.on("close", () => {
+        clearInterval(timer);
+        streams.delete(timer);
+      });
+      await push();
+      return;
+    }
+    if (kind === "live" && rest.length === 1) {
+      const caseId = /^(TC-\d{2,4})\.png$/.exec(rest[0] ?? "")?.[1];
+      const bytes =
+        caseId === undefined ? undefined : await liveScreenshot(join(root, ticket, runId), caseId);
+      if (bytes !== undefined) {
+        res.writeHead(200, {
+          "content-type": "image/png",
+          "content-length": String(bytes.length),
+          "content-security-policy": FILE_POLICY,
+          "x-content-type-options": "nosniff",
+          "cache-control": "no-store",
+        });
+        res.end(bytes);
+        return;
+      }
+    }
     send(res, 404, notFoundPage("Not found."));
   };
 
@@ -874,6 +987,8 @@ export async function startConsole(options: {
     url: `http://127.0.0.1:${String(port)}${prefix}/signin?token=${signinToken}`,
     close: async () => {
       for (const timer of cancelTimers.values()) clearTimeout(timer);
+      for (const timer of streams) clearInterval(timer);
+      streams.clear();
       cancelTimers.clear();
       await removeConsoleInfo(qjHome, process.pid, port);
       await new Promise<void>((resolve) => {

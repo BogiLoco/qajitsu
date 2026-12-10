@@ -1027,7 +1027,12 @@ page. What the CLI asks a person becomes a form: a job waiting for an answer sho
 preview, the bug and similar open bugs) with the answers it takes (Publish / Do not publish; Create, Link to a key or
 Skip), and only the question the job waits on is answered. Publish and bugs start from the ticket's page as jobs that
 always ask first (never `--auto-publish` or `--yes`). A run waiting for a manual step shows it on the run's page with
-Passed and Failed and a note, which runs `qajitsu answer` as the person who started the console. A job's state describes its process; results and statuses stay on the run's pages. Starting the
+Passed and Failed and a note, which runs `qajitsu answer` as the person who started the console. A run's page links its
+live view (REQ-WEB-05): every case with its state, the step running now, the outcome (labelled preliminary until the run
+has computed its statuses, which come from the verdict computed from its files) and the latest masked screen of web and
+mobile cases, with a details panel closed by default. It follows the run over Server-Sent Events with the console's one
+script (`assets/live.js`, from its own origin; the page allows no other script) and refreshes itself without it.
+Watching reads only; it changes nothing in the run. A job's state describes its process; results and statuses stay on the run's pages. Starting the
 same work twice, a run another process holds, or more jobs than the machine allows (two that drive a browser or a
 device, six in all by default) is refused with the reason, never queued.
 
