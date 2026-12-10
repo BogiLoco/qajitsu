@@ -1,8 +1,9 @@
+import { assertLedgerTrusted } from "../budget-admission.js";
 import { httpCredentialsFor, testHeadersFor } from "../http-auth.js";
 import { extractDownloadText, readFixture } from "../web-files.js";
 import { warnStageBudgets } from "../timing.js";
 import type { KnowledgePorts } from "./knowledge.js";
-import { runUsage, saveRunUsage } from "../run-usage.js";
+import { runUsage, saveActiveTime, saveRunUsage, scopeMinutesStop } from "../run-usage.js";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { compareDeployedSha, createRemoteEnvProvider } from "@qajitsu/adapter-env-remote";
@@ -46,6 +47,7 @@ import {
   type WebBrowser,
   type WebCombination,
 } from "@qajitsu/core";
+import { idleCancelWatch, watchCancel, type CancelWatch } from "./cancel-watch.js";
 import { createMasker } from "@qajitsu/steps";
 import {
   checkApprovalRecords,
@@ -500,9 +502,10 @@ export async function runRun(
   io: CommandIO,
   ports: RuntimePorts & ModelPorts & RunPorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   const startedAt = ports.now().getTime();
   let release: (() => Promise<void>) | undefined;
+  let opened: RunSession | undefined;
   let messages: RunMessages | undefined;
   let stopOnInterrupt: (() => Promise<void>) | undefined;
   // REQ-CFG-05/AC2: an interrupt still stops the environment and deletes the generated .env files.
@@ -525,8 +528,12 @@ export async function runRun(
   const signals = ports.signals ?? process;
   signals.on("SIGINT", onSignal);
   signals.on("SIGTERM", onSignal);
+  let cancelWatch: CancelWatch = idleCancelWatch;
   try {
     const session = await openSession(rawKey, options.run, io.cwd, ports, masker);
+    // REQ-FLOW-06/AC2: no spending on a ledger the journals do not prove.
+    await assertLedgerTrusted(session);
+    opened = session;
     const { ws, events, project } = session;
     if (ws.record.data["results"] !== undefined) {
       throw new ConfigError(
@@ -537,6 +544,9 @@ export async function runRun(
         {},
       );
     }
+    // REQ-WEB-12/AC4 (ADR-0020): a person's control/cancel.json stops the run; the cancel goes to the journal at once,
+    // and the run's last check (before its verdict) sees one that came late. A finished run is never watched.
+    cancelWatch = watchCancel(ws, events, ports.now);
     // `--keep` also keeps the cases' test data (REQ-EXEC-53/AC1), so it applies to any environment.
     if (!options.build && (options.set ?? []).length > 0)
       throw new ConfigError("BUILD_OPTION_WITHOUT_BUILD", "--set applies to --build runs only.", {});
@@ -612,7 +622,7 @@ export async function runRun(
     }
     // REQ-VER-24: when the specs only wait for a person, stop before an environment is built for nothing.
     if (
-      !io.ask &&
+      (!io.ask || io.mode === "job") &&
       ws.record.data["regression"] === undefined &&
       specReviewOn(
         project.config.spec_review,
@@ -800,6 +810,7 @@ export async function runRun(
             sequential: options.sequential === true,
             reviewSpecs: options.reviewSpecs === true,
             keep: options.keep === true,
+            cancel: cancelWatch.cancel,
           });
           if (pending.length > 0)
             io.write(`Rejected spec files (not in the approved plan or misplaced): ${pending.join(", ")}\n`);
@@ -809,11 +820,17 @@ export async function runRun(
             ws.record.data["regression"] === undefined ? await auditRun(session, ports.now) : undefined;
           if (audit?.status === "failed")
             io.writeError(`Auditor did not complete (${audit.mode}): ${audit.error}\n`);
+          if (audit?.status === "queued")
+            io.write(
+              `Audit queued in batch ${audit.batch.id} (${audit.model}, batch price); its PASSED cases stay NEEDS_REVIEW until qajitsu audit collect ${ws.ticket} --run ${ws.runId} collects it.\n`,
+            );
         }
         teardownDue = true;
       }
     }
 
+    // A cancel that came after the last poll is journaled now, before any verdict, seal, certificate or anchor.
+    await cancelWatch.settle();
     // Statuses, gates and reports: computed by code only, from the files on disk (invariants 1, 6, 7).
     let verdict = await computeVerdict(session, ports.now);
     await writeReports(session, verdict);
@@ -886,12 +903,19 @@ export async function runRun(
     verdict = await computeVerdict(session, ports.now);
     await writeReports(session, verdict);
     await sealRun(session);
-    if (ws.record.data["bench"] === undefined) {
+    // No certificate for a cancelled run: the watch's abort, or the gate, which also reads the person's cancel file.
+    if (
+      cancelWatch.cancel.signal.aborted ||
+      verdict.gates.some((g) => g.gate === "run-not-cancelled" && !g.ok)
+    )
+      io.write("No certificate: the run was cancelled.\n");
+    else if (ws.record.data["bench"] === undefined) {
       const certified = await issueCertificate(session, ports.now, certifiedVerdict(verdict), ports.fetch);
       if (certified.status === "issued")
         io.write(
           `${[...certificateLines(certified.certificate), ...(certified.timestamp ? [certified.timestamp] : []), ...(certified.archived ? [certified.archived] : [])].join("\n")}\n`,
         );
+      if (certified.status === "pending") io.write(`No certificate yet: ${certified.reason}.\n`);
       if (certified.status === "gaps")
         io.writeError(
           `Warning: no certificate, the audit trail has ${String(certified.gaps.length)} gap(s):\n${certified.gaps
@@ -943,8 +967,16 @@ export async function runRun(
     await stopOnInterrupt?.().catch(() => undefined);
     return 3;
   } finally {
+    await cancelWatch.settle();
     signals.off("SIGINT", onSignal);
     signals.off("SIGTERM", onSignal);
+    // REQ-FLOW-06/AC2: the command's active time goes to the spend ledger, however the run ended.
+    if (opened)
+      await saveActiveTime(opened, "run", ports.now).catch((error: unknown) => {
+        io.writeError(
+          `Warning: the run's active time was not added to the spend ledger: ${error instanceof Error ? error.message : String(error)}\n`,
+        );
+      });
     // REQ-ENV-08/AC5: the run's inboxes are deleted when it ends, whatever the result.
     const problems = (await messages?.deleteAll().catch(() => ["inbox cleanup failed"])) ?? [];
     for (const p of problems) io.writeError(`Warning: an inbox was not deleted: ${p}\n`);
@@ -979,6 +1011,8 @@ async function executeCases(
     readonly reviewSpecs?: boolean | undefined;
     /** `--keep`: containers and worktrees of a build, and the cases' test data (REQ-EXEC-53/AC1). */
     readonly keep?: boolean | undefined;
+    /** A person's cancel (REQ-WEB-12/AC4, ADR-0020). */
+    readonly cancel?: { readonly signal: AbortSignal; readonly reason: () => string } | undefined;
   } = {
     build: false,
     onDevice: () => undefined,
@@ -1034,10 +1068,12 @@ async function executeCases(
   // REQ-PLAN-08/AC3: the run's budget; remaining cases are NOT_RUN with the reason once a limit is reached.
   const budget = project.config.budget;
   const startedAt = run.startedAt ?? ports.now().getTime();
+  // REQ-FLOW-06/AC5: the ticket's and the month's active minutes are checked before each case too.
+  const scopeStop = await scopeMinutesStop(session, ports.now);
   const timeStop = (): string | undefined =>
     budget.max_minutes !== undefined && ports.now().getTime() - startedAt >= budget.max_minutes * 60_000
       ? `the run's time budget (${String(budget.max_minutes)} min) was reached`
-      : undefined;
+      : scopeStop();
   // The author writes the specs of the given cases; `notes` are a reviewer's reasons (REQ-VER-24/AC3).
   const writeSpecs = async (cases: Plan["cases"], notes?: ReadonlyMap<string, string>) => {
     const analysis = AnalysisSchema.parse(JSON.parse(await readFile(ws.path("analysis.json"), "utf8")));
@@ -1072,6 +1108,7 @@ async function executeCases(
       analysis,
       Object.keys(env.profile.accounts),
       () =>
+        (run.cancel?.signal.aborted === true ? run.cancel.reason() : undefined) ??
         timeStop() ??
         (budget.max_cost_usd !== undefined && usage.costUsd >= budget.max_cost_usd
           ? `the run's cost budget ($${budget.max_cost_usd.toFixed(2)}) was reached`
@@ -1117,18 +1154,25 @@ async function executeCases(
       (await readRunHistory(rootOf(project, ports), ws.runId)).runs,
     );
   if (reviewing && specs.size > 0) {
-    const review = await reviewSpecs(session, plan, specs, io, {
-      user: run.user ?? "unknown",
-      now: ports.now,
-      rewrite: async (caseId, reason) => {
-        const planCase = plan.cases.find((c) => c.id === caseId);
-        if (!planCase) return undefined;
-        const [written] = await writeSpecs([planCase], new Map([[caseId, reason]]));
-        if (written?.file === undefined) return undefined;
-        const problems = await checkSpec(await readFile(written.file, "utf8"), caseId, plan, specChecks);
-        return problems.length === 0 ? written.file : undefined;
+    // A console job never asks spec by spec: the spec review waits for a person in the console (REQ-VER-24).
+    const review = await reviewSpecs(
+      session,
+      plan,
+      specs,
+      io.mode === "job" ? { ...io, ask: undefined } : io,
+      {
+        user: run.user ?? "unknown",
+        now: ports.now,
+        rewrite: async (caseId, reason) => {
+          const planCase = plan.cases.find((c) => c.id === caseId);
+          if (!planCase) return undefined;
+          const [written] = await writeSpecs([planCase], new Map([[caseId, reason]]));
+          if (written?.file === undefined) return undefined;
+          const problems = await checkSpec(await readFile(written.file, "utf8"), caseId, plan, specChecks);
+          return problems.length === 0 ? written.file : undefined;
+        },
       },
-    });
+    );
     if (review.waiting.length > 0)
       throw specReviewPending(ws.ticket, review.waiting, new Map([...blocked, ...review.blocked]));
     for (const caseId of [...specs.keys()]) if (!review.accepted.has(caseId)) specs.delete(caseId);
@@ -1249,9 +1293,11 @@ async function executeCases(
     manual: createManualPrompter(session, io, {
       user: run.user ?? "unknown",
       timeoutMs: project.config.manual.timeout_s * 1000,
+      ...(run.cancel ? { signal: run.cancel.signal } : {}),
     }),
     manualTimeoutMs: project.config.manual.timeout_s * 1000,
     stopReason: timeStop,
+    ...(run.cancel ? { cancel: run.cancel } : {}),
     ...(run.messages ? { messages: run.messages.forCase } : {}),
     visual: visualFor(primaryVariant),
     // REQ-EXEC-38: uploads read the project's fixtures; downloads are read by trusted code; REQ-EXEC-56: test hook.
@@ -1458,7 +1504,9 @@ async function executeCases(
   );
   if (!together) await matrix(1)();
   // REQ-VER-09: the canary re-runs one PASSED case with an inverted expectation; it must fail.
-  if (project.config.verification.canary) await runCanary(session, plan, ran, specs, base);
+  // A cancelled run has no canary: its re-run would be cut short and prove nothing (REQ-WEB-12/AC4).
+  if (project.config.verification.canary && run.cancel?.signal.aborted !== true)
+    await runCanary(session, plan, ran, specs, { ...base, cancel: undefined });
   for (const [id, r] of mobileRan) ran.set(id, r);
   for (const [id, r] of ran) results.set(id, r);
   await runLocales(session, plan, {

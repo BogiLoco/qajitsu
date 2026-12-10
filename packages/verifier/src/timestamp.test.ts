@@ -27,6 +27,8 @@ describe("RFC 3161 timestamps (REQ-VER-17)", () => {
     expect(Buffer.from(node.children[1]?.children[1]?.value ?? []).equals(digest)).toBe(true);
     expect(req.length).toBeLessThan(80);
     expect(() => timestampRequest(Buffer.alloc(20), nonce)).toThrow("32 bytes");
+    // certReq: the TSA is asked to carry its certificate, so the token can be checked offline.
+    expect(node.children[3]?.value).toEqual(Buffer.from([0xff]));
   });
 
   it("REQ-VER-17/AC3: a token of a trusted TSA for this digest is valid and trusted, with its time", () => {
@@ -111,6 +113,14 @@ describe("RFC 3161 timestamps (REQ-VER-17)", () => {
       "the TSA's signature does not verify with any certificate in the token",
     ]);
     expect(checkTimestampToken(token({ junkCert: true }), digest, { trusted: ca }).ok).toBe(true);
+    // A chain the token carries is only trusted when it ends at a certificate the checker trusts.
+    const stranger = [new X509Certificate(createFakeTsa().caPem)];
+    expect(
+      checkTimestampToken(token({ intermediate: "valid" }), digest, { trusted: stranger }),
+    ).toMatchObject({
+      ok: true,
+      trusted: false,
+    });
   });
 
   it("REQ-VER-17/AC3: every part of a token that is missing or unsupported is named", () => {
@@ -216,5 +226,85 @@ describe("RFC 3161 timestamps (REQ-VER-17)", () => {
       "unsupported signature algorithm ",
     ]);
     expect(parseTimestampResponse(der.seq()).status).toBe(-1);
+  });
+
+  it("REQ-VER-17/AC3: the stamped time must fall inside every certificate's validity, ends included", () => {
+    const tsa = createFakeTsa();
+    const ca = [new X509Certificate(tsa.caPem)];
+    const check = (o: Parameters<typeof tsa.stamp>[1]) =>
+      checkTimestampToken(
+        parseTimestampResponse(tsa.stamp(timestampRequest(digest, nonce), o)).token ?? Buffer.alloc(0),
+        digest,
+        { trusted: ca, nonce },
+      );
+    const outside = "the signing certificate was not valid at the stamped time";
+    expect(check({ genTime: tsa.from })).toMatchObject({ ok: true, trusted: true });
+    expect(check({ genTime: tsa.to })).toMatchObject({ ok: true, trusted: true });
+    expect(check({ genTime: new Date(tsa.from.getTime() - 1000) }).problems).toEqual([outside]);
+    expect(check({ genTime: new Date(tsa.to.getTime() + 1000) }).problems).toEqual([outside]);
+    // The intermediate counts at both ends of its validity as well.
+    expect(check({ genTime: tsa.from, intermediate: "valid" })).toMatchObject({ ok: true, trusted: true });
+    expect(check({ genTime: tsa.to, intermediate: "valid" })).toMatchObject({ ok: true, trusted: true });
+    expect(check({ intermediate: "future" })).toMatchObject({ ok: true, trusted: false });
+  });
+
+  it("REQ-VER-17/AC3: a refused token is never trusted; a valid one names its serial and its TSA", () => {
+    const s = stamped({ wrongKey: true });
+    expect(
+      checkTimestampToken(s.response.token ?? Buffer.alloc(0), digest, { trusted: s.trusted }),
+    ).toMatchObject({
+      ok: false,
+      trusted: false,
+    });
+    const good = stamped();
+    const check = checkTimestampToken(good.response.token ?? Buffer.alloc(0), digest, {
+      trusted: good.trusted,
+    });
+    expect(check.serial).toMatch(/^[0-9a-f]+$/);
+    expect(check.tsa).toBe(new X509Certificate(good.tsa.tsaPem).subject.replace(/\n/g, ", "));
+  });
+
+  it("REQ-VER-17/AC3: ECDSA with SHA-384 and SHA-512 verify; the nonce compares as a number", () => {
+    for (const sigAlg of [OID.ecdsaSha384, OID.ecdsaSha512]) {
+      const s = stamped({ sigAlg });
+      expect(
+        checkTimestampToken(s.response.token ?? Buffer.alloc(0), digest, { trusted: s.trusted }),
+      ).toMatchObject({
+        ok: true,
+        trusted: true,
+      });
+    }
+    const tsa = createFakeTsa();
+    const answered = (asked: string, answer?: string) =>
+      checkTimestampToken(
+        parseTimestampResponse(
+          tsa.stamp(
+            timestampRequest(digest, Buffer.from(asked, "hex")),
+            answer ? { nonce: Buffer.from(answer, "hex") } : {},
+          ),
+        ).token ?? Buffer.alloc(0),
+        digest,
+        { nonce: Buffer.from(asked, "hex") },
+      ).problems;
+    // Leading zero bytes are not part of the number; zeros inside it are.
+    expect(answered("0000ff01")).toEqual([]);
+    expect(answered("0102", "010002")).toEqual(["the token does not answer this request (nonce)"]);
+  });
+
+  it("REQ-VER-17/AC5: a response's status texts are joined; a token counts only when granted", () => {
+    const token = der.seq(der.int(5));
+    const response = (status: number, texts: string[]) =>
+      parseTimestampResponse(
+        der.seq(
+          der.seq(
+            der.int(status),
+            ...(texts.length > 0 ? [der.seq(...texts.map((t) => der.node(0x0c, Buffer.from(t))))] : []),
+          ),
+          token,
+        ),
+      );
+    expect(response(0, [])).toStrictEqual({ status: 0, token });
+    expect(response(1, ["clock adjusted"])).toStrictEqual({ status: 1, statusText: "clock adjusted", token });
+    expect(response(2, ["bad", "policy"])).toStrictEqual({ status: 2, statusText: "bad; policy" });
   });
 });

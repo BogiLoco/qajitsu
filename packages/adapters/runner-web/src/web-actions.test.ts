@@ -26,9 +26,10 @@ const spec = (ticket: string, id: string) =>
   fileURLToPath(new URL(`../../../../fixtures/specs/${ticket.toLowerCase()}/${id}.spec.ts`, import.meta.url));
 
 const cleanups: (() => Promise<void>)[] = [];
-// Closing browsers can take longer than the default 10 s hook limit when the whole suite runs in parallel.
+// Closing browsers can take longer than the default 10 s hook limit when the whole suite runs in parallel. Last opened,
+// first closed: a browser goes before the server it talks to, which would otherwise wait for its open connections.
 afterEach(async () => {
-  for (const c of cleanups.splice(0)) await c();
+  for (const c of cleanups.splice(0).reverse()) await c();
 }, 30_000);
 
 const attempt = async (
@@ -246,11 +247,12 @@ describe("web actions (REQ-EXEC-38, REQ-EXEC-39, REQ-EXEC-40, REQ-EXEC-56)", () 
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     cleanups.push(
       () =>
-        new Promise((done) =>
+        new Promise((done) => {
+          server.closeAllConnections();
           server.close(() => {
             done();
-          }),
-        ),
+          });
+        }),
     );
     const address = server.address();
     const origin = `http://127.0.0.1:${String(typeof address === "object" && address ? address.port : 0)}`;
@@ -326,11 +328,12 @@ describe("web actions (REQ-EXEC-38, REQ-EXEC-39, REQ-EXEC-40, REQ-EXEC-56)", () 
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     cleanups.push(
       () =>
-        new Promise((done) =>
+        new Promise((done) => {
+          server.closeAllConnections();
           server.close(() => {
             done();
-          }),
-        ),
+          });
+        }),
     );
     const address = server.address();
     const origin = `http://127.0.0.1:${String(typeof address === "object" && address ? address.port : 0)}`;
@@ -446,6 +449,7 @@ describe("web actions (REQ-EXEC-38, REQ-EXEC-39, REQ-EXEC-40, REQ-EXEC-56)", () 
         }),
       () =>
         new Promise<void>((done) => {
+          app.closeAllConnections();
           app.close(() => {
             done();
           });
@@ -487,6 +491,8 @@ describe("web actions (REQ-EXEC-38, REQ-EXEC-39, REQ-EXEC-40, REQ-EXEC-56)", () 
       expect(r.record.browser).toMatchObject({ name: "chrome" });
       expect(r.record.browser?.version).toMatch(/^\d+\.\d+/);
     },
+    // Starting the real Google Chrome takes 4 s alone and more than 30 s while the whole suite starts browsers at once.
+    90_000,
   );
 
   it("REQ-EVD-09/AC1: the driver sees every request of the page: errors, allowlist refusals and login redirects", async () => {
@@ -511,6 +517,7 @@ describe("web actions (REQ-EXEC-38, REQ-EXEC-39, REQ-EXEC-40, REQ-EXEC-56)", () 
     cleanups.push(
       () =>
         new Promise<void>((done) => {
+          app.closeAllConnections();
           app.close(() => {
             done();
           });
@@ -557,6 +564,7 @@ describe("web actions (REQ-EXEC-38, REQ-EXEC-39, REQ-EXEC-40, REQ-EXEC-56)", () 
     cleanups.push(
       () =>
         new Promise<void>((done) => {
+          app.closeAllConnections();
           app.close(() => {
             done();
           });
@@ -725,6 +733,7 @@ describe("web actions (REQ-EXEC-38, REQ-EXEC-39, REQ-EXEC-40, REQ-EXEC-56)", () 
           cleanups.push(
             () =>
               new Promise<void>((closed) => {
+                server.closeAllConnections();
                 server.close(() => {
                   closed();
                 });

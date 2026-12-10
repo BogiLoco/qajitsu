@@ -1,0 +1,16 @@
+{
+  "key": "SELF-2",
+  "type": "Story",
+  "status": "Ready for QA",
+  "summary": "Cancel a job from the console",
+  "description": "As a person who orchestrates testing I want to stop work I started from the browser.",
+  "acceptanceCriteria": [
+    "A running job's page has a Cancel button.",
+    "Cancel stops the job's process; the job never reads as ended well."
+  ],
+  "labels": ["console", "self-test"],
+  "components": ["console"],
+  "links": { "pullRequests": [] },
+  "attachments": [],
+  "comments": []
+}

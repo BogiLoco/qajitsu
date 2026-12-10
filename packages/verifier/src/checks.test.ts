@@ -57,6 +57,31 @@ describe("auditor and canary checks (REQ-VER-06, REQ-VER-09, invariant 5)", () =
     });
   });
 
+  it("REQ-VER-06/AC4 + INV-5: a queued audit makes every PASSED NEEDS_REVIEW in both modes and raises nothing", () => {
+    for (const mode of ["optional", "required"] as const) {
+      const queued: AuditRecord = {
+        schema: 1,
+        status: "queued",
+        mode,
+        model: "claude/haiku",
+        sameModelAsAuthor: false,
+        passed: ["TC-01"],
+        batch: { version: 2, id: "msgbatch_fictional", provider: "anthropic.batch" },
+        submittedAt: "2026-11-18T10:00:00.000Z",
+        requestSha256: "a".repeat(64),
+        resultsSha256: "c".repeat(64),
+      };
+      const checked = applyVerificationChecks(all, queued);
+      for (const [i, c] of checked.entries()) {
+        const before = all[i]?.status;
+        expect(c.status, mode).toBe(before === "PASSED" ? "NEEDS_REVIEW" : before);
+      }
+      expect(checked.find((c) => c.downgradedBy)?.downgradedBy).toBe(
+        "audit pending: batch msgbatch_fictional of claude/haiku, queued 2026-11-18T10:00:00.000Z",
+      );
+    }
+  });
+
   it("REQ-VER-09/AC2: a canary that passes makes every PASSED NEEDS_REVIEW; a caught canary changes nothing", () => {
     expect(applyVerificationChecks(all, undefined, canary(true)).map((c) => c.status)).toEqual([
       ...TEST_STATUSES,
@@ -95,6 +120,37 @@ describe("auditor and canary checks (REQ-VER-06, REQ-VER-09, invariant 5)", () =
     ]);
     expect(checked.filter((c) => !c.downgradedBy).map((c) => c.status)).toEqual(
       all.filter((c) => c.status !== "PASSED").map((c) => c.status),
+    );
+  });
+});
+
+describe("which record downgrades which case (REQ-VER-06)", () => {
+  it("REQ-VER-06/AC2: a weak finding downgrades only its own case", () => {
+    const audit = done([
+      { caseId: "TC-02", weak: true, reason: "screenshot shows an error" },
+      { caseId: "TC-01", weak: false, reason: "fine" },
+    ]);
+    expect(
+      applyVerificationChecks(
+        [
+          { caseId: "TC-01", status: "PASSED" },
+          { caseId: "TC-02", status: "PASSED" },
+        ],
+        audit,
+      ),
+    ).toEqual([
+      { caseId: "TC-01", status: "PASSED" },
+      { caseId: "TC-02", status: "NEEDS_REVIEW", downgradedBy: "auditor: screenshot shows an error" },
+    ]);
+  });
+
+  it("REQ-VER-06 + REQ-VER-09: every untrustworthy record is named", () => {
+    const [checked] = applyVerificationChecks([{ caseId: "TC-01", status: "PASSED" }], undefined, undefined, [
+      "checks/audit.json is missing",
+      "checks/canary.json changed",
+    ]);
+    expect(checked?.downgradedBy).toBe(
+      "verification records not trustworthy: checks/audit.json is missing; checks/canary.json changed",
     );
   });
 });

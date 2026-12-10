@@ -44,7 +44,7 @@ export async function runEnvCheck(
   io: CommandIO,
   ports: RuntimePorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     const project = await loadProject(io.cwd, ports.project);
     const resolveSecret = createCliSecretResolver(project, ports, masker);
@@ -123,7 +123,7 @@ export async function runEnvRender(
   io: CommandIO,
   ports: RuntimePorts & ModelPorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     const session = await openSession(rawKey, options.run, io.cwd, ports, masker);
     const recorded = (session.ws.record.data["build"] as { ports?: Record<string, number> } | undefined)
@@ -171,7 +171,7 @@ export async function runEnvUp(
   io: CommandIO,
   ports: RuntimePorts & ModelPorts & RunPorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   const signals = ports.signals ?? process;
   let stopRequested: () => void = () => undefined;
   const onSignal = (): void => {

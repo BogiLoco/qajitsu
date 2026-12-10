@@ -9,6 +9,7 @@ import { buildAdapters, createCliSecretResolver, type RuntimePorts } from "./ada
 import { secretFileCheck, type DoctorCheck } from "./doctor.js";
 import { createCliLogger } from "./logger.js";
 import type { LoadedProject } from "./project.js";
+import { dockerClientVersion } from "./versions.js";
 import { workflowChecks, workflowFor } from "./commands/workflow.js";
 
 const exists = (path: string) =>
@@ -47,7 +48,7 @@ export async function projectChecks(
   options: { readonly online: boolean },
 ): Promise<DoctorCheck[]> {
   const checks: DoctorCheck[] = [];
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   const resolveSecret = createCliSecretResolver(project, ports, masker);
   const refs = secretRefs(project.config);
   for (const f of (await readdir(join(project.qaDir, "envs")).catch(() => [])).filter((x) =>
@@ -88,16 +89,27 @@ export async function projectChecks(
       "--format",
       "{{.Server.Version}}",
     ]);
+    const client = version ? undefined : await dockerClientVersion(ports.versionExec ?? run);
     checks.push({
       name: "docker",
       ok: version !== undefined,
       detail: version
         ? `Docker ${version}`
-        : "docker is not available (needed by --build); qj setup installs it",
+        : client
+          ? `Docker ${client} is installed but its daemon is not running (needed by --build); start Docker`
+          : "docker is not available (needed by --build); qj setup installs it",
     });
   }
 
   const mobile = project.config.mobile;
+  // Without a mobile section nothing can start a device: every mobile case would end BLOCKED.
+  if (project.config.test_types.includes("mobile") && !mobile)
+    checks.push({
+      name: "mobile",
+      ok: false,
+      detail:
+        "test_types lists mobile but .qa/qa.project.yaml has no mobile section; mobile cases would be BLOCKED (add mobile.android or mobile.ios, or remove mobile from test_types)",
+    });
   if (mobile?.android) {
     const sdk = androidSdkRoot(mobile.android.sdk_root);
     const tools = [join(sdk, "platform-tools", "adb"), join(sdk, "emulator", "emulator")];

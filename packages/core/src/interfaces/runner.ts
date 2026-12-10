@@ -235,6 +235,11 @@ export interface AttemptRequest {
   /** Values the masker must hide (session tokens, passwords). */
   readonly secrets: readonly string[];
   readonly timeoutMs: number;
+  /**
+   * Aborted when a person cancels the run (REQ-WEB-12/AC4, ADR-0020): the executor stops the attempt. Whatever it then
+   * returns, the attempt is recorded as cancelled, never as passed.
+   */
+  readonly signal?: AbortSignal;
   /** Raw session tokens per alias for the browser (never sent to the spec; REQ-CFG-07). */
   readonly sessions?: Readonly<Record<string, string>>;
   /** Cookies and storage per alias for the browser (REQ-EXEC-67/AC1), never sent to the spec. */

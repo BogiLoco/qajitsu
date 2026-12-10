@@ -1,7 +1,8 @@
+import { budgetLines } from "./budget-lines.js";
 import { annotatedFirst } from "./annotated.js";
 import { sealProblems } from "./audit-trail.js";
 import { specReviewNotes } from "./spec-review.js";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile, lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { readManifest } from "@qajitsu/adapter-evidence-local";
 import {
@@ -61,6 +62,7 @@ import {
   evaluateCases,
   evaluateRun,
   gateNoSecrets,
+  gateRunNotCancelled,
   type CaseEvaluation,
   type GateResult,
 } from "@qajitsu/verifier";
@@ -124,6 +126,8 @@ export interface RunVerdict {
   readonly observations: readonly RunObservation[];
   /** Fix verification lines for the Jira comment (REQ-VER-11/AC4); empty without `--fix-check`. */
   readonly fixCheck: readonly string[];
+  /** The budget section for the Jira comment (REQ-FLOW-06/AC8); empty when no ticket or month budget stopped work. */
+  readonly budget: readonly string[];
   /** Versions of the tools and models the run used (REQ-OBS-10); undefined for runs that did not record them. */
   readonly versions?: Readonly<Record<string, string>> | undefined;
   /** Set when no person approved the plan (REQ-PLAN-10/AC5): every report says so. */
@@ -360,8 +364,16 @@ export async function computeVerdict(
     if (!parsed.success) integrity.push(`checks/${name} is not a valid record`);
     return parsed.success ? parsed.data : undefined;
   };
-  const audit = await readChecked("audit.json", AuditRecordSchema, verification.auditor !== "off");
-  const canary = await readChecked("canary.json", CanaryRecordSchema, verification.canary);
+  // REQ-EXEC-17/AC1: a regression run calls no model, so no auditor or canary record can exist; its specs were audited
+  // when they passed and were promoted, and their hashes are checked before they run (dogfood C5). The mark is the
+  // orchestrator's, in run.json, which agents cannot write (invariant 2). A record that does exist is still checked.
+  const regression = ws.record.data["regression"] !== undefined;
+  const audit = await readChecked(
+    "audit.json",
+    AuditRecordSchema,
+    verification.auditor !== "off" && !regression,
+  );
+  const canary = await readChecked("canary.json", CanaryRecordSchema, verification.canary && !regression);
   // REQ-VER-12: hints are shown next to the results and never read by status computation (invariant 1).
   const triage = await readChecked("triage.json", TriageRecordSchema, false);
   // REQ-VER-13: hints for BLOCKED cases, shown the same way, with the next step.
@@ -405,7 +417,11 @@ export async function computeVerdict(
         ]
       : audit?.status === "failed"
         ? [`Auditor did not complete (${audit.mode}): ${audit.error}`]
-        : []),
+        : audit?.status === "queued"
+          ? [
+              `Audit pending: batch ${audit.batch.id} of ${audit.model}, queued ${audit.submittedAt}${audit.expiresAt ? `, answered by ${audit.expiresAt} at the latest` : ""}; collect it with qajitsu audit collect ${ws.ticket} --run ${ws.runId}.`,
+            ]
+          : []),
     ...integrity.map((p) => `Verification record problem: ${p}`),
     ...(canary?.status === "skipped"
       ? ["Canary skipped: no PASSED case with a structured expectation."]
@@ -481,8 +497,15 @@ export async function computeVerdict(
             : "–",
     };
   });
+  // REQ-WEB-12/AC4: a cancelled run (its journal, or the person's cancel file) never reads GO and fails its gate.
+  const cancelGate = gateRunNotCancelled(parseEventLines(journalText).events, {
+    cancelRequested: await lstat(ws.path("control", "cancel.json")).then(
+      () => true,
+      () => false,
+    ),
+  });
   // REQ-PUB-10: the release decision, computed by code from the statuses and the plan's priorities.
-  const decision = computeDecision(
+  const computedDecision = computeDecision(
     rows.map((r) => ({
       caseId: r.caseId,
       priority: plan.cases.find((p) => p.id === r.caseId)?.priority ?? "high",
@@ -490,7 +513,15 @@ export async function computeVerdict(
     })),
     session.project.config.decision,
   );
-  const decisionLine = formatDecision(decision);
+  const decision: DecisionResult = cancelGate.ok
+    ? computedDecision
+    : {
+        ...computedDecision,
+        decision: computedDecision.decision === "GO" ? "NO DECISION" : computedDecision.decision,
+      };
+  const decisionLine = cancelGate.ok
+    ? formatDecision(decision)
+    : `${formatDecision({ ...decision, causes: [] }).replace(/: no cases ran$/, "")}: the run was cancelled`;
   const summary = chooseSummary(undefined, rows, decision.decision).text;
   const evidenceText = new Map<string, string>();
   const evidenceBytes = new Map<string, Buffer>();
@@ -653,6 +684,15 @@ export async function computeVerdict(
         `Evidence before the fix: qajitsu evidence ${ws.ticket} --run ${fixCheck.baseRun}`,
       ]
     : [];
+  // REQ-FLOW-06/AC8: what a ticket or month budget stopped, from the journal and the computed statuses.
+  const budget = budgetLines(
+    parseEventLines(journalText).events,
+    cases.map((c) => ({
+      caseId: c.caseId,
+      status: c.status,
+      reason: results.get(c.caseId)?.attempts.at(-1)?.error,
+    })),
+  ).map((l) => masker.maskText(l));
   const matrixMd = `${renderMatrixMarkdown(rows)}\n**${decisionLine}**\n${approvalNote ? `\n_${approvalNote}_\n` : ""}`;
   const csv = renderMatrixCsv(rows);
   // REQ-EXEC-23/AC2: the tested mobile app, recorded by code when the devices were prepared.
@@ -727,6 +767,19 @@ export async function computeVerdict(
     },
     { gate: "results-valid", ok: malformed.length === 0, problems: malformed },
     { gate: "checks-intact", ok: integrity.length === 0, problems: integrity },
+    // REQ-WEB-12/AC4: a run a person cancelled is never published as finished (journal and cancel file).
+    cancelGate,
+    // REQ-VER-06/AC4: a queued audit has reviewed nothing yet; its PASSED are not published as NEEDS_REVIEW.
+    {
+      gate: "audit-collected",
+      ok: audit?.status !== "queued",
+      problems:
+        audit?.status === "queued"
+          ? [
+              `the audit is still in batch ${audit.batch.id}; run qajitsu audit collect ${ws.ticket} --run ${ws.runId}`,
+            ]
+          : [],
+    },
     {
       gate: "approval-intact",
       ok: approvalCheck.problems.length === 0,
@@ -761,6 +814,7 @@ export async function computeVerdict(
     checks: checkNotes,
     observations,
     fixCheck: fixCheckLines,
+    budget,
     ...(versions ? { versions } : {}),
     ...(approvalNote ? { approvalNote } : {}),
     decision,

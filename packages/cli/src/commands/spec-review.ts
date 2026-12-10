@@ -267,7 +267,7 @@ export async function runReviewSpec(
   ports: RuntimePorts & ModelPorts,
   user: string,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     if (options.accept === true && options.sendBack !== undefined)
       throw new ConfigError("REVIEW_DECISION_CONFLICT", "Use --accept or --send-back, not both.", {});

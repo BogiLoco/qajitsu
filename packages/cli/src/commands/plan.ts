@@ -1,3 +1,4 @@
+import { assertLedgerTrusted } from "../budget-admission.js";
 import { modelForRole } from "@qajitsu/agents";
 import { graphqlSchemaOf } from "../graphql-schema.js";
 import { soapContractOf } from "../soap-contract.js";
@@ -6,6 +7,7 @@ import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   AgentOutputError,
+  isScopeBudgetStop,
   TokenBudgetExceededError,
   buildChangeContext,
   loadKnowledge,
@@ -372,12 +374,14 @@ export async function runPlan(
   ports: RuntimePorts & ModelPorts & KnowledgePorts & SnapshotPorts,
   review: ReviewPorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   let session: RunSession | undefined;
   let closeKnowledge: () => Promise<void> = () => Promise.resolve();
   let saveUsage: (() => Promise<void>) | undefined;
   try {
     session = await openSession(rawKey, options.run, io.cwd, ports, masker);
+    // REQ-FLOW-06/AC2: no spending on a ledger the journals do not prove.
+    await assertLedgerTrusted(session);
     const ws = session.ws;
     if (!ws.record.checkpoints.some((c) => c.stage === "fetch")) {
       throw new ConfigError(
@@ -543,7 +547,14 @@ export async function runPlan(
       current = undefined;
     }
     let instruction = options.revise;
-    if (current && instruction === undefined && !io.ask) {
+    // Who asked for a revision and what, as the interactive review records it (masked by the journal).
+    if (current && instruction !== undefined)
+      session.events.emit("plan", { kind: "user", name: review.user }, "plan.revision_requested", {
+        instruction,
+      });
+    // A console job writes the plan and stops: its review is the console's page (ADR-0020), never a loop here.
+    const reviewHere = io.ask !== undefined && io.mode !== "job";
+    if (current && instruction === undefined && !reviewHere) {
       io.write(
         `Plan v${String(current.version)} exists: ${ws.path("plan", `plan.v${String(current.version)}.md`)}\n`,
       );
@@ -609,7 +620,7 @@ export async function runPlan(
         io.write(`Not covered by any case (${String(gaps.length)}):\n${formatCoverageGaps(gaps)}\n`);
       // REQ-NFR-11/AC3: a stage over its time budget is a warning, never a status.
       await warnStageBudgets(session, io, ["analyze", "plan"]);
-      if (!io.ask) return 0;
+      if (!io.ask || !reviewHere) return 0;
 
       const answer = (await io.ask("[a]ccept, [r]evise, [e]dit, [q]uit? ")).trim().toLowerCase();
       if (answer === "a" || answer === "accept") {
@@ -714,13 +725,72 @@ export async function runPlan(
       await saveUsage?.();
       await session.ws.update({
         status: "failed",
-        data: { ...session.ws.record.data, blocked: { reason: error.code } },
+        // REQ-FLOW-06/AC6: a stopped model stage is BLOCKED with the scope, spent amount, limit and period.
+        data: {
+          ...session.ws.record.data,
+          blocked: {
+            reason: error.code,
+            detail: masker.maskText(error.message),
+            ...(isScopeBudgetStop(error) ? { budget: error.context } : {}),
+          },
+        },
       });
     }
     io.writeError(formatError(error, (t) => masker.maskText(t)));
     return exitFor(error);
   } finally {
     await closeKnowledge();
+  }
+}
+
+/**
+ * Stores an edited plan as a new version (REQ-PLAN-04/AC3, REQ-WEB-07/AC3): the same checks as editing in `qajitsu
+ * plan` (schema, grounded sources); an approved plan is never edited.
+ *
+ * @param rawKey - The ticket.
+ * @param options - The run and the edited plan as YAML.
+ * @returns 0 stored, 2 rejected (the problems are written), 3 errors.
+ */
+export async function applyPlanEdit(
+  rawKey: string,
+  options: { readonly run?: string | undefined; readonly text: string },
+  io: CommandIO,
+  ports: RuntimePorts & ModelPorts,
+  review: ReviewPorts,
+): Promise<number> {
+  const masker = ports.masker ?? createMasker();
+  try {
+    const session = await openSession(rawKey, options.run, io.cwd, ports, masker);
+    const { ws } = session;
+    if (ws.record.data["approval"] !== undefined)
+      throw new ConfigError(
+        "PLAN_ALREADY_APPROVED",
+        "The plan of this run is approved and frozen; it is not edited.",
+        {},
+      );
+    const current = await readPlan(ws).then(
+      (r) => r.plan,
+      () => undefined,
+    );
+    if (!current) throw new ConfigError("PLAN_MISSING", "This run has no plan to edit yet.", {});
+    const draftFile = ws.path("plan", "plan.edit.yaml");
+    await writeFile(draftFile, options.text, "utf8");
+    const { plan, problems } = await acceptEditedPlan(session, draftFile);
+    if (!plan) {
+      io.write(`The edited plan was rejected:\n${problems.map((p) => `  - ${p}`).join("\n")}\n`);
+      return 2;
+    }
+    session.events.emit("plan", { kind: "user", name: review.user }, "plan.edited", {
+      version: plan.version,
+    });
+    io.write(
+      `Plan v${String(plan.version)} stored. Changes v${String(current.version)} → v${String(plan.version)}:\n${formatPlanDiff(diffPlans(current, plan))}\n`,
+    );
+    await anchorJournal(session);
+    return 0;
+  } catch (error) {
+    io.writeError(formatError(error, (t) => masker.maskText(t)));
+    return 3;
   }
 }
 
@@ -755,9 +825,11 @@ export async function runApprove(
   ports: RuntimePorts & ModelPorts,
   review: ReviewPorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     const session = await openSession(rawKey, options.run, io.cwd, ports, masker);
+    // REQ-FLOW-06/AC2: no spending on a ledger the journals do not prove.
+    await assertLedgerTrusted(session);
     const approver = options.approver ?? review.user;
     if (options.reuseFrom !== undefined) {
       const reused = await reuseApprovedPlan(session, options.reuseFrom, approver, ports.now);

@@ -19,6 +19,7 @@ import {
   retryAfterMs,
   type NetworkBudget,
   type TrafficPolicy,
+  appUrl,
 } from "@qajitsu/core";
 import { createStreams, type ApiStream, type StreamKind, type StreamTransport } from "./streams.js";
 import { soapEnvelope, xmlValue } from "./xml.js";
@@ -1002,7 +1003,7 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
     const key = keyed ? (keysPerStep.get(stepId) ?? 0) + 1 : 0;
     if (keyed) keysPerStep.set(stepId, key);
     lastAction.set(stepId, "api");
-    const url = new URL(path, options.baseUrl);
+    const url = appUrl(options.baseUrl, path);
     for (const [k, v] of Object.entries(opts.query ?? {})) url.searchParams.set(k, String(v));
     if (!options.allowedOrigins.includes(url.origin))
       throw new Error(`URL ${url.origin} is not in the environment allowlist`);
@@ -1223,7 +1224,7 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
     d.setDialogPolicy?.(planCase.steps.find((x) => x.id === currentStep)?.dialog);
     switch (operation.op) {
       case "goto": {
-        const url = new URL(operation.path, options.baseUrl);
+        const url = appUrl(options.baseUrl, operation.path);
         if (!options.allowedOrigins.includes(url.origin))
           throw new Error(`URL ${url.origin} is not in the environment allowlist`);
         await d.goto(url.toString());

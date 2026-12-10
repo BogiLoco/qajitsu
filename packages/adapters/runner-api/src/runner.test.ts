@@ -332,8 +332,9 @@ describe("API runner (REQ-EXEC-04, REQ-EXEC-08, REQ-EVD-01)", () => {
       specs: new Map([["TC-01", join(specDir, "TC-01.spec.ts")]]),
       executor: () => Promise.reject(new Error("sandbox died")),
       retries: 0,
-    }).catch((error: unknown) => error);
-    expect(results).toBeInstanceOf(Error);
+    });
+    // A dead sandbox is the case's error (BLOCKED with the reason); the run goes on and every case keeps its record.
+    expect(results.get("TC-01")?.attempts[0]).toMatchObject({ outcome: "error", error: "sandbox died" });
     expect(released).toBe(1);
   });
 });

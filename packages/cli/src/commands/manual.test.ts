@@ -1,8 +1,10 @@
-import { readFile, readdir, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { mkdir, readFile, readdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createGuard, createJournal, DEFAULT_PROTECTED_PATHS } from "@qajitsu/guard";
+import { createMasker, type Masker } from "@qajitsu/steps";
 import { afterEach, describe, expect, it } from "vitest";
-import { apiService, createBuildProject, draft } from "../../../../tests/support/cli-build.js";
+import { PASSWORD, apiService, createBuildProject, draft } from "../../../../tests/support/cli-build.js";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -35,7 +37,8 @@ const setup = async (timeoutS = 30) => {
         data: { results: Record<string, string> };
       }
     ).data.results;
-  const go = (extra: { ask?: string[] } = {}) => p.run(["run", "DEMO-1", "--build"], undefined, extra);
+  const go = (extra: { ask?: string[]; mode?: "job"; masker?: Masker; jobId?: string } = {}) =>
+    p.run(["run", "DEMO-1", "--build"], undefined, extra);
   return { ...p, dir, results, go };
 };
 
@@ -156,4 +159,90 @@ describe("agents cannot answer for a tester (REQ-EXEC-11/AC4)", () => {
     expect(decision.allowed).toBe(false);
     expect(lines.join("\n")).toContain("manual/TC-02.S3.answer.json");
   });
+
+  it("REQ-WEB-12/AC6 + REQ-EXEC-11/AC2: in a console job a manual step waits for 'qj answer', never on the job's own questions", async () => {
+    const p = await setup();
+    // The job can ask (the console answers its forms), but a manual step keeps its own channel and timeout.
+    const masker = createMasker();
+    const running = p.go({ ask: ["p", "", ""], mode: "job", masker, jobId: "20261209-120000-ab12" });
+    const pending = join(p.dir, "manual", "TC-02.S3.pending.json");
+    for (
+      let i = 0;
+      i < 300 &&
+      !(await readFile(pending).then(
+        () => true,
+        () => false,
+      ));
+      i++
+    )
+      await new Promise((done) => setTimeout(done, 100));
+    await p.run(["answer", "DEMO-1", "TC-02", "S3", "--failed", "--note", "SMS shows SAVE10"]);
+    const r = await running;
+    expect(r.out).toContain("Waiting for a person (30 s): qajitsu answer DEMO-1 TC-02 S3");
+    expect(await p.results()).toEqual({ "TC-01": "PASSED", "TC-02": "FAILED" });
+    // REQ-WEB-12/AC1: the run records that the console started it, and which job.
+    const journal = await readFile(join(p.dir, "journal", "events.jsonl"), "utf8");
+    expect(journal).toMatch(/"event":"job\.start".*"via":"console".*"job":"20261209-120000-ab12"/);
+    // REQ-WEB-12/AC7: the secrets the run resolved are in the job's one masker, which masks everything the job prints.
+    expect(masker.maskText(`password ${PASSWORD}`)).not.toContain(PASSWORD);
+  }, 240_000);
+
+  it("REQ-WEB-12/AC4: qj cancel stops a waiting run: the case is BLOCKED with the reason, the run is not published", async () => {
+    const p = await setup();
+    const running = p.go();
+    const pending = join(p.dir, "manual", "TC-02.S3.pending.json");
+    for (
+      let i = 0;
+      i < 300 &&
+      !(await readFile(pending).then(
+        () => true,
+        () => false,
+      ));
+      i++
+    )
+      await new Promise((done) => setTimeout(done, 100));
+    const cancelled = await p.run(["cancel", "DEMO-1", "--no-wait"]);
+    expect(cancelled.out).toContain("Cancel requested for DEMO-1");
+    const started = Date.now();
+    const r = await running;
+    // It stops at once, not when the manual step's time runs out.
+    expect(Date.now() - started).toBeLessThan(20_000);
+    expect(r.exitCode).not.toBe(0);
+    expect((await p.results())["TC-02"]).toBe("BLOCKED");
+    const journal = await readFile(join(p.dir, "journal", "events.jsonl"), "utf8");
+    // The cancel is in the journal before the run's end, so it is sealed with the rest.
+    expect(journal.indexOf('"event":"run.cancelled"')).toBeGreaterThan(-1);
+    expect(journal.indexOf('"event":"run.cancelled"')).toBeLessThan(
+      journal.lastIndexOf('"event":"stage.end"'),
+    );
+    expect(journal).toContain('"by":"qa-lead"');
+    expect((await p.run(["publish", "DEMO-1", "--auto-publish"])).exitCode).not.toBe(0);
+  }, 240_000);
+
+  it("REQ-WEB-12/AC4: qj cancel never signals a process that holds the run's lock but is not qj", async () => {
+    const p = await setup();
+    // A crashed run's lock whose pid the system gave to another process.
+    const stranger = spawn("sleep", ["30"], { stdio: "ignore" });
+    cleanups.push(() => {
+      stranger.kill("SIGKILL");
+      return Promise.resolve();
+    });
+    await writeFile(join(p.dir, "run.lock"), String(stranger.pid));
+    const r = await p.run(["cancel", "DEMO-1", "--wait", "1"]);
+    expect(r.exitCode).toBe(2);
+    expect(r.err).toContain("is not a qj process; it was not signalled");
+    expect(stranger.exitCode).toBeNull();
+    expect(stranger.signalCode).toBeNull();
+  }, 240_000);
+
+  it("REQ-WEB-12/AC4: qj cancel never writes through a control folder that is a link", async () => {
+    const p = await setup();
+    const elsewhere = join(p.dir, "..", "elsewhere");
+    await mkdir(elsewhere, { recursive: true });
+    await symlink(elsewhere, join(p.dir, "control"));
+    const r = await p.run(["cancel", "DEMO-1", "--no-wait"]);
+    expect(r.exitCode).toBe(3);
+    expect(r.err).toContain("control folder is a link");
+    await expect(readFile(join(elsewhere, "cancel.json"))).rejects.toThrow();
+  }, 240_000);
 });

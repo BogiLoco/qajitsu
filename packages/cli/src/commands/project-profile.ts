@@ -56,7 +56,7 @@ export async function runProjectExport(
     const resolved: ResolvedProject = { slug, record, paths, via: "export" };
     const { files, skipped } = await collectQaFiles(record.qa_dir);
     // Secret values of the project are registered from its configuration and environment profiles.
-    const masker = createMasker();
+    const masker = ports.masker ?? createMasker();
     const project = await loadProject(dirname(record.qa_dir), resolved).catch(() => undefined);
     if (project) await registerConfiguredSecrets(project, createCliSecretResolver(project, ports, masker));
     const leaking = files

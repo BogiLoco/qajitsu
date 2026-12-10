@@ -100,8 +100,10 @@ export async function runProjectInit(
         {
           yes: options.yes,
           jiraUrl: options.jiraUrl,
-          projectKey: options.projectKey,
+          // The prefix the user named is the project's key unless a key is given (REQ-PRJ-02/AC2).
+          projectKey: options.projectKey ?? options.jiraPrefix?.[0],
           envUrl: options.envUrl,
+          name: slug,
           env: ports.env,
         },
         { ...io, cwd: dirname(qaDir) },

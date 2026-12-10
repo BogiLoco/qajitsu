@@ -66,4 +66,20 @@ describe("GO / NO-GO decision (REQ-PUB-10)", () => {
     ).toBe("Decision: GO (policy lab-1)");
     expect(DEFAULT_DECISION_POLICY).toEqual({ version: "1", tolerate: { medium: [], low: [] } });
   });
+
+  it("REQ-PUB-10/AC3: a policy listing PASSED tolerates nothing that passed; a NO DECISION names every blocking case", () => {
+    const policy: DecisionPolicy = { version: "3", tolerate: { medium: ["PASSED"], low: ["PASSED"] } };
+    expect(computeDecision([c("TC-01", "low", "PASSED"), c("TC-02", "medium", "PASSED")], policy)).toEqual({
+      decision: "GO",
+      policyVersion: "3",
+      causes: [],
+      tolerated: [],
+    });
+    const d = computeDecision([
+      c("TC-01", "high", "BLOCKED"),
+      c("TC-02", "low", "NOT_RUN"),
+      c("TC-03", "low", "PASSED"),
+    ]);
+    expect(d.causes).toEqual([c("TC-01", "high", "BLOCKED"), c("TC-02", "low", "NOT_RUN")]);
+  });
 });

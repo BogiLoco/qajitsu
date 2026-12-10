@@ -21,6 +21,40 @@ models:
     # auditor: unset → the first declared model that is not the author's (REQ-VER-06/AC3)
 ```
 
+### Gateways: LiteLLM and OpenRouter
+
+Behind a gateway a model name such as `company/strong` says nothing about what the model can do. Mark the provider as
+a gateway and QAJitsu asks it (REQ-LLM-10): LiteLLM's `/model/info` and OpenRouter's model list give each model's
+context window, tools, structured output, vision and prices.
+
+```yaml
+models:
+  providers:
+    company:
+      type: openai-compatible
+      base_url: https://litellm.example.com/v1
+      api_key: secret://env/LITELLM_KEY
+      gateway: litellm # or openrouter, with base_url https://openrouter.ai/api/v1
+      models:
+        inhouse: { structured_output: true } # a value you declare wins over the gateway's
+  roles:
+    default: company/strong
+    summary: company/inhouse
+```
+
+- What neither the config nor the gateway states stays unknown, and a role that needs it is refused with how to declare
+  it (REQ-LLM-03/AC3). A model LiteLLM knows only from its own `model_info` often has no price or structured output.
+- The answer is kept for a day in the project's home (`cache/gateways.json`) with the time it was read.
+  `qj doctor --models` shows for every role where each capability came from:
+  `from: tools gateway, structured output config, vision gateway, context gateway, price unknown (gateway read ...)`.
+- A gateway that does not answer is warned about once (`! The litellm gateway company did not answer: ...`) and the
+  configured and built-in profiles are used. The key goes to the gateway's own address only and is never logged.
+- What the gateway reports is trusted like the gateway itself: a capability it claims passes the role check, and a
+  price of 0 makes `budget.max_cost_usd` count nothing for that model. Declare the values you know when in doubt.
+- The gateway's address takes no credentials and no query (the key goes in `api_key`), and a redirect is no answer.
+- `qj init` sets the gateway up when it finds `OPENROUTER_API_KEY`, or `LITELLM_API_KEY` with `LITELLM_BASE_URL` (or
+  `LITELLM_API_BASE`).
+
 Thinking models in Ollama (Qwen3, DeepSeek-R1) behave differently with and without their thinking phase; Qwen3, for
 example, calls tools only when thinking is set explicitly. `think: true` (or `false`) on the model passes the setting to
 Ollama; without it Ollama's default applies:
@@ -97,6 +131,37 @@ The run's cost adds up over its stages (plan, author, auditor, hints, exploratio
 with a call of a model without a price is marked `costUnknown` and estimates say "cost unknown", never $0.
 `budget.max_cost_usd` stops a model stage once the run's cost reaches it (`COST_BUDGET_EXCEEDED`, BLOCKED, exit code 2) and makes the cases not written yet NOT_RUN. `qj doctor --models` makes one call per role and names a rejected
 key by its variable, never by its value.
+
+### Ticket and month budgets (REQ-FLOW-06)
+
+`budget.max_cost_usd` and `budget.max_minutes` limit one run. `budget.ticket` and `budget.month` limit a ticket and the
+whole project over time, each with `max_cost_usd`, `max_tokens` and `max_minutes` (active minutes):
+
+```yaml
+budget:
+  max_cost_usd: 5 # one run
+  ticket: { max_cost_usd: 20, max_minutes: 60 } # one version of a ticket
+  month: { max_cost_usd: 400, max_tokens: 50000000 } # the whole project
+  time_zone: Europe/Warsaw # the calendar month (default UTC)
+```
+
+- **Per version of the ticket.** The ticket budget counts the spend since the ticket's current summary, description
+  and acceptance criteria first appeared; changed requirements start a new window, a new status, comment or label
+  does not. Earlier versions stay in the ledger and in `qj budget --ticket`.
+- **Where it is checked.** Before a new run (`qj fetch`, workflow pickup, CI: a scope at its limit starts nothing, exit
+  code 2), before every model call (nothing is sent), after every call, and before each case for the minutes.
+  Parallel runs share the ledger, so a limit is exceeded by at most the calls already in flight.
+- **What a stop does.** A stopped model stage is BLOCKED; cases without a spec are NOT_RUN, each with the scope, the
+  spent amount, the limit and the period. Specs already written still run, failing cases are not healed and stay
+  FAILED, a stopped audit counts as failed. A budget never sets or raises a status, and finished results are reported
+  and published. The ticket comment gets a "Budget" section; with a `workflow` the ticket goes to `needs_review`
+  (to development when a case FAILED).
+- **Prices.** A model of provider type `ollama`, or one served from a loopback address, costs nothing, unless the
+  provider is a `gateway` (a local LiteLLM forwards to paid providers, so its own prices count). A paid model
+  without a known price is refused under a ticket or month cost limit, with where to declare `cost_per_mtok`; under
+  the run limit alone its cost shows as unknown.
+- **Attribution.** The author's and the healer's calls belong to their case, the auditor's are shared equally by the
+  cases it reviewed (marked apportioned), analysis, plan and approval belong to the ticket. `qj budget` shows it.
 
 ### Cache prices, dated prices and cost per verified ticket (REQ-LLM-11)
 
@@ -198,6 +263,35 @@ author's model, the report says so.
 Check records fail closed: `checks/audit.json` and `checks/canary.json` are hashed into `run.json` when written.
 When a check is enabled and something PASSED, a missing, changed or unreadable record turns every PASSED into
 NEEDS_REVIEW and fails the `checks-intact` publish gate. Deleting a record never brings back a PASSED it took away.
+
+### The audit in a provider batch (REQ-VER-06/AC4, REQ-LLM-12/AC3)
+
+Anthropic, OpenAI and Google answer batched calls at half price, within minutes and at most 24 hours. With
+`auditor_delivery: batch` the run's audit goes there instead of being called during the run:
+
+```yaml
+verification:
+  auditor: required
+  auditor_delivery: batch # now (default) | batch
+```
+
+- `qj run` ends as usual and says `Audit queued in batch <id>`. Until the answer is collected the audit has reviewed
+  nothing, so every PASSED case shows as **NEEDS_REVIEW** with "audit pending", and the `audit-collected` gate keeps
+  the run from being published.
+- `qj audit collect <TICKET> [--wait]` collects it (`qj publish` tries once by itself). The answer is checked like an
+  immediate audit's: one finding for each PASSED case it reviewed and nothing else, naming the run. A batch that
+  failed, expired or was cancelled is a failed audit under the configured mode (`optional`, `required`); an invalid
+  answer, or results that changed after the audit was queued, fail as a required audit (every PASSED to
+  NEEDS_REVIEW), because a batched answer cannot be repaired. No certificate is issued while the audit is queued.
+- The batched call has no tools and one attempt. The request is kept (masked) in `checks/audit-request.json` with its
+  hash in `run.json`; a changed request or queued record is refused (`AUDIT_REQUEST_CHANGED`). The prompt and answer
+  go into the transcript and the tokens and cost (at the batch price) into the run and the spend ledger when it is
+  collected.
+- An auditor whose provider has no batch API (Ollama, OpenAI-compatible, gateways) audits at once; the journal says
+  why (`audit.batch_unavailable`).
+
+It suits runs nobody waits for (nightly, CI before a morning review). For a run a person publishes right away, keep
+`now`.
 
 ## Failure hints (REQ-VER-12)
 

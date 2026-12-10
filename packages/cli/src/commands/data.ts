@@ -31,7 +31,7 @@ export async function runDataClean(
   io: CommandIO,
   ports: RuntimePorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     if ((rawKey === undefined) === (options.all !== true))
       throw new ConfigError(

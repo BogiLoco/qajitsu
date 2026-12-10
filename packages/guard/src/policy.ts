@@ -60,8 +60,13 @@ export const DEFAULT_PROTECTED_PATHS: readonly string[] = [
   "map/",
   // Live screenshots of a running case for `qj watch` (REQ-OBS-09), written by the trusted parent.
   "live/",
+  // A person's cancel and step controls of the run (REQ-WEB-12/AC4, REQ-WEB-05/AC7, ADR-0020): agents never cancel,
+  // pause or step a run in a person's place.
+  "control/",
   // Pages and screens recorded before planning (REQ-EXEC-22/AC7): the plan check accepts elements they show.
   "ui/",
+  // The frozen ticket snapshot (REQ-CTX-01/AC2): its content version decides the ticket budget (REQ-FLOW-06/AC4).
+  "ticket/",
   "run.json",
 ];
 

@@ -168,7 +168,7 @@ export async function runRelease(
   io: CommandIO,
   ports: RuntimePorts & ModelPorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     if (name.trim() === "" || name.length > 100)
       throw new ConfigError(

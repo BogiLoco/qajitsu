@@ -249,3 +249,58 @@ Runs with that `qj`, the reviewed plans and specs of the repository, and gemma4:
 | P4  | plugin guard              | the first scan found five manifests that declared less than their code does                                                                                         | corrected; a contract test runs the scan on every adapter                                  |
 | P5  | `pnpm pack` after a move  | `tsc` keeps stale files in `dist/`: `ticket-jira` still carried the moved `file-source.js`, and the guard refused it                                                | packed after `pnpm clean`; CI publishes from a fresh checkout                              |
 | P6  | `qj plugin remove`        | removing a plugin that comes with the installation said "still used"                                                                                                | says it comes with the installation                                                        |
+
+## Console pass, stage A1 (from 2026-12-06)
+
+Each pull request of the web console plan (`docs/architecture/console-a1-plan.md`) is tried with the built `qj` in a lab
+with its own QAJitsu home, and from PR 4 on also by QAJitsu testing its own console (`examples/console-selftest/`).
+
+PR 2 (one-time sign-in links): `qj console --signin-url` with no console running says so; with one running it prints a
+link that signs in once (303, then 403), as does the address the console printed; `console.json` is 0600, holds no
+token and is removed when the console stops with SIGTERM.
+
+| ID  | Where        | Defect                                                                                                                       | Fix                                                                                     |
+| --- | ------------ | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| C1  | `qj console` | in a QAJitsu home with no project yet it stopped with PROJECT_NOT_SELECTED, so its "No projects yet" page could never appear | the console needs no selected project, like `init` and `projects`; a test runs it fresh |
+
+PR 3 (job mode): with `QAJITSU_JOB_DIR` set, `qj fetch` writes its state (its pid and start time) and ends with
+`end.code` 0; `qj run` without an approved plan ends with `end.code` 3 and a plain error in the job log.
+
+| ID  | Where                   | Defect                                                                          | Fix                                                                 |
+| --- | ----------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| C2  | job mode, wrong job dir | a `QAJITSU_JOB_DIR` outside the QAJitsu home stopped with a stack trace, exit 1 | a plain `Error [JOB_DIR_INVALID]` line and exit 3; a test checks it |
+
+PR 4 (the console starts jobs): from a ticket's page in a running console (signed in with `qj console --signin-url`),
+Fetch with `ref=app=main` started a job, the browser was sent to its page, the job ended "ended (exit 0)" with its log
+shown, a `file://` pull request address was refused (409) and the home page listed the job in its tray. Self-review of
+the job page: a log replaced by a link was read through the link while its job still ran; it is now read without
+following links, only as this user's private file and within the scan limit, with a test.
+
+PR 4c (QAJitsu testing its console): `examples/console-selftest/` runs a hand-written pack (SELF-1: Fetch from a
+ticket's page) with `qj regression --from packs` in a real browser against a running console. The first run ended
+BLOCKED with the reason, never PASSED: the environment check went to `/health` at the root of the host.
+
+| ID  | Where                        | Defect                                                                                                                                                                               | Fix                                                                                        |
+| --- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| C3  | environments with a sub-path | a `base_url` with a path (an application under `/shop/`, the console's random path) is lost for paths starting with `/`: health, `ui.goto` and API requests hit the root of the host | REQ-ENV-14: paths are resolved under the path of `base_url` (`appUrl` in core), with tests |
+
+After REQ-ENV-14 the self-test went further and found two more defects; with them fixed, SELF-1 PASSED: the browser
+signed in through the one-time link, opened the ticket's page under the console's path, started Fetch and saw the job
+end "ended (exit 0)" with its command. The first spec also met QAJitsu's own strictness: "ended (exit 0)" is on the
+page twice once the job ends (tray and table), and the runner refused to pick one; the spec names the table cell.
+
+| ID  | Where                       | Defect                                                                                                                                                                              | Fix                                                                                     |
+| --- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| C4  | console forms               | pages sent `Referrer-Policy: no-referrer`, under which browsers send `Origin: null` with a form: every button (approve, revise, edit, start) was refused with 403 in a real browser | `same-origin`: the browser sends the console's own origin, still nothing to other sites |
+| C5  | verdict of a regression run | with the auditor on (the default) a regression run, which calls no model, was refused for a missing audit record: its cases ended NEEDS_REVIEW, never PASSED                        | no auditor or canary record is expected in a regression run; an agent cannot mark one   |
+
+PR 6 (`qj cancel`): during a running self-test (`qj regression` of SELF-1 against the console) `qj cancel SELF-1` from
+another terminal stopped it: TC-01 BLOCKED "cancelled by bogi", no certificate, the `run-not-cancelled` gate failed and
+the suite read NOT VERIFIED.
+
+| ID  | Where              | Defect                                                                                                                                           | Fix                                                                                                     |
+| --- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| C6  | sandbox, on cancel | an operation still in flight when the cancel stopped the sandbox replied over the closed IPC channel; the unhandled error crashed the whole `qj` | replies only to a child that still runs; IPC errors after the attempt settled are absorbed; an e2e test |
+
+PR 7 (Cancel in the console): `pnpm selftest:console` runs the console self-test in one command; SELF-1 and SELF-2
+PASSED. SELF-2 starts a Plan job whose model never answers, presses Cancel on its page and sees its process gone.

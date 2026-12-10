@@ -1,0 +1,18 @@
+{
+  "key": "SELF-3",
+  "type": "Story",
+  "status": "Ready for QA",
+  "summary": "See where a ticket stands",
+  "description": "As a person who orchestrates testing I want to see which stages of a ticket are done and what to do next.",
+  "acceptanceCriteria": [
+    "The ticket page lists the stages fetch, plan, approve, run, audit and publish with the state of each.",
+    "The page offers exactly one next step."
+  ],
+  "labels": ["console", "self-test"],
+  "components": ["console"],
+  "links": {
+    "pullRequests": []
+  },
+  "attachments": [],
+  "comments": []
+}

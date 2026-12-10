@@ -15,6 +15,10 @@ import { runRun, type RunPorts } from "./commands/run.js";
 import { runTest } from "./commands/test-flow.js";
 import { runFixCheck } from "./commands/fix-check.js";
 import { runClean, runGc, runResume, runRuns, runWorkReset } from "./commands/runs.js";
+import { runBudget } from "./commands/budget.js";
+import { runConsole } from "./commands/console.js";
+import { runCancel } from "./commands/cancel.js";
+import { runAuditCollect } from "./commands/audit-collect.js";
 import { runEnvCheck, runEnvRender, runEnvUp } from "./commands/env.js";
 import { runStackInit, runStackPull, type StackInitOptions } from "./commands/stack.js";
 import {
@@ -101,6 +105,8 @@ export interface ProgramIO {
   readonly ports?: RuntimePorts & ModelPorts & RunPorts;
   /** Interactive question; undefined when not attached to a terminal (CI). */
   readonly ask?: (question: string) => Promise<string>;
+  /** `job` when the console started this CLI (ADR-0020). */
+  readonly mode?: "terminal" | "job";
   /** Opens a file in `$EDITOR` (plan review, REQ-PLAN-04/AC1). */
   readonly openEditor?: (file: string) => Promise<void>;
   /** User name recorded as approver. */
@@ -161,6 +167,8 @@ export function createProgram(version: string, io: ProgramIO): Command {
     "projects unarchive",
     // Checks every registered project for settings that still use the plugin (REQ-GEN-11/AC10).
     "plugin remove",
+    // Shows every registered project, including none yet (REQ-WEB-01/AC1).
+    "console",
   ]);
   // These commands write machine-readable output to stdout; the project line goes to stderr.
   const MACHINE_OUTPUT = new Set(["ci detect", "metrics", "setup"]);
@@ -205,7 +213,7 @@ export function createProgram(version: string, io: ProgramIO): Command {
       }
       io.setExitCode(await run({ ...io.ports, project: resolved }));
     };
-  const commandIO = { write: io.write, writeError: io.writeError, cwd: io.cwd, ask: io.ask };
+  const commandIO = { write: io.write, writeError: io.writeError, cwd: io.cwd, ask: io.ask, mode: io.mode };
   const review = { user: io.user ?? "unknown", openEditor: io.openEditor };
 
   program
@@ -490,189 +498,299 @@ export function createProgram(version: string, io: ProgramIO): Command {
       "check access to Jira, every code host and the toolchain sources (makes real requests)",
     )
     .option("--fix", "run qj setup for the tools doctor finds missing")
-    .option("--yes", "with --fix: no questions, licences accepted on your behalf")
-    .action(async (options: { models?: boolean; online?: boolean; fix?: boolean; yes?: boolean }) => {
-      /** Probes every role's model and the approval flow's model (REQ-LLM-03/AC2, REQ-GEN-08/AC2). */
-      const probeConfiguredModels = async (): Promise<boolean> => {
-        if (!io.ports) return false;
-        try {
-          const project = await loadProject(io.cwd, resolved);
-          const { createModelRegistry } = await import("@qajitsu/models");
+    .option(
+      "--recommend",
+      "look at the application's repository and recommend what to install for its tests, with sizes",
+    )
+    .option("--offline", "with --recommend: no model, the findings in the files alone")
+    .option("--yes", "with --fix or --recommend: no questions, licences accepted on your behalf")
+    .action(
+      async (options: {
+        models?: boolean;
+        online?: boolean;
+        fix?: boolean;
+        recommend?: boolean;
+        offline?: boolean;
+        yes?: boolean;
+      }) => {
+        // REQ-GEN-13: --recommend looks at the application, not at this machine's readiness; it runs on its own.
+        if (options.recommend === true) {
+          if (options.models === true || options.online === true || options.fix === true) {
+            io.writeError(
+              "--recommend runs on its own: run qj doctor --models, --online or --fix separately.\n",
+            );
+            io.setExitCode(3);
+            return;
+          }
+          if (!io.ports) {
+            io.writeError("Runtime ports are not configured.\n");
+            io.setExitCode(3);
+            return;
+          }
+          const ports = io.ports;
+          // M2: only a registered project's configuration decides the models and the mirrors; a `.qa/` that came
+          // with a repository being looked at is that repository's data, so the recommendation is offline then.
+          const project =
+            resolved && projectError === undefined
+              ? await loadProject(io.cwd, resolved).catch(() => undefined)
+              : undefined;
+          if (!project && options.offline !== true)
+            io.write(
+              "No registered project here: the recommendation comes from the files alone (a .qa/ in a repository being looked at is not trusted).\n",
+            );
           const { createMasker } = await import("@qajitsu/steps");
+          const masker = ports.masker ?? createMasker();
+          const { createModelRegistry } = await import("@qajitsu/models");
           const { createCliSecretResolver } = await import("./adapters.js");
-          const masker = createMasker();
-          const models = createModelRegistry({
-            config: project.config.models,
-            resolveSecret: createCliSecretResolver(project, io.ports, masker),
-            fetch: io.ports.fetch,
-            ...(io.ports.extraModels ? { extra: io.ports.extraModels } : {}),
-          });
-          const approval = project.config.approval;
-          const probes = await probeModels(
-            models,
-            Object.keys(project.config.models.roles),
-            undefined,
-            approval.flow.includes("model") ? approval.model : undefined,
+          const { runDoctorRecommend } = await import("./recommend/doctor-recommend.js");
+          const models = project
+            ? createModelRegistry({
+                config: project.config.models,
+                resolveSecret: createCliSecretResolver(project, ports, masker),
+                fetch: ports.fetch,
+                ...(ports.extraModels ? { extra: ports.extraModels } : {}),
+              })
+            : undefined;
+          io.setExitCode(
+            await runDoctorRecommend(
+              { yes: options.yes === true, offline: options.offline === true },
+              commandIO,
+              {
+                root: project?.projectDir ?? io.cwd,
+                ...(models ? { models } : {}),
+                host: { os: process.platform },
+                mask: (t) => masker.maskText(t),
+                // REQ-GEN-13/AC1: the repository's own files; build output and generated files are not the application.
+                tracked: () =>
+                  ports
+                    .gitExec(
+                      // L4: the repository's own git settings never run anything (fsmonitor, hooks).
+                      [
+                        "-c",
+                        "core.fsmonitor=false",
+                        "-c",
+                        "core.hooksPath=/dev/null",
+                        "ls-files",
+                        "-z",
+                        "--cached",
+                        "--others",
+                        "--exclude-standard",
+                      ],
+                      {
+                        cwd: project?.projectDir ?? io.cwd,
+                      },
+                    )
+                    .then(
+                      (r) => {
+                        const files = r.stdout.split("\0").filter((f) => f !== "");
+                        // Outside a git repository (or an empty one) the folders are walked instead.
+                        return files.length > 0 ? files : undefined;
+                      },
+                      () => undefined,
+                    ),
+                setup: (tools, yes) =>
+                  runSetupCommand(
+                    { only: tools, ...(yes ? { yes: true } : {}) },
+                    commandIO,
+                    { ...ports, ...(resolved ? { project: resolved } : {}) },
+                    project,
+                  ),
+              },
+            ),
           );
-          // REQ-LLM-09/AC5: a rejected key is named by its variable; provider messages can quote part of the key.
-          const keyOf = (model: string): string => {
-            const ref = project.config.models.providers[model.split("/")[0] ?? ""]?.api_key;
-            return ref === undefined
-              ? "the provider's key"
-              : (/^secret:\/\/env\/(\w+)$/.exec(ref)?.[1] ?? ref);
-          };
-          const shown = probes.map((p) =>
-            p.error === undefined
-              ? p
-              : {
-                  ...p,
-                  error: /\b(401|403)\b|unauthori[sz]ed|authentication|api[- _]?key/i.test(p.error)
-                    ? `the provider rejected the key in ${keyOf(p.model)}`
-                    : masker.maskText(p.error),
-                },
-          );
-          io.write(`${formatProbes(shown)}\n`);
-          return probes.every((p) => p.reachable && p.missing.length === 0);
-        } catch (error) {
-          io.write(`✘ models: ${error instanceof Error ? error.message : String(error)}\n`);
-          return false;
+          return;
         }
-      };
-      // REQ-GEN-08/AC2: --models judges only the models, so a missing phone tool does not fail a model check.
-      if (options.models === true && (options.online === true || options.fix === true)) {
-        io.writeError(
-          "--models checks only the models: run 'qj doctor --online' or 'qj doctor --fix' on its own.\n",
-        );
-        io.setExitCode(3);
-        return;
-      }
-      const checks = runDoctor({
-        nodeVersion: io.nodeVersion,
-        hasProjectConfig:
-          resolved !== undefined && existsSync(join(resolved.record.qa_dir, "qa.project.yaml")),
-      });
-      if (projectError !== undefined)
-        checks.push({
-          name: "project",
-          ok: false,
-          detail: projectError instanceof Error ? projectError.message : "unknown error",
+        /** Probes every role's model and the approval flow's model (REQ-LLM-03/AC2, REQ-GEN-08/AC2). */
+        const probeConfiguredModels = async (): Promise<boolean> => {
+          if (!io.ports) return false;
+          try {
+            const project = await loadProject(io.cwd, resolved);
+            const { createModelRegistry } = await import("@qajitsu/models");
+            const { createMasker } = await import("@qajitsu/steps");
+            const { createCliSecretResolver } = await import("./adapters.js");
+            const masker = io.ports.masker ?? createMasker();
+            const { fileGatewayCache } = await import("./gateway-cache.js");
+            const models = createModelRegistry({
+              config: project.config.models,
+              resolveSecret: createCliSecretResolver(project, io.ports, masker),
+              fetch: io.ports.fetch,
+              ...(io.ports.extraModels ? { extra: io.ports.extraModels } : {}),
+              // REQ-LLM-10: gateway answers are kept in the project's home with their time; a silent gateway is said.
+              ...(resolved
+                ? { gatewayCache: fileGatewayCache(join(resolved.paths.home, "cache", "gateways.json")) }
+                : {}),
+              onWarning: (message) => {
+                commandIO.writeError(`! ${message}\n`);
+              },
+            });
+            const approval = project.config.approval;
+            const probes = await probeModels(
+              models,
+              Object.keys(project.config.models.roles),
+              undefined,
+              approval.flow.includes("model") ? approval.model : undefined,
+            );
+            // REQ-LLM-09/AC5: a rejected key is named by its variable; provider messages can quote part of the key.
+            const keyOf = (model: string): string => {
+              const ref = project.config.models.providers[model.split("/")[0] ?? ""]?.api_key;
+              return ref === undefined
+                ? "the provider's key"
+                : (/^secret:\/\/env\/(\w+)$/.exec(ref)?.[1] ?? ref);
+            };
+            const shown = probes.map((p) =>
+              p.error === undefined
+                ? p
+                : {
+                    ...p,
+                    error: /\b(401|403)\b|unauthori[sz]ed|authentication|api[- _]?key/i.test(p.error)
+                      ? `the provider rejected the key in ${keyOf(p.model)}`
+                      : masker.maskText(p.error),
+                  },
+            );
+            io.write(`${formatProbes(shown)}\n`);
+            return probes.every((p) => p.reachable && p.missing.length === 0);
+          } catch (error) {
+            io.write(`✘ models: ${error instanceof Error ? error.message : String(error)}\n`);
+            return false;
+          }
+        };
+        // REQ-GEN-08/AC2: --models judges only the models, so a missing phone tool does not fail a model check.
+        if (options.models === true && (options.online === true || options.fix === true)) {
+          io.writeError(
+            "--models checks only the models: run 'qj doctor --online' or 'qj doctor --fix' on its own.\n",
+          );
+          io.setExitCode(3);
+          return;
+        }
+        const checks = runDoctor({
+          nodeVersion: io.nodeVersion,
+          hasProjectConfig:
+            resolved !== undefined && existsSync(join(resolved.record.qa_dir, "qa.project.yaml")),
         });
-      if (options.models === true) {
-        io.write(`${formatDoctor(checks)}\n`);
-        const modelsOk = checks.every((c) => c.ok) && (await probeConfiguredModels());
-        io.setExitCode(modelsOk ? 0 : 3);
-        return;
-      }
-      if (checks.every((c) => c.ok) && io.ports) {
-        // REQ-GEN-03/AC2: secrets, Docker, Android/Appium and, with --online, Jira and code hosts.
-        try {
-          checks.push(
-            ...(await projectChecks(
-              await loadProject(io.cwd, resolved),
-              { ...io.ports, ...(resolved ? { project: resolved } : {}) },
-              {
-                online: options.online === true,
-              },
-            )),
-          );
-          // REQ-GEN-11/AC2: the plugins the project's settings need, with the command for each missing one.
-          checks.push(
-            await pluginCheck(await loadProject(io.cwd, resolved), {
-              ...io.ports,
-              ...(resolved ? { project: resolved } : {}),
-            }),
-          );
-        } catch (error) {
-          // REQ-GEN-08/AC1: the file exists but does not load: one failed check, not "found" and "invalid".
-          const failed = {
-            name: "project config",
+        if (projectError !== undefined)
+          checks.push({
+            name: "project",
             ok: false,
-            detail: error instanceof Error ? error.message : String(error),
-          };
-          const at = checks.findIndex((c) => c.name === "project config");
-          if (at >= 0) checks.splice(at, 1, failed);
-          else checks.push(failed);
-        }
-      }
-      // REQ-GEN-03/AC4+AC5: versions of every tool and of the application under test.
-      let loaded: LoadedProject | undefined;
-      if (resolved !== undefined && projectError === undefined)
-        loaded = await loadProject(io.cwd, resolved).catch(() => undefined);
-      const tools = await toolVersions({
-        qajitsu: version,
-        node: io.nodeVersion,
-        project: loaded,
-        ...(io.ports?.versionExec ? { exec: io.ports.versionExec } : {}),
-        ...(io.ports?.playwright ? { playwright: io.ports.playwright } : {}),
-      });
-      // docker and appium are already checks of their own above; the others fail here when needed and missing.
-      checks.push(...missingToolChecks(tools, checks));
-      const app =
-        loaded && io.ports
-          ? await appVersions(
-              loaded,
-              { ...io.ports, ...(resolved ? { project: resolved } : {}) },
-              {
-                online: options.online === true,
-              },
-            ).catch(() => [])
-          : [];
-      for (const line of app) if (!line.ok) checks.push({ name: line.name, ok: false, detail: line.detail });
-      // REQ-GEN-06/AC7: with --online, the toolchain's sources answer.
-      if (options.online === true && io.ports)
-        checks.push(...(await checkSources(io.ports, loaded).catch(() => [])));
-      // REQ-GEN-06/AC2: what qj setup would do; a tool of yours that is not compatible is information.
-      const toolchain =
-        loaded && io.ports
-          ? await toolchainDoctor(io.ports, commandIO, loaded).catch((error: unknown) => ({
-              lines: [`  · ${error instanceof Error ? error.message : String(error)}`],
-              missing: [],
-            }))
-          : undefined;
-      io.write(
-        `${formatDoctor(checks)}\n\n${formatToolVersions(tools, (name) => reportedBy(name, checks))}\n`,
-      );
-      if (toolchain && toolchain.lines.length > 0)
-        io.write(`\nToolchain (qj setup):\n${toolchain.lines.join("\n")}\n`);
-      if (loaded) io.write(`\n${formatAppVersions(app)}\n`);
-      let ok = checks.every((c) => c.ok);
-      // REQ-GEN-11/AC3: --fix installs the missing plugins; the plugin check counts as fixed only if all installed.
-      if (options.fix === true && io.ports && loaded && checks.some((c) => c.name === "plugins" && !c.ok)) {
-        const result = await installMissingPlugins(
-          loaded,
-          { ...io.ports, ...(resolved ? { project: resolved } : {}) },
-          (line) => {
-            io.write(`${line}\n`);
-          },
-        );
-        for (const f of result.failed) io.write(`✘ plugin ${f}\n`);
-        const at = checks.findIndex((c) => c.name === "plugins");
-        if (result.failed.length === 0 && at >= 0)
-          checks.splice(at, 1, {
-            name: "plugins",
-            ok: true,
-            detail: `installed ${result.installed.join(", ")}`,
+            detail: projectError instanceof Error ? projectError.message : "unknown error",
           });
-        ok = checks.every((c) => c.ok);
-      }
-      // REQ-GEN-06/AC9: --fix installs what doctor found missing, then the tool checks count as fixed only if setup succeeded.
-      if (options.fix === true && io.ports && toolchain) {
-        if (toolchain.missing.length === 0) io.write("\nNothing for qj setup to install.\n");
-        else {
-          io.write(`\nqj doctor --fix: qj setup --only ${toolchain.missing.join(",")}\n`);
-          const code = await runSetupCommand(
-            { only: toolchain.missing, ...(options.yes === true ? { yes: true } : {}) },
-            commandIO,
-            { ...io.ports, ...(resolved ? { project: resolved } : {}) },
-            loaded,
-          );
-          const toolChecks = new Set([...TOOL_CHECKS, ...tools.map((t) => t.name)]);
-          ok = code === 0 && checks.filter((c) => !toolChecks.has(c.name)).every((c) => c.ok);
-          if (code === 0) io.write("Run qj doctor again to see the result.\n");
+        if (options.models === true) {
+          io.write(`${formatDoctor(checks)}\n`);
+          const modelsOk = checks.every((c) => c.ok) && (await probeConfiguredModels());
+          io.setExitCode(modelsOk ? 0 : 3);
+          return;
         }
-      }
-      io.setExitCode(ok ? 0 : 3);
-    });
+        if (checks.every((c) => c.ok) && io.ports) {
+          // REQ-GEN-03/AC2: secrets, Docker, Android/Appium and, with --online, Jira and code hosts.
+          try {
+            checks.push(
+              ...(await projectChecks(
+                await loadProject(io.cwd, resolved),
+                { ...io.ports, ...(resolved ? { project: resolved } : {}) },
+                {
+                  online: options.online === true,
+                },
+              )),
+            );
+            // REQ-GEN-11/AC2: the plugins the project's settings need, with the command for each missing one.
+            checks.push(
+              await pluginCheck(await loadProject(io.cwd, resolved), {
+                ...io.ports,
+                ...(resolved ? { project: resolved } : {}),
+              }),
+            );
+          } catch (error) {
+            // REQ-GEN-08/AC1: the file exists but does not load: one failed check, not "found" and "invalid".
+            const failed = {
+              name: "project config",
+              ok: false,
+              detail: error instanceof Error ? error.message : String(error),
+            };
+            const at = checks.findIndex((c) => c.name === "project config");
+            if (at >= 0) checks.splice(at, 1, failed);
+            else checks.push(failed);
+          }
+        }
+        // REQ-GEN-03/AC4+AC5: versions of every tool and of the application under test.
+        let loaded: LoadedProject | undefined;
+        if (resolved !== undefined && projectError === undefined)
+          loaded = await loadProject(io.cwd, resolved).catch(() => undefined);
+        const tools = await toolVersions({
+          qajitsu: version,
+          node: io.nodeVersion,
+          project: loaded,
+          ...(io.ports?.versionExec ? { exec: io.ports.versionExec } : {}),
+          ...(io.ports?.playwright ? { playwright: io.ports.playwright } : {}),
+        });
+        // docker and appium are already checks of their own above; the others fail here when needed and missing.
+        checks.push(...missingToolChecks(tools, checks));
+        const app =
+          loaded && io.ports
+            ? await appVersions(
+                loaded,
+                { ...io.ports, ...(resolved ? { project: resolved } : {}) },
+                {
+                  online: options.online === true,
+                },
+              ).catch(() => [])
+            : [];
+        for (const line of app)
+          if (!line.ok) checks.push({ name: line.name, ok: false, detail: line.detail });
+        // REQ-GEN-06/AC7: with --online, the toolchain's sources answer.
+        if (options.online === true && io.ports)
+          checks.push(...(await checkSources(io.ports, loaded).catch(() => [])));
+        // REQ-GEN-06/AC2: what qj setup would do; a tool of yours that is not compatible is information.
+        const toolchain =
+          loaded && io.ports
+            ? await toolchainDoctor(io.ports, commandIO, loaded).catch((error: unknown) => ({
+                lines: [`  · ${error instanceof Error ? error.message : String(error)}`],
+                missing: [],
+              }))
+            : undefined;
+        io.write(
+          `${formatDoctor(checks)}\n\n${formatToolVersions(tools, (name) => reportedBy(name, checks))}\n`,
+        );
+        if (toolchain && toolchain.lines.length > 0)
+          io.write(`\nToolchain (qj setup):\n${toolchain.lines.join("\n")}\n`);
+        if (loaded) io.write(`\n${formatAppVersions(app)}\n`);
+        let ok = checks.every((c) => c.ok);
+        // REQ-GEN-11/AC3: --fix installs the missing plugins; the plugin check counts as fixed only if all installed.
+        if (options.fix === true && io.ports && loaded && checks.some((c) => c.name === "plugins" && !c.ok)) {
+          const result = await installMissingPlugins(
+            loaded,
+            { ...io.ports, ...(resolved ? { project: resolved } : {}) },
+            (line) => {
+              io.write(`${line}\n`);
+            },
+          );
+          for (const f of result.failed) io.write(`✘ plugin ${f}\n`);
+          const at = checks.findIndex((c) => c.name === "plugins");
+          if (result.failed.length === 0 && at >= 0)
+            checks.splice(at, 1, {
+              name: "plugins",
+              ok: true,
+              detail: `installed ${result.installed.join(", ")}`,
+            });
+          ok = checks.every((c) => c.ok);
+        }
+        // REQ-GEN-06/AC9: --fix installs what doctor found missing, then the tool checks count as fixed only if setup succeeded.
+        if (options.fix === true && io.ports && toolchain) {
+          if (toolchain.missing.length === 0) io.write("\nNothing for qj setup to install.\n");
+          else {
+            io.write(`\nqj doctor --fix: qj setup --only ${toolchain.missing.join(",")}\n`);
+            const code = await runSetupCommand(
+              { only: toolchain.missing, ...(options.yes === true ? { yes: true } : {}) },
+              commandIO,
+              { ...io.ports, ...(resolved ? { project: resolved } : {}) },
+              loaded,
+            );
+            const toolChecks = new Set([...TOOL_CHECKS, ...tools.map((t) => t.name)]);
+            ok = code === 0 && checks.filter((c) => !toolChecks.has(c.name)).every((c) => c.ok);
+            if (code === 0) io.write("Run qj doctor again to see the result.\n");
+          }
+        }
+        io.setExitCode(ok ? 0 : 3);
+      },
+    );
 
   program
     .command("plan")
@@ -1089,6 +1207,30 @@ export function createProgram(version: string, io: ProgramIO): Command {
     );
 
   program
+    .command("console")
+    .description("The local web console: projects, tickets, runs, plans, reports and evidence, on 127.0.0.1")
+    .option("--port <n>", "port to listen on (default: a free one)")
+    .option("--signin-url", "print a one-time sign-in link (60 s) for the console already running")
+    .option(
+      "--max-jobs <n>",
+      "jobs this machine runs at once from the console (default 6; two drive a browser)",
+    )
+    .action(async (options: { port?: string; signinUrl?: boolean; maxJobs?: string }) => {
+      io.setExitCode(io.ports ? await runConsole(options, commandIO, io.ports, io.user ?? "unknown") : 3);
+    });
+
+  program
+    .command("budget")
+    .description("Spend against the ticket and month budgets, the most expensive tickets and cases")
+    .option("--month <YYYY-MM>", "calendar month in budget.time_zone (default: this month)")
+    .option("--ticket <key>", "break one ticket down per version, case, shared stage, role and model")
+    .option("--json", "machine-readable output")
+    .option("--rebuild", "regenerate the spend ledger from the run journals")
+    .action((options: { month?: string; ticket?: string; json?: boolean; rebuild?: boolean }) =>
+      withPorts((ports) => runBudget(options, commandIO, ports))(),
+    );
+
+  program
     .command("status")
     .description(
       "Project readiness, default environment, knowledge base and work in progress with the next command",
@@ -1204,6 +1346,20 @@ export function createProgram(version: string, io: ProgramIO): Command {
     );
 
   const audit = program.command("audit").description("Audit log and audit trail tools");
+  audit
+    .command("collect")
+    .description(
+      "Collect the audit a run sent to the provider's batch API; its PASSED wait as NEEDS_REVIEW until then",
+    )
+    .argument("<ticket>", "Jira key, e.g. SHOP-482")
+    .option("--run <id>", "run id (default: latest run of the ticket)")
+    .option("--wait", "wait until the batch is answered")
+    .option("--interval <seconds>", "with --wait: how often to ask (default 60)")
+    .option("--timeout <seconds>", "with --wait: how long to wait at most (default 86400)")
+    .action(
+      (ticket: string, options: { run?: string; wait?: boolean; interval?: string; timeout?: string }) =>
+        withPorts((ports) => runAuditCollect(ticket, options, commandIO, ports))(),
+    );
   audit
     .command("verify")
     .description("Check the hash chain of run journals (also archived ones)")
@@ -1431,6 +1587,31 @@ export function createProgram(version: string, io: ProgramIO): Command {
     .option("--yes", "publish without asking")
     .action((name: string, options: ReleaseOptions) =>
       withPorts((ports) => runRelease(name, options, commandIO, ports))(),
+    );
+
+  program
+    .command("cancel")
+    .description(
+      "Cancel a running run: the case in progress stops, the rest is NOT_RUN, nothing is published",
+    )
+    .argument("<ticket>", "Jira key, e.g. SHOP-482")
+    .option("--run <id>", "run id (default: latest run of the ticket)")
+    .option("--wait <s>", "seconds to wait for the run to stop before SIGTERM (default 60)")
+    .option("--no-wait", "only ask the run to stop")
+    .action((ticket: string, options: { run?: string; wait?: string | boolean }) =>
+      withPorts((ports) =>
+        runCancel(
+          ticket,
+          {
+            run: options.run,
+            ...(typeof options.wait === "string" ? { wait: options.wait } : {}),
+            noWait: options.wait === false,
+          },
+          commandIO,
+          ports,
+          io.user ?? "unknown",
+        ),
+      )(),
     );
 
   program

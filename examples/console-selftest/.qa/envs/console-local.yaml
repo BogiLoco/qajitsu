@@ -1,0 +1,11 @@
+# The console under test (`qj console --port 48123`). Its path is random: pass the address `qj console` printed,
+# without `/signin?...`, as `--env http://127.0.0.1:48123/<path>`; the accounts below still apply.
+base_url: http://127.0.0.1:48123
+health_path: /health
+web_session: { storage: cookies }
+accounts:
+  # The person who started the console. The password is the QAJitsu home of the console under test: the login script
+  # makes a one-time sign-in link there (`qj console --signin-url` does the same) and hands over the session cookie.
+  user:console-owner: { username: console-owner, password: secret://env/CONSOLE_SELFTEST_HOME }
+login:
+  script: auth/console-signin.mjs

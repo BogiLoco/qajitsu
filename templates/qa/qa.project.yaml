@@ -111,6 +111,11 @@ test_types: [api, web]
 
 # Run budget (REQ-PLAN-08): once a limit is reached the remaining cases are NOT_RUN with the reason.
 # budget: { max_minutes: 30, max_cost_usd: 2.00 }
+# Ticket and month budgets (REQ-FLOW-06): per version of a ticket's content and per calendar month of the project.
+# budget:
+#   ticket: { max_cost_usd: 20, max_minutes: 60 }
+#   month: { max_cost_usd: 400, max_tokens: 50000000 }
+#   time_zone: UTC
 
 # How cases run (REQ-EXEC-19): API, web and mobile lanes at the same time; each case holds its own pool accounts
 # (accounts: { user:standard: { pool: [...] } } in envs/<name>.yaml). sequential: true runs one case at a time.
@@ -178,6 +183,8 @@ test_types: [api, web]
 #
 # Auditor and canary (REQ-VER-06, REQ-VER-09)
 # verification: { auditor: optional, auditor_max_images: 12, canary: false, triage: on }
+# auditor_delivery: batch sends the audit to the provider's batch API at half price; PASSED wait as NEEDS_REVIEW until
+# qj audit collect (REQ-VER-06/AC4). Default now.
 #
 # Plan approval flow (REQ-PLAN-10, ADR-0010): a person by default; a model step needs a model other than the planner's
 # approval: { flow: [model, person], model: local/qwen3:14b, model_only: as-computed, jira: off }
@@ -263,6 +270,10 @@ test_types: [api, web]
 #
 # Jira comment and attachments (REQ-PUB-01, REQ-PUB-02, REQ-VER-10)
 # publish: { max_attachment_mb: 10, auto: false, media_hosts: [media.atlassian.com] }
+# Attachments over the limit to S3 with a link that expires (REQ-PUB-02/AC3); needs the evidence-s3 plugin:
+# publish:
+#   oversized: { type: s3, endpoint: https://s3.eu-central-1.amazonaws.com, region: eu-central-1, bucket: qa-attachments,
+#                access_key_id: secret://env/QA_FILES_KEY_ID, secret_access_key: secret://env/QA_FILES_SECRET, link_hours: 72 }
 #
 # OpenTelemetry export (REQ-OBS-03, docs/guides/observability.md)
 # telemetry: { otlp: { endpoint: http://localhost:4318, service_name: qajitsu, include_details: false } }

@@ -220,14 +220,17 @@ function chainsTo(
   at: Date,
 ): boolean {
   let current = cert;
+  // Stryker disable next-line EqualityOperator,UpdateOperator: the bound only stops a loop of certificates; no real chain is that long
   for (let depth = 0; depth < 6; depth += 1) {
     if (trusted.some((t) => t.fingerprint256 === current.fingerprint256)) return true;
     const issuer = [...trusted, ...pool].find(
       (c) =>
+        // Stryker disable next-line ConditionalExpression,LogicalOperator: a self-signed certificate that is not trusted only loops until the bound and is refused the same
         c.fingerprint256 !== current.fingerprint256 && current.checkIssued(c) && current.verify(c.publicKey),
     );
     if (!issuer) return false;
     if (at < new Date(issuer.validFrom) || at > new Date(issuer.validTo)) return false;
+    // Stryker disable next-line all: a shortcut; the next round finds the trusted issuer at the top of the loop
     if (trusted.some((t) => t.fingerprint256 === issuer.fingerprint256)) return true;
     current = issuer;
   }

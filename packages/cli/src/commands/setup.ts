@@ -180,7 +180,7 @@ export function setupPorts(
   })();
   const host = ports.toolchain?.host ?? hostOf();
   const pw = (ports.playwright ?? playwrightInfo)();
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   const env = createEnvSecretProvider({ env: ports.env });
   const ask = io.ask;
   return {

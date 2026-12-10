@@ -124,3 +124,86 @@ describe("ticket readiness gate (REQ-PLAN-13)", () => {
     ]);
   });
 });
+describe("the exact readiness rules (REQ-PLAN-13, mutation triage REQ-NFR-14/AC4)", () => {
+  const risk = (changedFiles: string[], labels: string[] = []) =>
+    checkReadiness({
+      ...ready,
+      changedFiles,
+      ticket: { ...ready.ticket, labels },
+    });
+
+  it("REQ-PLAN-13/AC1: a ticket without criteria needs 30 characters of summary and description, spaces aside", () => {
+    const only = (summary: string, description: string) =>
+      checkReadiness({
+        ...ready,
+        ticket: { summary, description, acceptanceCriteria: [] },
+      }).result;
+    expect(only("", "x".repeat(30))).toBe("NEEDS_CLARIFICATION");
+    expect(only("", "x".repeat(29))).toBe("NOT_TESTABLE");
+    // Criteria alone are enough to test.
+    expect(
+      checkReadiness({
+        ...ready,
+        ticket: { summary: "", description: "", acceptanceCriteria: ["Totals round once."] },
+      }).result,
+    ).toBe("READY");
+    // The space joining summary and description is not text.
+    expect(only("", "x".repeat(29))).toBe(only("x".repeat(29), ""));
+  });
+
+  it("REQ-PLAN-13/AC1: without the analyst's view the gate still decides, with no invented gaps or reasons", () => {
+    const withoutAnalysis: ReadinessInput = {
+      ticket: ready.ticket,
+      codeAccess: ready.codeAccess,
+      changes: ready.changes,
+      changedFiles: ready.changedFiles,
+      environmentKnown: ready.environmentKnown,
+    };
+    expect(checkReadiness(withoutAnalysis)).toEqual({
+      result: "READY",
+      risk: "low",
+      riskReasons: [],
+      gaps: [],
+      questions: [],
+    });
+  });
+
+  it("REQ-PLAN-13/AC5: a later, lower rule never lowers the risk; path rules ignore case", () => {
+    expect(risk(["db/migrate/001.sql", "Dockerfile"]).risk).toBe("high");
+    expect(risk(["src/Auth/Login.ts"]).riskReasons).toEqual([
+      "high: authentication or security code (src/Auth/Login.ts)",
+    ]);
+    expect(risk(["src/checkout.ts"]).riskReasons).toEqual(["high: payments (src/checkout.ts)"]);
+    expect(risk(["src/notes.ts"]).risk).toBe("low");
+  });
+
+  it("REQ-PLAN-13/AC5: at most three paths are named per rule; the size thresholds are 20 and 50 files", () => {
+    const pay = (n: number) => Array.from({ length: n }, (_, i) => `billing/b${String(i)}.ts`);
+    expect(risk(pay(3)).riskReasons).toEqual([
+      "high: payments (billing/b0.ts, billing/b1.ts, billing/b2.ts)",
+    ]);
+    expect(risk(pay(4)).riskReasons).toEqual([
+      "high: payments (billing/b0.ts, billing/b1.ts, billing/b2.ts, …)",
+    ]);
+    const plain = (n: number) => Array.from({ length: n }, (_, i) => `src/f${String(i)}.ts`);
+    expect(risk(plain(20))).toMatchObject({ risk: "low", riskReasons: [] });
+    expect(risk(plain(21))).toMatchObject({
+      risk: "medium",
+      riskReasons: ["medium: a broad change (21 files)"],
+    });
+    expect(risk(plain(50)).risk).toBe("medium");
+    expect(risk(plain(51))).toMatchObject({
+      risk: "high",
+      riskReasons: ["high: a large change (51 files)"],
+    });
+  });
+
+  it("REQ-PLAN-13/AC5: only security, auth, payment, billing and privacy labels raise the risk", () => {
+    expect(risk([], ["frontend"]).risk).toBe("low");
+    expect(risk([], ["GDPR"]).riskReasons).toEqual(['high: the ticket is marked "GDPR"']);
+  });
+
+  it("REQ-PLAN-13/AC4: a ready ticket prints no questions block", () => {
+    expect(formatReadiness(checkReadiness(ready))).toEqual(["Readiness: READY · risk low"]);
+  });
+});

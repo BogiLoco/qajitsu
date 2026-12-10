@@ -34,18 +34,23 @@ export function buildCanaryPlan(plan: Plan, caseId: string): CanaryPlan | undefi
     const e = step.expect;
     let field: string | undefined;
     let expect = e;
+    const firstField = Object.entries(e.fields ?? {})[0];
+    const texts = e.texts ?? [];
+    const firstText = texts[0];
+    const firstElement = Object.entries(e.elements ?? {})[0];
     if (e.status !== undefined) {
       field = "status";
       expect = { ...e, status: e.status === 418 ? 419 : 418 };
-    } else if (e.fields && Object.keys(e.fields).length > 0) {
-      const [path, value] = Object.entries(e.fields)[0] ?? ["", undefined];
+    } else if (firstField !== undefined) {
+      const [path, value] = firstField;
       field = `fields.${path}`;
       expect = { ...e, fields: { ...e.fields, [path]: invert(value) } };
-    } else if (e.texts && e.texts.length > 0) {
+    } else if (firstText !== undefined) {
       field = "texts.0";
-      expect = { ...e, texts: [String(invert(e.texts[0])), ...e.texts.slice(1)] };
-    } else if (e.elements && Object.keys(e.elements).length > 0) {
-      const [selector, state] = Object.entries(e.elements)[0] ?? ["", {}];
+      expect = { ...e, texts: [String(invert(firstText)), ...texts.slice(1)] };
+    } else if (firstElement !== undefined) {
+      const [selector, state] = firstElement;
+      // An element expected without a state is expected to be visible.
       const [prop, value] = Object.entries(state)[0] ?? ["visible", true];
       field = `elements.${selector}.${prop}`;
       expect = { ...e, elements: { ...e.elements, [selector]: { ...state, [prop]: invert(value) } } };

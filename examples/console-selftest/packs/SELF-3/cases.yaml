@@ -1,0 +1,20 @@
+# SELF-3: a ticket's page shows its pipeline and one next step (REQ-WEB-12/AC5), written by hand (no model).
+- id: TC-01
+  title: The ticket page shows every stage and the next step
+  type: web
+  priority: high
+  source:
+    - { kind: ac, id: AC1 }
+    - { kind: ac, id: AC2 }
+  evidence: [screenshot]
+  steps:
+    - id: S1
+      action: Open the page of ticket DEMO-1
+      expect:
+        description: The pipeline lists the stages from fetch to publish
+        texts: [Pipeline, publish]
+    - id: S2
+      action: Read the next step under the stages
+      expect:
+        description: Exactly one next step is offered
+        texts: ["Next:"]

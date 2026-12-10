@@ -57,7 +57,7 @@ export async function runBaselineAccept(
   ports: RuntimePorts & ModelPorts,
   user: string,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     const session = await openSession(rawKey, options.run, io.cwd, ports, masker);
     const wanted = options.cases

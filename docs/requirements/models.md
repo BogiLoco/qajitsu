@@ -140,20 +140,22 @@ windows or prices: put the key in `.env.local`, run `qj init`, and go, with a sp
 
 ### REQ-LLM-10 · Model profiles from gateways (LiteLLM, OpenRouter)
 
-- Status: proposed
+- Status: implemented
 - Priority: could
 - Stage: later
 - Related: REQ-LLM-01, REQ-LLM-03, REQ-LLM-09
+- Note: pulled forward from `later` by the owner on 2026-11-17, before the MVP's remaining points: LiteLLM and
+  OpenRouter both. The formats are taken from a real LiteLLM proxy (`/model/info`) and OpenRouter's public model list.
 
 Behind an OpenAI-compatible gateway the model name tells QAJitsu nothing about its capabilities and price. The
 gateways know them; QAJitsu should ask instead of making the user copy them into the config.
 
 **Acceptance criteria**
 
-- [ ] AC1: For an OpenAI-compatible provider marked as a gateway (`gateway: openrouter | litellm`), QAJitsu reads the gateway's model information (OpenRouter's model list, LiteLLM's model info) and uses the context window, supported features and prices it reports as the model's profile.
-- [ ] AC2: Values declared in the project config win; a capability the gateway does not report stays unknown, and a role that needs it is refused as in REQ-LLM-03/AC3 with how to declare it. Nothing is assumed.
-- [ ] AC3: The information is cached per provider with the time it was read; `qj doctor --models` shows for every capability where it came from (gateway, built-in profile, config).
-- [ ] AC4: A gateway that does not answer falls back to the config and built-in profiles with a warning; the key is sent only to that gateway and never logged.
+- [x] AC1: For an OpenAI-compatible provider marked as a gateway (`gateway: openrouter | litellm`), QAJitsu reads the gateway's model information (OpenRouter's model list, LiteLLM's model info) and uses the context window, supported features and prices it reports as the model's profile.
+- [x] AC2: Values declared in the project config win; a capability the gateway does not report stays unknown, and a role that needs it is refused as in REQ-LLM-03/AC3 with how to declare it. Nothing is assumed.
+- [x] AC3: The information is cached per provider with the time it was read; `qj doctor --models` shows for every capability where it came from (gateway, built-in profile, config).
+- [x] AC4: A gateway that does not answer falls back to the config and built-in profiles with a warning; the key is sent only to that gateway and never logged.
 
 ### REQ-LLM-11 · Cost per verified ticket
 
@@ -172,18 +174,18 @@ gateways know them; QAJitsu should ask instead of making the user copy them into
 
 ### REQ-LLM-12 · Provider cost features: prompt caching and batches
 
-- Status: in-progress
+- Status: implemented
 - Priority: should
 - Stage: 3
 - Related: REQ-LLM-01, REQ-LLM-07, REQ-LLM-11, INV-11
 
-- Note: TO BE REVIEWED (2026-10-22): AC3 (provider batch APIs) is open; AI SDK 7 offers an experimental batch API (`experimental_startBatch`, `getBatchStatus`, `getBatchResults`) that fits audits queued across runs and benchmark preparation, not the dependent steps of one run. AC4 stops a call over its limit; reducing the context automatically is not done.
+- Note: AC3 is built on AI SDK 7's experimental batch API (`experimental_startBatch`, `getBatchStatus`, `getBatchResults`) behind the model registry; the run's audit is its first user (REQ-VER-06/AC4, owner 2026-11-18). The dependent steps of one run (plan, author, healer) never wait for a batch. AC4 stops a call over its limit; reducing the context automatically is not done.
 
 **Acceptance criteria**
 
 - [x] AC1: Prompts are laid out with a stable prefix (instructions, project rules, repository context) so provider prompt caching applies; cache hits are recorded.
 - [x] AC2: The cache duration (short or long) is chosen per project from the observed rate of runs; the choice is recorded.
-- [ ] AC3: Work that is not time-critical (benchmarks, nightly regression analysis, queued audits, data preparation) can go through a provider batch API where there is one.
+- [x] AC3: Work that is not time-critical can go through a provider batch API where there is one (Anthropic, OpenAI, Google), at the provider's batch price: the run's audit first (REQ-VER-06/AC4); other work (benchmarks, data preparation) asks the model registry for a batch the same way.
 - [x] AC4: The input size of each call is counted before sending; a call that would exceed its step budget or a provider price tier boundary is reduced or stopped with a reason.
 - [x] AC5: All of this lives in `packages/models` behind the provider interface (INV-11); other packages only ask for "cacheable" or "batchable" work.
 

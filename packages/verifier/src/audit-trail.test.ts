@@ -220,3 +220,95 @@ describe("audit trail (REQ-VER-16)", () => {
     ]);
   });
 });
+
+describe("audit trail details (REQ-VER-16)", () => {
+  it("REQ-VER-16/AC1: every kind of run file has its category", () => {
+    const paths = {
+      "ticket/ticket.json": "ticket",
+      "repos/shop.diff": "change",
+      "analysis.json": "context",
+      "map/around.json": "context",
+      "knowledge/pages.json": "context",
+      "plan/plan.v1.yaml": "plan",
+      "specs/TC-01.spec.ts": "tests",
+      "results/TC-01.json": "runner",
+      "logs/api.log": "runner",
+      "evidence/manifest.json": "evidence",
+      "checks/audit.json": "checks",
+      "report/matrix.md": "report",
+      "journal/agents.jsonl": "agents",
+      "journal/events.jsonl": "journal",
+      "explore/S01/a.json": "explore",
+      "run.json": "run",
+      "certificate/c.json": "certificate",
+      "notes.txt": "other",
+    };
+    expect(Object.fromEntries(Object.keys(paths).map((p) => [p, trailCategory(p)]))).toEqual(paths);
+  });
+
+  it("REQ-VER-16/AC4: an empty commit SHA or change reference is not recorded", () => {
+    expect(buildAuditTrail({ ...complete(), repos: { shop: { sha: "", change: "" } } }).gaps).toEqual([
+      "repository shop: no commit SHA recorded",
+      "repository shop: no change reference recorded",
+    ]);
+  });
+
+  it("REQ-VER-16/AC4: a plan never approved is one gap; the approval record is not checked against it", () => {
+    const base = complete();
+    const files = new Map(base.files);
+    files.delete("plan/plan.approved.yaml");
+    const approval = base.data["approval"] as { sha256: string };
+    const mismatched = [
+      {
+        kind: "person",
+        identity: "someone.else",
+        decision: "approve",
+        reasons: [],
+        version: 9,
+        planSha256: approval.sha256,
+        at: "2026-10-22T10:00:00Z",
+      },
+    ];
+    for (const data of [
+      { ...base.data, approval: { version: 1 } },
+      { ...base.data, approvals: mismatched },
+    ])
+      expect(buildAuditTrail({ ...base, files, data }).gaps).toEqual([
+        "plan/plan.approved.yaml is missing: the plan was never approved",
+      ]);
+  });
+
+  it("REQ-VER-15/AC8: only results/ and specs/ are sealed; a file elsewhere with those names is not added after the run", () => {
+    const base = complete();
+    const files = new Map(base.files);
+    files.set("logs/results/TC-01.log", sha256("l"));
+    files.set("logs/specs/TC-01.log", sha256("l"));
+    expect(buildAuditTrail({ ...base, files }).gaps).toEqual([]);
+  });
+
+  it("REQ-VER-16/AC4: versions recorded as nothing, as a text or as an empty object are not recorded", () => {
+    const base = complete();
+    for (const versions of [null, "0.3.0", {}, undefined])
+      expect(buildAuditTrail({ ...base, data: { ...base.data, versions } }).gaps).toEqual([
+        "runner and tool versions are not recorded",
+      ]);
+  });
+
+  it("REQ-VER-16/AC4: image digests are needed when any service runs in a container, and only then", () => {
+    const base = complete();
+    const gaps = (build: unknown) => buildAuditTrail({ ...base, data: { ...base.data, build } }).gaps;
+    const missing = ["container image digests are not recorded"];
+    expect(gaps(undefined)).toEqual([]);
+    expect(gaps({ services: { app: { kind: "process" } } })).toEqual([]);
+    expect(gaps({ services: { app: { kind: "process" }, api: { kind: "compose" } } })).toEqual(missing);
+    expect(gaps({ services: { pay: { kind: "stub" } }, images: [] })).toEqual(missing);
+  });
+
+  it("REQ-VER-16/AC4: a spec path from Windows names the same generated test", () => {
+    const base = complete();
+    expect(
+      buildAuditTrail({ ...base, results: [{ caseId: "TC-01", spec: "C:\\runs\\r\\specs\\TC-01.spec.ts" }] })
+        .gaps,
+    ).toEqual([]);
+  });
+});

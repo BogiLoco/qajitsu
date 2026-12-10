@@ -1,0 +1,887 @@
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { constants as fsConstants } from "node:fs";
+import { lstat, open, readFile, realpath } from "node:fs/promises";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { extname, join, sep } from "node:path";
+import { pipeline } from "node:stream/promises";
+import {
+  JobCommandSchema,
+  JobIdSchema,
+  type JobRecord,
+  RunIdSchema,
+  TicketKeySchema,
+  jobPaths,
+  maskCredentials,
+  qajitsuHome,
+  readHolder,
+  readRunIndex,
+} from "@qajitsu/core";
+import { writeCancelRequest } from "../commands/cancel-request.js";
+import {
+  consolePlan,
+  consoleProjects,
+  consoleRun,
+  consoleRuns,
+  consoleTickets,
+  type ConsoleProject,
+} from "./data.js";
+import { notFoundPage, page, planPage, projectsPage, runPage, runsPage, ticketsPage } from "./pages.js";
+import { actionPage, reviewPage } from "./pages-review.js";
+import { consolePlanReview } from "./review.js";
+import { consumeSigninToken, removeConsoleInfo, writeConsoleInfo, type ConsoleInfo } from "./signin.js";
+import {
+  listJobs,
+  processStartOf,
+  scanEndedJobLog,
+  startJob,
+  type ConsoleJob,
+  type JobSpawn,
+  type ProcessStart,
+} from "./jobs.js";
+import { jobForms, jobPage, jobTray, manualSection } from "./pages-jobs.js";
+import { stagesSection } from "./pages-stages.js";
+import { ticketStages } from "./stages.js";
+import { acceptableAnswer, readQuestion, writeReply } from "./questions.js";
+import { openPrivateFile } from "../private-file.js";
+
+/** Folders of a run the console serves files from; the journal, `env/`, `repos/` and `checks/` never are. */
+const SERVED = ["report", "evidence"] as const;
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".json": "application/json",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webm": "video/webm",
+  ".mp4": "video/mp4",
+  ".har": "application/json",
+  ".log": "text/plain; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".md": "text/plain; charset=utf-8",
+  ".csv": "text/csv",
+  ".xml": "text/plain; charset=utf-8",
+  ".svg": "image/svg+xml",
+};
+
+/** Console pages run no script and load nothing from elsewhere. */
+const PAGE_HEADERS = {
+  "content-type": "text/html; charset=utf-8",
+  "content-security-policy":
+    "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  "x-content-type-options": "nosniff",
+  // same-origin, not no-referrer: under no-referrer a browser sends "Origin: null" with the console's own forms, which
+  // the Origin check refuses (dogfood C4); nothing is still sent to another site.
+  "referrer-policy": "same-origin",
+  "x-frame-options": "DENY",
+  "cache-control": "no-store",
+};
+/**
+ * Run files (a report, a page the application under test returned) are shown in a sandbox: no script, no access to the
+ * console's origin or cookie, and no other page can frame them.
+ */
+const FILE_POLICY =
+  "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; frame-ancestors 'none'";
+/** How long a sign-in lasts. */
+const SESSION_S = 12 * 3600;
+/** The registered projects are read again at most this often. */
+const PROJECTS_TTL_MS = 5_000;
+
+/** The run an action is about. */
+export interface ActionTarget {
+  readonly slug: string;
+  readonly ticket: string;
+  readonly runId: string;
+}
+
+/** What an action did, as the matching CLI command printed it. */
+export interface ActionResult {
+  readonly ok: boolean;
+  readonly output: string;
+}
+
+/** What the console's buttons do (REQ-WEB-01/AC3): the same code as the CLI commands, with their rules. */
+export interface ConsoleActions {
+  readonly approve: (
+    target: ActionTarget,
+    options: {
+      readonly version: number;
+      readonly confirmUncovered: boolean;
+      readonly confirmPlaceholders: boolean;
+      readonly confirmOpenQuestions: boolean;
+    },
+  ) => Promise<ActionResult>;
+  readonly revise: (target: ActionTarget, instruction: string) => Promise<ActionResult>;
+  readonly edit: (target: ActionTarget, planYaml: string) => Promise<ActionResult>;
+  /** `qj answer`: a person's outcome of a manual step the run waits for (REQ-WEB-12/AC6, REQ-EXEC-11). */
+  readonly answer?: (
+    target: ActionTarget,
+    step: {
+      readonly caseId: string;
+      readonly stepId: string;
+      readonly outcome: "passed" | "failed";
+      readonly note?: string | undefined;
+    },
+  ) => Promise<ActionResult>;
+}
+
+/** The largest form an action takes (an edited plan). */
+const MAX_FORM_BYTES = 512 * 1024;
+
+/** Where the console is and how to stop it. */
+export interface ConsoleServer {
+  /** The address to open, with the one-time token that signs the browser in. */
+  readonly url: string;
+  readonly close: () => Promise<void>;
+}
+
+/** Compares two secrets in constant time, whatever their lengths. */
+const same = (a: string, b: string): boolean =>
+  timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
+
+/**
+ * The local web console (REQ-WEB-01, ADR-0019): projects, tickets, runs, plans, reports and evidence, read from the
+ * files the CLI writes; it computes no status of its own (AC2). Only the person who started it gets in (AC4):
+ * - it listens on 127.0.0.1 and answers only requests that name that address (no DNS rebinding);
+ * - everything lives under a random path, so its cookie is never sent to another server on 127.0.0.1;
+ * - the printed address carries a token that signs in one browser once; the session cookie is another random value,
+ *   HttpOnly and SameSite=Strict, scoped to that path and named after the port.
+ *
+ * @param options - The environment and the user's home (to find the QAJitsu home) and the port (0: a free one).
+ */
+export async function startConsole(options: {
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly userHome: string;
+  readonly port?: number;
+  /** The sign-in token; random by default (tests pass one). */
+  readonly token?: string;
+  /** What the buttons do (REQ-WEB-01/AC3); without them the console only reads. */
+  readonly actions?: ConsoleActions;
+  /** The clock, for one-time sign-in links (replaced in tests). */
+  readonly now?: () => Date;
+  /**
+   * Starting work as jobs (REQ-WEB-12, ADR-0020): who starts it and the machine's limit; the spawn, the process start
+   * times and the CLI's entry point are replaced in tests. Without it the console starts nothing.
+   */
+  readonly jobs?: {
+    readonly user: string;
+    readonly maxJobs?: number;
+    readonly spawn?: JobSpawn;
+    readonly processStart?: (pid: number) => ProcessStart | Promise<ProcessStart>;
+    readonly binPath?: string;
+    /** Signals a process group (replaced in tests). */
+    readonly kill?: (pid: number, signal: NodeJS.Signals) => void;
+    /** How long a cancelled run or explore may take to stop before SIGTERM (60 s), then SIGKILL (15 s later). */
+    readonly cancelGraceMs?: number;
+  };
+}): Promise<ConsoleServer> {
+  const qjHome = qajitsuHome(options.env, options.userHome);
+  const now = options.now ?? (() => new Date());
+  /** This console, as console.json names it; links are made for it alone (ADR-0020). */
+  const self: { info?: ConsoleInfo } = {};
+  let signinToken: string | undefined = options.token ?? randomBytes(24).toString("base64url");
+  /** Session id → the form token of that session (REQ-WEB-01/AC3: changing actions need it). */
+  const sessions = new Map<string, string>();
+  const prefix = `/${randomBytes(12).toString("base64url")}`;
+  let hosts: readonly string[] = [];
+  let cookieName = "qj_console";
+  const signedIn = (req: IncomingMessage): boolean => {
+    const id = (req.headers.cookie ?? "")
+      .split(";")
+      .map((c) => c.trim())
+      .find((c) => c.startsWith(`${cookieName}=`))
+      ?.slice(cookieName.length + 1);
+    return id !== undefined && [...sessions.keys()].some((s) => same(s, id));
+  };
+  const csrfOf = (req: IncomingMessage): string | undefined => {
+    const id = (req.headers.cookie ?? "")
+      .split(";")
+      .map((c) => c.trim())
+      .find((c) => c.startsWith(`${cookieName}=`))
+      ?.slice(cookieName.length + 1);
+    const found = [...sessions.entries()].find(([s]) => id !== undefined && same(s, id));
+    return found?.[1];
+  };
+  // Every link of a page is written from the root by code; the console's pages live under its random path.
+  /** The jobs of every project, read again at most every two seconds (each one asks `ps`). */
+  let jobsCache: { readonly at: number; readonly list: Promise<ConsoleJob[]> } | undefined;
+  const jobs = (): Promise<ConsoleJob[]> => {
+    if (jobsCache === undefined || Date.now() - jobsCache.at > 2_000)
+      jobsCache = {
+        at: Date.now(),
+        list: listJobs(qjHome, now, options.jobs?.processStart ?? processStartOf).catch(() => []),
+      };
+    return jobsCache.list;
+  };
+  /** The tray shown under every page's header, set per request (REQ-WEB-12/AC2). */
+  let tray = "";
+  const send = (res: ServerResponse, status: number, html: string): void => {
+    res.writeHead(status, PAGE_HEADERS);
+    res.end(
+      html
+        .replace("</header>", `</header>${tray}`)
+        .replaceAll('href="/', `href="${prefix}/`)
+        .replaceAll('action="/', `action="${prefix}/`),
+    );
+  };
+  let projects: { readonly at: number; readonly list: Promise<ConsoleProject[]> } | undefined;
+  const projectRoot = async (slug: string): Promise<string | undefined> => {
+    if (projects === undefined || Date.now() - projects.at > PROJECTS_TTL_MS)
+      projects = { at: Date.now(), list: consoleProjects(options.env, options.userHome) };
+    return (await projects.list).find((p) => p.slug === slug)?.runsRoot;
+  };
+
+  /**
+   * Serves one file of a run's `report/` or `evidence/`: the folder must be a real folder inside the run (not a link),
+   * the file must resolve inside it, and it is opened without following a link and checked on the handle.
+   */
+  const serveFile = async (
+    res: ServerResponse,
+    head: boolean,
+    runDir: string,
+    rest: readonly string[],
+  ): Promise<boolean> => {
+    const [top = "", ...inner] = rest;
+    if (
+      !(SERVED as readonly string[]).includes(top) ||
+      inner.length === 0 ||
+      inner.some((s) => s === ".." || s === "." || s === "" || s.includes("/") || s.includes("\\"))
+    )
+      return false;
+    const runReal = await realpath(runDir).catch(() => undefined);
+    const folder = await lstat(join(runDir, top)).catch(() => undefined);
+    if (runReal === undefined || !folder?.isDirectory()) return false;
+    const root = await realpath(join(runDir, top)).catch(() => undefined);
+    if (!root?.startsWith(`${runReal}${sep}`)) return false;
+    const real = await realpath(join(root, ...inner)).catch(() => undefined);
+    if (!real?.startsWith(`${root}${sep}`)) return false;
+    const handle = await open(
+      real,
+      fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK,
+    ).catch(() => undefined);
+    if (!handle) return false;
+    const info = await handle.stat().catch(() => undefined);
+    if (!info?.isFile()) {
+      await handle.close();
+      return false;
+    }
+    res.writeHead(200, {
+      "content-type": TYPES[extname(real).toLowerCase()] ?? "application/octet-stream",
+      "content-length": String(info.size),
+      "content-security-policy": FILE_POLICY,
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+      "referrer-policy": "no-referrer",
+      "cache-control": "no-store",
+    });
+    if (head) {
+      await handle.close();
+      res.end();
+      return true;
+    }
+    // A file that cannot be read any more ends this answer, never the console.
+    await pipeline(handle.createReadStream(), res).catch(() => {
+      res.destroy();
+    });
+    return true;
+  };
+
+  /** Starts a job from a ticket's form; a refusal is shown with its reason and starts nothing (REQ-WEB-12/AC1–AC3). */
+  const startFromForm = async (
+    res: ServerResponse,
+    slug: string,
+    ticket: string,
+    form: URLSearchParams,
+  ): Promise<void> => {
+    const root = await projectRoot(slug);
+    const command = JobCommandSchema.safeParse(form.get("command"));
+    const back = `/p/${encodeURIComponent(slug)}/t/${encodeURIComponent(ticket)}`;
+    if (options.jobs === undefined || root === undefined || !TicketKeySchema.safeParse(ticket).success) {
+      send(res, 404, notFoundPage("Not found."));
+      return;
+    }
+    if (!command.success || !["fetch", "plan", "run", "resume", "publish", "bug"].includes(command.data)) {
+      send(res, 400, actionPage("Start", back, false, "Choose fetch, plan, run, resume, publish or bug."));
+      return;
+    }
+    const value = (name: string): string | undefined => {
+      const v = form.get(name)?.trim();
+      return v === undefined || v === "" ? undefined : v;
+    };
+    const run = value("run");
+    const result = await startJob({
+      qjHome,
+      slug,
+      command: command.data,
+      form: { ticket, run, env: value("env"), ref: value("ref"), pr: value("pr"), cases: value("cases") },
+      ...(run !== undefined && RunIdSchema.safeParse(run).success ? { runDir: join(root, ticket, run) } : {}),
+      user: options.jobs.user,
+      env: options.env,
+      cwd: options.userHome,
+      now,
+      random: Math.random,
+      ...(options.jobs.maxJobs === undefined ? {} : { maxJobs: options.jobs.maxJobs }),
+      ...(options.jobs.spawn ? { spawn: options.jobs.spawn } : {}),
+      ...(options.jobs.processStart ? { processStart: options.jobs.processStart } : {}),
+      ...(options.jobs.binPath ? { binPath: options.jobs.binPath } : {}),
+    });
+    jobsCache = undefined;
+    if (!result.ok) {
+      send(res, 409, actionPage("Start", back, false, result.reason));
+      return;
+    }
+    res.writeHead(303, {
+      location: `${prefix}/jobs/${encodeURIComponent(slug)}/${encodeURIComponent(result.job.id)}`,
+      "cache-control": "no-store",
+    });
+    res.end();
+  };
+
+  const cancelTimers = new Map<string, NodeJS.Timeout>();
+
+  /**
+   * The run folder a run, resume or explore job holds: the job's run (or the ticket's latest) whose `run.lock` names
+   * this very job's process. Any other run, even one of the same ticket, is never asked to stop on its behalf.
+   */
+  const heldRunDir = async (slug: string, record: JobRecord): Promise<string | undefined> => {
+    if (!["run", "resume", "explore"].includes(record.command) || record.ticket === undefined)
+      return undefined;
+    const root = await projectRoot(slug);
+    if (root === undefined) return undefined;
+    const runId = record.runId ?? (await readRunIndex(root, record.ticket)).latest;
+    if (runId === undefined) return undefined;
+    const runDir = join(root, record.ticket, runId);
+    const isRun = await lstat(join(runDir, "run.json")).then(
+      (info) => info.isFile(),
+      () => false,
+    );
+    return isRun && (await readHolder(join(runDir, "run.lock"))) === record.pid ? runDir : undefined;
+  };
+
+  /**
+   * Cancels a job (REQ-WEB-12/AC1+AC4, ADR-0020). A run, resume or explore is asked to stop through its run's
+   * control/cancel.json, so its cases end cancelled and nothing is published; if it still runs after the grace its
+   * process group gets SIGTERM, then SIGKILL. Fetch, plan, publish and bug carry no statuses and get SIGTERM at once.
+   * Only a job alive by its own pid and start time is ever signalled; one that does not respond needs a confirmation.
+   */
+  const cancelFromForm = async (
+    res: ServerResponse,
+    slug: string,
+    id: string,
+    form: URLSearchParams,
+  ): Promise<void> => {
+    jobsCache = undefined;
+    const job = JobIdSchema.safeParse(id).success
+      ? (await jobs()).find((j) => j.project === slug && j.id === id)
+      : undefined;
+    const back = `/jobs/${encodeURIComponent(slug)}/${encodeURIComponent(id)}`;
+    if (options.jobs === undefined || job?.job === undefined) {
+      send(res, 404, notFoundPage("No such job."));
+      return;
+    }
+    const record = job.job;
+    const alive = job.liveness === "running" || job.liveness === "waiting";
+    if (!alive && !(job.liveness === "not-responding" && form.get("confirm") === "1")) {
+      send(
+        res,
+        409,
+        actionPage(
+          "Cancel",
+          back,
+          false,
+          job.liveness === "not-responding"
+            ? "The job does not respond: confirm to stop its process."
+            : "The job is not running.",
+        ),
+      );
+      return;
+    }
+    const kill = options.jobs.kill ?? ((pid: number, signal: NodeJS.Signals) => process.kill(pid, signal));
+    // Never the whole system (-1), the console's own group or a pid nobody could own.
+    const signalable = record.pid > 1 && record.pid !== process.pid;
+    const signal = (signal: NodeJS.Signals): void => {
+      if (signalable)
+        try {
+          kill(-record.pid, signal);
+        } catch {
+          // Gone in between.
+        }
+    };
+    /** Later signals go only to a job whose own pid and start time still match; nothing unconfirmed. */
+    const signalIfStillRunning = async (sig: NodeJS.Signals): Promise<void> => {
+      jobsCache = undefined;
+      const current = (await jobs()).find((j) => j.project === slug && j.id === id);
+      if (current?.liveness === "running" || current?.liveness === "waiting") signal(sig);
+    };
+    const key = `${slug}/${id}`;
+    const runDir = await heldRunDir(slug, record);
+    if (
+      runDir === undefined ||
+      !(await writeCancelRequest(runDir, { by: options.jobs.user, at: now().toISOString() }))
+    ) {
+      signal("SIGTERM");
+    } else if (!cancelTimers.has(key)) {
+      const grace = options.jobs.cancelGraceMs ?? 60_000;
+      const first = setTimeout(() => {
+        void signalIfStillRunning("SIGTERM");
+        const second = setTimeout(() => {
+          cancelTimers.delete(key);
+          void signalIfStillRunning("SIGKILL");
+        }, 15_000);
+        second.unref();
+        cancelTimers.set(key, second);
+      }, grace);
+      first.unref();
+      cancelTimers.set(key, first);
+    }
+    res.writeHead(303, { location: `${prefix}${back}`, "cache-control": "no-store" });
+    res.end();
+  };
+
+  /**
+   * Answers a job's question (REQ-WEB-12/AC6, ADR-0020): only the question the job waits on now, by its own pid and
+   * start time, and only an answer that question offers; the reply is the person's, as if typed in the terminal.
+   */
+  const answerFromForm = async (
+    res: ServerResponse,
+    slug: string,
+    id: string,
+    form: URLSearchParams,
+  ): Promise<void> => {
+    jobsCache = undefined;
+    const job = JobIdSchema.safeParse(id).success
+      ? (await jobs()).find((j) => j.project === slug && j.id === id)
+      : undefined;
+    const back = `/jobs/${encodeURIComponent(slug)}/${encodeURIComponent(id)}`;
+    if (options.jobs === undefined || job?.job === undefined) {
+      send(res, 404, notFoundPage("No such job."));
+      return;
+    }
+    const n = Number(form.get("n") ?? "");
+    const waiting = job.liveness === "waiting" ? job.state?.waiting : undefined;
+    const paths = jobPaths(qjHome, slug, id);
+    const question = waiting === n ? await readQuestion(paths.ask, n) : undefined;
+    if (question === undefined) {
+      send(res, 409, actionPage("Answer", back, false, "The job is not waiting for this answer."));
+      return;
+    }
+    const answer = form.get("answer") ?? "";
+    if (!acceptableAnswer(question.prompt, question.answers, answer)) {
+      send(res, 400, actionPage("Answer", back, false, "That is not an answer this question takes."));
+      return;
+    }
+    const written = await writeReply(paths.ask, { n, answer, by: options.jobs.user });
+    if (written !== true) {
+      send(
+        res,
+        409,
+        actionPage(
+          "Answer",
+          back,
+          false,
+          written === "answered"
+            ? "This question has an answer already; the first one counts."
+            : "The job's question folder cannot be trusted.",
+        ),
+      );
+      return;
+    }
+    res.writeHead(303, { location: `${prefix}${back}`, "cache-control": "no-store" });
+    res.end();
+  };
+
+  /** A job's page; its log is scanned once more when it has ended, and masked again for display (REQ-WEB-12/AC7). */
+  const showJob = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    slug: string,
+    id: string,
+  ): Promise<void> => {
+    const job = (await jobs()).find((j) => j.project === slug && j.id === id);
+    if (job === undefined || !JobIdSchema.safeParse(id).success) {
+      send(res, 404, notFoundPage("No such job."));
+      return;
+    }
+    const paths = jobPaths(qjHome, slug, id);
+    const finished = job.state?.end !== undefined || job.liveness === "interrupted";
+    const scan = finished ? await scanEndedJobLog(paths) : undefined;
+    // Read without following a link, only this user's private log and only up to its scan limit.
+    const found = scan === "unscanned" ? "refused" : await openPrivateFile(paths.output, 64 * 1024 * 1024);
+    const raw = typeof found === "string" ? (found === "missing" ? "" : undefined) : found.text;
+    // REQ-WEB-12/AC6: the question the job waits on, masked again for display.
+    const asked =
+      job.liveness === "waiting" && job.state?.waiting !== undefined
+        ? await readQuestion(paths.ask, job.state.waiting)
+        : undefined;
+    const question =
+      asked === undefined
+        ? undefined
+        : {
+            ...asked,
+            prompt: maskCredentials(asked.prompt),
+            context: maskCredentials(asked.context.slice(-100_000)),
+          };
+    send(
+      res,
+      200,
+      jobPage(
+        job,
+        raw === undefined ? undefined : maskCredentials(raw.slice(-200_000)),
+        raw === undefined ? "unscanned" : scan,
+        options.jobs === undefined ? undefined : (csrfOf(req) ?? ""),
+        question,
+      ),
+    );
+  };
+
+  const notSignedIn = (res: ServerResponse, text: string): void => {
+    send(res, 403, page("Not signed in", [], `<p class="muted">${text}</p>`));
+  };
+
+  /**
+   * A changing action (REQ-WEB-01/AC3, REQ-WEB-07/AC3): only from the console's own page (its Origin), with the form
+   * token of the signed-in session, as a small form; it runs the same code as the matching CLI command.
+   */
+  const post = async (req: IncomingMessage, res: ServerResponse, path: string): Promise<void> => {
+    const origin = req.headers.origin ?? "";
+    if (!hosts.some((h) => origin === `http://${h}`)) {
+      res.writeHead(403, { "content-type": "text/plain" });
+      res.end("forbidden: not from the console\n");
+      return;
+    }
+    const type = (req.headers["content-type"] ?? "").split(";")[0]?.trim();
+    if (type !== "application/x-www-form-urlencoded") {
+      res.writeHead(415, { "content-type": "text/plain" });
+      res.end("unsupported form\n");
+      return;
+    }
+    // An oversized form is read to its end without being kept, then refused: the browser gets the answer, not a reset.
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req as AsyncIterable<Buffer>) {
+      size += chunk.length;
+      if (size <= MAX_FORM_BYTES) chunks.push(chunk);
+    }
+    if (size > MAX_FORM_BYTES) {
+      res.writeHead(413, { "content-type": "text/plain" });
+      res.end("form too large\n");
+      return;
+    }
+    const form = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+    const csrf = csrfOf(req);
+    if (csrf === undefined || !same(form.get("csrf") ?? "", csrf)) {
+      res.writeHead(403, { "content-type": "text/plain" });
+      res.end("forbidden: the form is not from this session\n");
+      return;
+    }
+    const parts = path
+      .split("/")
+      .filter((x) => x !== "")
+      .map((x) => decodeURIComponent(x));
+    // REQ-WEB-12/AC6: /jobs/<slug>/<id>/answer answers the question the job waits on (ADR-0020).
+    if (parts.length === 4 && parts[0] === "jobs" && parts[3] === "answer") {
+      await answerFromForm(res, parts[1] ?? "", parts[2] ?? "", form);
+      return;
+    }
+    // REQ-WEB-12/AC1+AC4: /jobs/<slug>/<id>/cancel stops a job (ADR-0020).
+    if (parts.length === 4 && parts[0] === "jobs" && parts[3] === "cancel") {
+      await cancelFromForm(res, parts[1] ?? "", parts[2] ?? "", form);
+      return;
+    }
+    // REQ-WEB-12/AC1: /p/<slug>/t/<ticket>/jobs starts work on a ticket as a job (ADR-0020).
+    if (parts.length === 5 && parts[0] === "p" && parts[2] === "t" && parts[4] === "jobs") {
+      await startFromForm(res, parts[1] ?? "", parts[3] ?? "", form);
+      return;
+    }
+    const [p, slug = "", t, ticket = "", r, runId = "", action, ...rest] = parts;
+    const actions = options.actions;
+    if (
+      actions === undefined ||
+      p !== "p" ||
+      t !== "t" ||
+      r !== "r" ||
+      rest.length > 0 ||
+      !TicketKeySchema.safeParse(ticket).success ||
+      !RunIdSchema.safeParse(runId).success ||
+      (await projectRoot(slug)) === undefined
+    ) {
+      send(res, 404, notFoundPage("Not found."));
+      return;
+    }
+    const target = { slug, ticket, runId };
+    const back = `/p/${encodeURIComponent(slug)}/t/${encodeURIComponent(ticket)}/r/${encodeURIComponent(runId)}/review`;
+    let result: ActionResult;
+    if (action === "approve") {
+      // Exactly the version the reviewer saw, never whatever is newest on disk.
+      const version = form.get("version");
+      if (version === null || !/^\d{1,4}$/.test(version)) {
+        send(res, 400, actionPage("Approve", back, false, "Name the version to approve."));
+        return;
+      }
+      result = await actions.approve(target, {
+        version: Number(version),
+        confirmUncovered: form.get("confirm_uncovered") === "1",
+        confirmPlaceholders: form.get("confirm_placeholders") === "1",
+        confirmOpenQuestions: form.get("confirm_open_questions") === "1",
+      });
+    } else if (action === "revise") {
+      const instruction = (form.get("instruction") ?? "").trim();
+      if (instruction === "") {
+        send(res, 400, actionPage("Revise", back, false, "Say what should change."));
+        return;
+      }
+      result = await actions.revise(target, instruction);
+    } else if (action === "edit") {
+      result = await actions.edit(target, form.get("plan") ?? "");
+    } else if (action === "answer" && actions.answer !== undefined) {
+      const runPath = `/p/${encodeURIComponent(slug)}/t/${encodeURIComponent(ticket)}/r/${encodeURIComponent(runId)}`;
+      const caseId = form.get("case") ?? "";
+      const stepId = form.get("step") ?? "";
+      const outcome = form.get("outcome");
+      const note = (form.get("note") ?? "").trim();
+      if (
+        !/^TC-\d{2,4}$/.test(caseId) ||
+        !/^S\d{1,3}$/.test(stepId) ||
+        (outcome !== "passed" && outcome !== "failed") ||
+        note.length > 2000
+      ) {
+        send(res, 400, actionPage("Answer", runPath, false, "Name the step and choose passed or failed."));
+        return;
+      }
+      const root = await projectRoot(slug);
+      const current = root === undefined ? undefined : await consoleRun(root, ticket, runId);
+      if (current?.manual.some((m) => m.caseId === caseId && m.stepId === stepId) !== true) {
+        send(res, 409, actionPage("Answer", runPath, false, "The run is not waiting for this step."));
+        return;
+      }
+      result = await actions.answer(target, {
+        caseId,
+        stepId,
+        outcome,
+        note: note === "" ? undefined : note,
+      });
+      send(res, result.ok ? 200 : 422, actionPage("Answer", runPath, result.ok, result.output));
+      return;
+    } else {
+      send(res, 404, notFoundPage("Not found."));
+      return;
+    }
+    const title = action === "approve" ? "Approve" : action === "revise" ? "Revise" : "Edit";
+    send(res, result.ok ? 200 : 422, actionPage(title, back, result.ok, result.output));
+  };
+
+  const route = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    // DNS rebinding: a request must name this address, never another host that resolves to it.
+    if (!hosts.includes(req.headers.host ?? "")) {
+      res.writeHead(421, { "content-type": "text/plain" });
+      res.end("misdirected request\n");
+      return;
+    }
+    const url = new URL(req.url ?? "/", "http://console.invalid");
+    if (url.pathname === "/favicon.ico") {
+      res.writeHead(204, { "cache-control": "max-age=86400" });
+      res.end();
+      return;
+    }
+    if (url.pathname !== prefix && !url.pathname.startsWith(`${prefix}/`)) {
+      send(res, 404, notFoundPage("Open the address qj console printed."));
+      return;
+    }
+    const path = url.pathname.slice(prefix.length) || "/";
+    // A health check for whoever knows the console's path (an environment check, the self-test): nothing else.
+    if (path === "/health" && (req.method === "GET" || req.method === "HEAD")) {
+      res.writeHead(200, { "content-type": "text/plain", "cache-control": "no-store" });
+      res.end(req.method === "HEAD" ? undefined : "ok\n");
+      return;
+    }
+    if (path === "/signin") {
+      const given = url.searchParams.get("token") ?? "";
+      // The token signs in once: the address in a browser history or a terminal log is worth nothing afterwards.
+      // `qj console --signin-url` makes more one-time links for this console (ADR-0020), each valid for 60 seconds.
+      const printed = signinToken !== undefined && same(given, signinToken);
+      if (
+        !printed &&
+        (self.info === undefined || !(await consumeSigninToken(qjHome, given, now(), self.info)))
+      ) {
+        notSignedIn(res, "Open a fresh address: qj console --signin-url prints one.");
+        return;
+      }
+      if (printed) signinToken = undefined;
+      const session = randomBytes(24).toString("base64url");
+      sessions.set(session, randomBytes(24).toString("base64url"));
+      res.writeHead(303, {
+        "set-cookie": `${cookieName}=${session}; HttpOnly; SameSite=Strict; Path=${prefix}/; Max-Age=${String(SESSION_S)}`,
+        location: `${prefix}/`,
+        "cache-control": "no-store",
+        "referrer-policy": "no-referrer",
+      });
+      res.end();
+      return;
+    }
+    if (!signedIn(req)) {
+      notSignedIn(res, "Open the address qj console printed.");
+      return;
+    }
+    if (req.method === "POST") {
+      await post(req, res, path);
+      return;
+    }
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      res.writeHead(405, { allow: "GET, HEAD, POST", "content-type": "text/plain" });
+      res.end("method not allowed\n");
+      return;
+    }
+    const parts = path
+      .split("/")
+      .filter((p) => p !== "")
+      .map((p) => decodeURIComponent(p));
+    tray = jobTray(await jobs());
+    if (parts.length === 3 && parts[0] === "jobs") {
+      jobsCache = undefined;
+      await showJob(req, res, parts[1] ?? "", parts[2] ?? "");
+      return;
+    }
+    if (parts.length === 0) {
+      send(res, 200, projectsPage(await consoleProjects(options.env, options.userHome)));
+      return;
+    }
+    const [p, slug = "", t, ticket = "", r, runId = "", kind, ...rest] = parts;
+    const root = p === "p" ? await projectRoot(slug) : undefined;
+    if (root === undefined) {
+      send(res, 404, notFoundPage("No such project."));
+      return;
+    }
+    if (t === undefined) {
+      send(res, 200, ticketsPage(slug, await consoleTickets(root)));
+      return;
+    }
+    if (t !== "t" || !TicketKeySchema.safeParse(ticket).success) {
+      send(res, 404, notFoundPage("No such ticket."));
+      return;
+    }
+    if (r === undefined) {
+      const runs = await consoleRuns(root, ticket);
+      const csrf = options.jobs === undefined ? undefined : (csrfOf(req) ?? "");
+      const forms =
+        csrf === undefined
+          ? ""
+          : jobForms(
+              slug,
+              ticket,
+              runs.map((x) => x.runId),
+              csrf,
+            );
+      const latest = runs[0]?.runId;
+      const live = (await jobs()).find(
+        (j) =>
+          j.project === slug &&
+          j.job?.ticket === ticket &&
+          (j.liveness === "running" || j.liveness === "waiting"),
+      );
+      const pipeline = stagesSection(
+        slug,
+        ticket,
+        latest,
+        ticketStages(
+          latest === undefined ? undefined : await consoleRun(root, ticket, latest),
+          live?.job === undefined ? undefined : { id: live.id, command: live.job.command },
+        ),
+        csrf,
+      );
+      send(res, 200, runsPage(slug, ticket, runs, forms, pipeline));
+      return;
+    }
+    if (r !== "r" || !RunIdSchema.safeParse(runId).success) {
+      send(res, 404, notFoundPage("No such run."));
+      return;
+    }
+    if (kind === undefined) {
+      const run = await consoleRun(root, ticket, runId);
+      if (run)
+        send(
+          res,
+          200,
+          runPage(
+            slug,
+            ticket,
+            run,
+            manualSection(
+              slug,
+              ticket,
+              runId,
+              run.manual,
+              options.actions?.answer === undefined ? undefined : (csrfOf(req) ?? ""),
+              maskCredentials,
+            ),
+          ),
+        );
+      else send(res, 404, notFoundPage("No such run."));
+      return;
+    }
+    if (kind === "review" && rest.length === 0) {
+      const number = (name: string): number | undefined => {
+        const v = url.searchParams.get(name);
+        return v !== null && /^\d{1,4}$/.test(v) ? Number(v) : undefined;
+      };
+      const review = await consolePlanReview(root, ticket, runId, {
+        right: number("right"),
+        left: number("left"),
+      });
+      if (!review) {
+        send(res, 404, notFoundPage("This run has no plan yet."));
+        return;
+      }
+      const yaml = await readFile(
+        join(root, ticket, runId, "plan", `plan.v${String(review.right.version)}.yaml`),
+        "utf8",
+      ).catch(() => "");
+      send(res, 200, reviewPage(slug, ticket, runId, review, csrfOf(req) ?? "", yaml));
+      return;
+    }
+    if (kind === "plan" && rest.length === 1) {
+      const version = Number(rest[0]);
+      const markdown = await consolePlan(root, ticket, runId, version);
+      if (markdown !== undefined) send(res, 200, planPage(slug, ticket, runId, version, markdown));
+      else send(res, 404, notFoundPage("No such plan version."));
+      return;
+    }
+    if (kind === "files" && (await serveFile(res, req.method === "HEAD", join(root, ticket, runId), rest)))
+      return;
+    send(res, 404, notFoundPage("Not found."));
+  };
+
+  const server: Server = createServer((req, res) => {
+    route(req, res).catch(() => {
+      if (!res.headersSent)
+        send(res, 500, page("Error", [], `<p class="muted">The page could not be read.</p>`));
+      else res.destroy();
+    });
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(options.port ?? 0, "127.0.0.1", () => {
+      resolve();
+    });
+  });
+  const port = (server.address() as { port: number }).port;
+  hosts = [`127.0.0.1:${String(port)}`, `localhost:${String(port)}`];
+  // Two consoles on one machine never overwrite each other's sign-in.
+  cookieName = `qj_console_${String(port)}`;
+  // Where it listens, for qj watch and qj console --signin-url; no token (ADR-0020).
+  self.info = { schema: 1, port, prefix, pid: process.pid, startedAt: now().toISOString() };
+  await writeConsoleInfo(qjHome, self.info);
+  return {
+    url: `http://127.0.0.1:${String(port)}${prefix}/signin?token=${signinToken}`,
+    close: async () => {
+      for (const timer of cancelTimers.values()) clearTimeout(timer);
+      cancelTimers.clear();
+      await removeConsoleInfo(qjHome, process.pid, port);
+      await new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => {
+          resolve();
+        });
+      });
+    },
+  };
+}

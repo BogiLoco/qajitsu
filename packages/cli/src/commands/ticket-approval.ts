@@ -178,7 +178,7 @@ export async function runWorkflowSync(
   ports: SyncPorts,
   review: ReviewPorts,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     let session = await openSession(rawKey, options.run, io.cwd, ports, masker);
     const runId = session.ws.runId;

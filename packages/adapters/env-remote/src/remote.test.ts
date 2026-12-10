@@ -72,6 +72,26 @@ describe("provided environment (REQ-ENV-01, REQ-ENV-02, REQ-ENV-07, REQ-CFG-07)"
     expect(registered).toHaveLength(1);
   });
 
+  it("REQ-ENV-14/AC1: an application under a sub-path is checked, read and logged in to under that path", async () => {
+    const seen: string[] = [];
+    const fake = ((input: string | URL | Request) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      seen.push(url.pathname);
+      return Promise.resolve(
+        url.pathname.startsWith("/shop/")
+          ? new Response(JSON.stringify({ sha: "abcdef1234", token: "t".repeat(32) }), { status: 200 })
+          : new Response("not here", { status: 404 }),
+      );
+    }) as typeof globalThis.fetch;
+    const { qaDir, config } = await project(profileFor("http://127.0.0.1:9/shop"), {}, [
+      "http://127.0.0.1:9",
+    ]);
+    const env = await resolveEnvironment({ config, qaDir });
+    expect(await checkHealth(env, fake)).toEqual({ ok: true, detail: "HTTP 200" });
+    expect(await readDeployedSha(env, fake)).toBe("abcdef1234");
+    expect(seen.every((p) => p.startsWith("/shop/"))).toBe(true);
+  });
+
   it("REQ-ENV-01/AC1: an unreachable environment fails the health check", async () => {
     const { qaDir, config } = await project(profileFor("http://127.0.0.1:9"), {}, ["http://127.0.0.1:9"]);
     const env = await resolveEnvironment({ config, qaDir });

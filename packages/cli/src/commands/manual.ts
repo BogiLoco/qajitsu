@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import {
@@ -50,7 +51,13 @@ const sleep = (ms: number): Promise<void> =>
 export function createManualPrompter(
   session: RunSession,
   io: CommandIO,
-  options: { readonly user: string; readonly timeoutMs: number; readonly pollMs?: number },
+  options: {
+    readonly user: string;
+    readonly timeoutMs: number;
+    readonly pollMs?: number;
+    /** A person's cancel of the run: the step stops waiting at once, unanswered (REQ-WEB-12/AC4). */
+    readonly signal?: AbortSignal;
+  },
 ): ManualPrompter {
   const { ws, events } = session;
   const dir = ws.path("manual");
@@ -68,7 +75,8 @@ export function createManualPrompter(
       ].join("\n"),
     );
     let answer: ManualAnswer | undefined;
-    if (io.ask) {
+    // A console job keeps manual steps on their own channel (`qj answer`, REQ-EXEC-11), with their timeout.
+    if (io.ask && io.mode !== "job") {
       const ask = io.ask;
       const interactive = async (): Promise<ManualAnswer | undefined> => {
         let outcome: "passed" | "failed" | undefined;
@@ -88,7 +96,17 @@ export function createManualPrompter(
             : {}),
         };
       };
-      answer = await Promise.race([interactive(), sleep(options.timeoutMs).then(() => undefined)]);
+      const cancelled = new Promise<undefined>((done) => {
+        if (options.signal?.aborted === true) done(undefined);
+        options.signal?.addEventListener(
+          "abort",
+          () => {
+            done(undefined);
+          },
+          { once: true },
+        );
+      });
+      answer = await Promise.race([interactive(), sleep(options.timeoutMs).then(() => undefined), cancelled]);
     } else {
       await mkdir(dir, { recursive: true });
       await writeFile(
@@ -99,7 +117,7 @@ export function createManualPrompter(
         `Waiting for a person (${String(Math.round(options.timeoutMs / 1000))} s): qajitsu answer ${ws.ticket} ${request.caseId} ${request.stepId} --passed|--failed [--note "..."] [--file <path>] --run ${ws.runId}\n`,
       );
       const deadline = Date.now() + options.timeoutMs;
-      while (Date.now() < deadline) {
+      while (Date.now() < deadline && options.signal?.aborted !== true) {
         const text = await readFile(join(dir, `${name}.answer.json`), "utf8").catch(() => undefined);
         const parsed = text === undefined ? undefined : AnswerFileSchema.safeParse(JSON.parse(text));
         if (parsed?.success) {
@@ -148,7 +166,7 @@ export async function runAnswer(
   ports: RuntimePorts & ModelPorts,
   user: string,
 ): Promise<number> {
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   try {
     if (options.passed === options.failed)
       throw new ConfigError("ANSWER_OUTCOME_REQUIRED", "Give exactly one of --passed or --failed.", {});
@@ -172,8 +190,10 @@ export async function runAnswer(
       ...(file ? { attachment: file } : {}),
     });
     const target = join(dir, `${name}.answer.json`);
-    await writeFile(`${target}.tmp`, `${JSON.stringify(answer, null, 2)}\n`);
-    await rename(`${target}.tmp`, target);
+    // A random temp name opened exclusively: a link planted at a known name is never written through.
+    const temp = `${target}.${randomBytes(6).toString("hex")}.tmp`;
+    await writeFile(temp, `${JSON.stringify(answer, null, 2)}\n`, { mode: 0o600, flag: "wx" });
+    await rename(temp, target);
     io.write(`Answered ${caseId} ${stepId}: ${answer.outcome} (by ${user}).\n`);
     return 0;
   } catch (error) {

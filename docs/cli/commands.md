@@ -36,7 +36,13 @@ project. Running it again changes nothing without `--force`; runs and knowledge 
 - `--yes`: do not ask; use detected values and flags
 - `--force`: relink an existing project
 - `--no-use`: do not make it the active project
-- `--jira-url <url>`, `--project-key <key>`, `--env-url <url>`: answers when `.qa/` is created
+- `--jira-url <url>`, `--project-key <key>`, `--env-url <url>`: answers when `.qa/` is created; the project key
+  defaults to the first `--jira-prefix`, and the created configuration's `project` is the slug
+
+A compose service without a published or exposed port is named with what to add: `--build` needs its `services` and
+`build` entries written by hand. A project whose `test_types` include `mobile` without a `mobile` section is not ready
+(`doctor` reports it too): nothing could start a device and every mobile case would be BLOCKED. Docker with its daemon
+stopped is reported as such, not as missing.
 
 When `.qa/` is created, `init` looks for provider keys by their names in the environment and in `.env.local`
 (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`); values
@@ -144,7 +150,25 @@ yours that is not compatible is information (`!`), with the compatible range and
   Android mirrors, Homebrew; makes real requests)
 - `--fix`: run `qj setup --only <the tools found missing>` (REQ-GEN-06/AC9) and install the plugins found missing
   (REQ-GEN-11/AC3)
-- `--yes`: with `--fix`, no questions; licences are accepted on your behalf and listed
+- `--recommend`: look at the application's repository and recommend what to install for its tests (REQ-GEN-13).
+  Code finds web front-ends, mobile projects (Gradle, Xcode, React Native, Flutter), API descriptions (OpenAPI,
+  GraphQL SDL, `.proto`, WSDL, AsyncAPI), compose files and existing test suites (Playwright, Cypress, Appium, Maestro),
+  each with its files; in a git repository only its own files (`git ls-files`, not ignored ones) are looked at,
+  dependency and build folders and links are skipped, and only file names and the first bytes of candidate files (small
+  source files whole, for HTML a server answers with) are read. The analyst model turns the findings into a recommendation that code checks: only tools of QAJitsu's
+  toolchain and the settings `test_types`, `openapi`, `graphql`, `wsdl`, each resting on a finding of the right kind,
+  or it is dropped and said. It shows each tool with its download size, disk space and the files it rests on, what is
+  not installed and why, and `qj setup --only ...`; it installs after your yes. It runs on its own, not with
+  `--models`, `--online` or `--fix`.
+- `--offline`: with `--recommend`, no model: the findings alone decide (marked as such)
+
+  Only a registered project's configuration chooses the model and the download mirrors; in a folder that is not a
+  registered project (a repository you just cloned), the recommendation comes from the files alone and setup uses the
+  default sources. File names and the model's text are printed without escape sequences or extra lines. With `--yes`
+  in CI the repository decides which tools are installed and which licences are accepted (an `AndroidManifest.xml`
+  brings the Android SDK): use `qj setup --only ...` in CI when the set must not follow the repository.
+
+- `--yes`: with `--fix` or `--recommend`, no questions; licences are accepted on your behalf and listed
 
 A missing tool is reported once: when a check already reports it (the Android SDK for its emulator, Appium for its
 drivers, Docker for Compose), the versions table says `see android above` instead of repeating it. A `.env.local`
@@ -438,6 +462,23 @@ Publishes the results comment and attachments to the ticket after a confirmed pr
 - `--auto-publish`: skip the preview (CI); recorded in `run.json`
 
 Exit codes: `0` published, `2` preview declined, `3` refused by the gates or failed.
+
+### `qajitsu cancel <ticket>`
+
+Cancels a running run (REQ-WEB-12/AC4, ADR-0020): it writes the run's `control/cancel.json`, which the run reads every
+second. The case in progress stops at once and is recorded as an error with "cancelled by <user>" (BLOCKED, or FAILED
+when an earlier attempt already failed an assertion), the cases not started are NOT_RUN, no retry, heal or canary
+starts, and the cancel goes to the run's journal. A cancelled run fails its `run-not-cancelled` gate: it is never
+published, its decision is never GO and it gets no certificate; its exit code is not 0. A run started from a terminal
+can be cancelled the same way; with `--wait` the command waits for the run to let go of its lock and sends SIGTERM to a
+run that still holds it after that time.
+
+- `--run <id>`: run id (default: latest run of the ticket)
+- `--wait <s>`: seconds to wait before SIGTERM (default 60)
+- `--no-wait`: only ask the run to stop
+
+Exit codes: `0` the run stopped (or the cancel was requested with `--no-wait`), `2` it still ran and got SIGTERM, `3`
+errors.
 
 ### `qajitsu answer <ticket> <case> <step>`
 
@@ -894,6 +935,51 @@ Below the table, the tool and model versions each run recorded (REQ-OBS-10).
 
 Exit codes: `0` listed (also when there are none), `3` errors or an unknown run.
 
+### `qajitsu console`
+
+The local web console (REQ-WEB-01, ADR-0019): every registered project, its tickets and runs, a run with the statuses
+it computed, its matrix, plan versions, report and evidence (by SHA-256), read from the files the CLI writes; the
+console computes no status of its own. It listens on 127.0.0.1 until Ctrl+C, under a random path, and prints a start
+address whose token signs in one browser once; requests that name another host are refused, pages run no script and
+run files are shown in a sandbox. Only a run's `report/` and `evidence/` are served.
+
+The plan review of a run (REQ-WEB-07) shows two plan versions side by side with added, removed and changed cases, the
+coverage matrix computed by code and the "changed but not tested" list, and has three buttons: approve (with the same
+confirmations as `qajitsu approve` and the project's approval flow), revise (an instruction to the planner, as
+`qajitsu plan --revise`) and edit (the plan's YAML, checked like an edit in `qajitsu plan`). They are recorded as the
+person who started the console; a change needs the console's own page and the session's form token.
+
+A running console writes `console.json` into the QAJitsu home (its port, path and process id, readable by its owner
+only, no token) and removes it when it stops. `qajitsu console --signin-url` prints a new sign-in address for that
+console, for a second browser: it works once and for 60 seconds, and being the same user of the machine is what lets
+you make one (ADR-0020).
+
+A ticket's page starts work (REQ-WEB-12, ADR-0020): fetch (with a `repo=ref` or a pull or merge request), plan, run
+(with an environment) and resume, each as the matching `qajitsu` command in the background, under the person who
+started the console. Every page lists the jobs that run and the latest that ended; a job's page shows its command, its
+state in words ("running", "waiting for you", "ended (exit 0)", "failed (exit 3)", "interrupted") and its log, masked
+again for display. A running job's page has a Cancel button: a run, resume or explore is asked to stop through its run's
+`control/cancel.json` (its cases end cancelled, nothing is published; see `qajitsu cancel`) and its process group gets
+SIGTERM if it still runs after 60 seconds, SIGKILL 15 seconds later; fetch, plan, publish and bug are stopped with
+SIGTERM at once. Only a job alive by its own pid and start time is signalled; one that does not respond asks first.
+A ticket's page starts with its pipeline: fetch, plan, approve, run, audit and publish, each with its state read from
+the latest run's records ("done", "waiting", "running", "interrupted", "cancelled", "not run", "not needed" for a
+regression, "not allowed" for publishing a cancelled run), and one next step: a button that starts the next job, the
+link to the plan review, the job that runs, or Publish. Approving and publishing stay a person's decision on their own
+page. What the CLI asks a person becomes a form: a job waiting for an answer shows what it printed (the publish
+preview, the bug and similar open bugs) with the answers it takes (Publish / Do not publish; Create, Link to a key or
+Skip), and only the question the job waits on is answered. Publish and bugs start from the ticket's page as jobs that
+always ask first (never `--auto-publish` or `--yes`). A run waiting for a manual step shows it on the run's page with
+Passed and Failed and a note, which runs `qajitsu answer` as the person who started the console. A job's state describes its process; results and statuses stay on the run's pages. Starting the
+same work twice, a run another process holds, or more jobs than the machine allows (two that drive a browser or a
+device, six in all by default) is refused with the reason, never queued.
+
+- `--port <n>`: port to listen on (default: a free one)
+- `--signin-url`: print a one-time sign-in address (60 s) for the console already running
+- `--max-jobs <n>`: jobs this machine runs at once from the console (default 6; at most two drive a browser)
+
+Exit codes: `0` stopped with Ctrl+C (or the address printed), `3` errors or no console running.
+
 ### `qajitsu status`
 
 The active project at a glance (REQ-PRJ-05): configuration readiness, default environment, knowledge base, and every
@@ -902,10 +988,33 @@ run") and the command that continues it, with the ticket's latest notes, then th
 runs (`run --build`, `env up --detach`) with their URLs and `qajitsu clean` to stop them. Computed from the run
 folders; `context.json` in the project home is only an index of it.
 
+With ticket or month budgets (REQ-FLOW-06) it adds the month's spend against its limits and the tickets at 80% or
+more of their budget.
+
 - `--all`: every project
 - `--rebuild`: rebuild `context.json` from the run folders
 
 Exit codes: `0` shown, `3` errors.
+
+### `qajitsu budget`
+
+Spend against the ticket and month budgets (REQ-FLOW-06/AC9), from the project's spend ledger
+(`<project runs>/budget/spend.jsonl`, written by code at every model call and when a command ends): cost, tokens and
+active minutes of the month against every limit with the percent, the most expensive tickets and cases, and the calls
+of models without a price. A cost that misses such calls is shown as "at least", never as $0 or within budget. The
+auditor's calls are shared equally by the cases it reviewed.
+
+- `--month YYYY-MM`: another calendar month, in `budget.time_zone` (default: this month)
+- `--ticket <key>`: the ticket's versions (a new summary, description or acceptance criteria starts a new budget
+  window), its cases, its shared work (analysis, plan, approval) and its spend by role, model and stage
+- `--json`: the same as JSON, with any mismatch against the journals
+- `--rebuild`: regenerate the ledger from the run journals; runs no longer on disk keep their entries, so cleaning
+  runs never lowers a total. Refused while a run is active.
+
+The run journals are the authority: a ledger that does not parse, or whose model calls differ from the journals of the
+runs on disk (deleted, cut or edited), stops new runs (`LEDGER_INVALID`, `LEDGER_MISMATCH`) until `--rebuild`.
+
+Exit codes: `0` shown, `2` the ledger does not match the journals, `3` errors.
 
 ### `qajitsu note <ticket> <text>`
 
@@ -1054,6 +1163,20 @@ report lists which specs a person reviewed. A review can only stop a spec, never
 - `--send-back <reason>`: the next `qj run` has the author write it again once with the reason
 
 Exit codes: `0` shown or decided, `2` no spec to review, `3` errors (also after the run was executed).
+
+### `qajitsu audit collect <ticket>`
+
+Collects the audit a run sent to the provider's batch API (`verification.auditor_delivery: batch`, REQ-VER-06/AC4).
+While the batch is not answered the run's PASSED cases show as NEEDS_REVIEW ("audit pending") and nothing is
+published. Once collected, the findings are checked and applied as an immediate audit's are, and the statuses and
+reports are computed again. A failed, expired or invalid answer is a failed audit under the configured mode.
+
+- `--run <id>`: run id (default: latest run of the ticket)
+- `--wait`: wait until the batch is answered
+- `--interval <seconds>`: with `--wait`, how often to ask (default 60)
+- `--timeout <seconds>`: with `--wait`, how long to wait at most (default 86400)
+
+Exit codes: `0` collected or nothing queued, `2` still pending, `3` errors (also a changed request or record).
 
 ### `qajitsu audit verify [ticket]`
 

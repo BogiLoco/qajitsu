@@ -15,6 +15,35 @@ const HookPath = z
   .refine((p) => !p.split("/").includes(".."), "Hooks live in .qa/hooks/");
 
 const SecretRef = z.string().regex(/^secret:\/\/[a-z0-9-]+\/.+$/, "Expected a secret:// reference");
+/** Key prefix in object storage: path segments ending with `/`. */
+const KeyPrefix = z.string().regex(/^([A-Za-z0-9_.-]+\/)*$/, "Path segments ending with /");
+/** How long a link to an oversized attachment works: an S3 presigned link lasts at most 7 days. */
+const LinkHours = z.number().int().min(1).max(168).default(72);
+const OversizedStoreSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("s3"),
+    // The links go into tickets and work for days: plain http only on this machine (MinIO in a lab).
+    endpoint: z
+      .url()
+      .refine(
+        (u) =>
+          u.startsWith("https://") || /^http:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?(\/|$)/.test(u),
+        "an https URL (plain http only on localhost)",
+      ),
+    region: z.string().min(1).default("us-east-1"),
+    bucket: z.string().regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/, "S3 bucket name"),
+    prefix: KeyPrefix.refine((p) => !p.split("/").includes(".."), "no .. segments").default(
+      "qajitsu/attachments/",
+    ),
+    /** Path-style addressing, as MinIO needs. */
+    path_style: z.boolean().default(false),
+    /** Part of every link (X-Amz-Credential): use a key that can only write and read this prefix. */
+    access_key_id: SecretRef,
+    secret_access_key: SecretRef,
+    link_hours: LinkHours,
+  }),
+]);
+
 /** A bootstrap secret of a secret manager: only the `env` provider can hold it (REQ-CFG-03/AC3). */
 const EnvSecretRef = z
   .string()
@@ -24,6 +53,13 @@ const EnvSecretRef = z
 const Alias = z
   .string()
   .regex(/^[a-z0-9][a-z0-9_-]{0,39}$/, "Use a lowercase alias: letters, digits, - and _");
+
+/** Limits of one budget scope (REQ-FLOW-06/AC1); minutes are active minutes (REQ-NFR-11/AC2). */
+export const BudgetLimitsSchema = z.strictObject({
+  max_cost_usd: z.number().positive().optional(),
+  max_tokens: z.number().int().positive().optional(),
+  max_minutes: z.number().positive().optional(),
+});
 
 /** Capabilities that can be declared per model when the built-in profile is wrong or missing (REQ-LLM-03). */
 const CapabilityOverrideSchema = z.strictObject({
@@ -86,8 +122,20 @@ const ModelProviderSchema = z
      * local models answer only when done, which can take longer than the HTTP client's usual 5 minutes.
      */
     timeout_s: z.number().int().min(1).max(7200).optional(),
+    /**
+     * An OpenAI-compatible gateway that knows its models (REQ-LLM-10): QAJitsu reads their context window, features
+     * and prices from it (LiteLLM's model info, OpenRouter's model list). Declared `models` values still win.
+     */
+    gateway: z.enum(["litellm", "openrouter"]).optional(),
   })
   .superRefine((p, ctx) => {
+    if (p.gateway !== undefined && p.type !== "openai-compatible") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["gateway"],
+        message: "Only an openai-compatible provider is a gateway",
+      });
+    }
     if (p.type === "openai-compatible" && p.base_url === undefined) {
       ctx.addIssue({
         code: "custom",
@@ -300,6 +348,12 @@ export const ProjectConfigSchema = z.strictObject({
        * and statuses stay; `required`: an auditor failure turns every PASSED into NEEDS_REVIEW; `off`.
        */
       auditor: z.enum(["optional", "required", "off"]).default("optional"),
+      /**
+       * How the audit is sent (REQ-VER-06/AC4): `now` (default) calls the auditor during the run; `batch` sends it
+       * to the provider's batch API at its batch price (Anthropic, OpenAI, Google), and the run's PASSED wait as
+       * NEEDS_REVIEW until `qajitsu audit collect` (or `qajitsu publish`) collects the answer.
+       */
+      auditor_delivery: z.enum(["now", "batch"]).default("now"),
       /** Screenshots the auditor sees per run (vision models only). */
       auditor_max_images: z.number().int().min(0).max(50).default(12),
       /** Run one step with an inverted expectation; if it passes, the run becomes NEEDS_REVIEW (REQ-VER-09). */
@@ -307,7 +361,13 @@ export const ProjectConfigSchema = z.strictObject({
       /** Suggested causes of FAILED cases with cited evidence (REQ-VER-12); never a status. */
       triage: z.enum(["on", "off"]).default("on"),
     })
-    .default({ auditor: "optional", auditor_max_images: 12, canary: false, triage: "on" }),
+    .default({
+      auditor: "optional",
+      auditor_delivery: "now",
+      auditor_max_images: 12,
+      canary: false,
+      triage: "on",
+    }),
   /**
    * Who approves a plan, in order (REQ-PLAN-10, ADR-0010): `person` (as before) and `model` steps. A model step needs
    * `model`, a model other than the planner's, and never approves a plan with flagged expectations or open questions.
@@ -466,6 +526,11 @@ export const ProjectConfigSchema = z.strictObject({
       auto: z.boolean().default(false),
       /** Hosts Jira may redirect attachment downloads to; fetched without credentials (qj pull). */
       media_hosts: z.array(z.string().regex(/^[a-z0-9.-]+$/)).default(["media.atlassian.com"]),
+      /**
+       * Object storage for attachments larger than the limit (REQ-PUB-02/AC3): they are uploaded there and the
+       * comment links them with a link that expires after `link_hours`. Without it they stay in the run folder.
+       */
+      oversized: OversizedStoreSchema.optional(),
     })
     .default({ max_attachment_mb: 10, auto: false, media_hosts: ["media.atlassian.com"] }),
   workspace: z
@@ -814,8 +879,24 @@ export const ProjectConfigSchema = z.strictObject({
     .strictObject({
       max_minutes: z.number().positive().max(1440).optional(),
       max_cost_usd: z.number().positive().optional(),
+      /** Limits of one version of a ticket's content, over all its runs (REQ-FLOW-06/AC1+AC4). */
+      ticket: BudgetLimitsSchema.optional(),
+      /** Limits of the project in a calendar month (REQ-FLOW-06/AC1). */
+      month: BudgetLimitsSchema.optional(),
+      /** The time zone of the calendar month, an IANA name (REQ-FLOW-06/AC3). */
+      time_zone: z
+        .string()
+        .refine((tz) => {
+          try {
+            new Intl.DateTimeFormat("en-US", { timeZone: tz });
+            return true;
+          } catch {
+            return false;
+          }
+        }, "Expected an IANA time zone, e.g. Europe/Warsaw")
+        .default("UTC"),
     })
-    .default({}),
+    .default({ time_zone: "UTC" }),
   /**
    * How much of the application's code QAJitsu may read (REQ-CTX-10): `full` checks out the repositories at the
    * change, `metadata` keeps only the PR/MR title, description and the list of changed files, `none` reads nothing

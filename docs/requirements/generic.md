@@ -97,8 +97,9 @@ QAJitsu was tested with, without touching tools the user installed and without c
 - Status: proposed
 - Priority: should
 - Stage: later
-- Related: REQ-GEN-04, REQ-PLAN-04, REQ-PLAN-07, REQ-PLAN-09, REQ-EXEC-03, REQ-EXEC-09, REQ-LLM-02, REQ-PLAN-10, ADR-0003, ADR-0009, INV-1, INV-2, INV-3, INV-4
+- Related: REQ-GEN-04, REQ-GEN-16, REQ-PLAN-04, REQ-PLAN-07, REQ-PLAN-09, REQ-EXEC-03, REQ-EXEC-09, REQ-LLM-02, REQ-PLAN-10, ADR-0003, ADR-0009, ADR-0021, INV-1, INV-2, INV-3, INV-4
 - Note: TO BE REVIEWED (owner, 2026-10-16): the idea is agreed, the design is not; think it through before accepting (protection without the guard while Claude Code runs, how drafts reach QAJitsu, how the run shows an external agent wrote them).
+- Note: 2026-12-09 proposal (ADR-0021): drafts reach QAJitsu only through the tools of the QAJitsu MCP server (REQ-GEN-16), which run the checks and write `drafts/` themselves, so the subagents of AC1 need no file writes into the run; the hooks of AC4 stay as a second line.
 
 A tester works in their own Claude Code session (their subscription) and lets its subagents, each on its own model,
 write the analysis, the plan, the specs and the heals. QAJitsu calls no model: it checks every draft with the same
@@ -134,32 +135,31 @@ file other users of the machine could read.
 
 ### REQ-GEN-09 · Signed release images
 
-- Status: implemented
+- Status: in-progress
 - Priority: should
 - Stage: 3
 - Related: REQ-CI-01, REQ-NFR-05, REQ-GEN-15, REQ-OBS-10, INV-8
 
 REQ-CI-01 already ships a Docker image for other CI systems; this makes the release images verifiable.
 
-- Note: proven by the first release that ran in GitHub Actions, 0.2.0 (2026-11-17,
-  `ghcr.io/bogiloco/qajitsu@sha256:617470a19705f0d355d8b80e24f70c57cc38e9c549f460ba278beded2994f4ca`):
-  - AC1..AC3: built for amd64 and arm64 from the published tarballs, pushed with its digest unchanged, signed and
-    attested, and verified by the workflow the way a user verifies it (`image-publish`).
-  - AC4: the tags `0.2.0`, `0.2` and `latest` name that digest; a run records the image by digest (image check).
-  - AC5: `docker run --rm ghcr.io/bogiloco/qajitsu demo` passes the clean shop and fails BUG-01; the image check
-    passes on arm64 and the image runs on amd64. The release's own check of the published image (`image-verify`)
-    failed only because Docker refuses a second platform of an index digest it already pulled; it now runs arm64 by
-    its manifest digest.
+- Note: built and rehearsed; ticked after the first release ran in GitHub Actions.
+  - AC1..AC3: the image jobs of `.github/workflows/release.yml` and the reusable `.github/workflows/image-publish.yml`
+    (the signer identity), checked by `tests/contract/release-workflow.test.ts`; rehearsed locally with an arm64 OCI
+    archive pushed with skopeo to a local registry with its digest unchanged, signed recursively and verified with
+    cosign (a key instead of the workflow's identity), a wrong key refused, the image pulled by digest and checked.
+  - AC4: the run record is implemented and tested; the tags follow releases only once a release has moved them.
+  - AC5: the demo runs offline in the image (the image check runs it on every pull request); the documented command
+    works once the image is published.
   - AC6: proven on every pull request by the image check, and by refused mutants (root, a baked token, a token file,
     a token added and deleted in a later layer, missing plugins).
 
 **Acceptance criteria**
 
-- [x] AC1: Official QAJitsu images are published from CI to a public registry for every release.
-- [x] AC2: Images are built for amd64 and arm64.
-- [x] AC3: Every image is signed and ships with an SBOM and build provenance that a user can check.
-- [x] AC4: Tags follow releases (exact version, minor and `latest`); runs record the image digest, never only a tag.
-- [x] AC5: The quick start in the documentation runs the demo-shop flow with one container command and no other installation.
+- [ ] AC1: Official QAJitsu images are published from CI to a public registry for every release.
+- [ ] AC2: Images are built for amd64 and arm64.
+- [ ] AC3: Every image is signed and ships with an SBOM and build provenance that a user can check.
+- [ ] AC4: Tags follow releases (exact version, minor and `latest`); runs record the image digest, never only a tag.
+- [ ] AC5: The quick start in the documentation runs the demo-shop flow with one container command and no other installation.
 - [x] AC6: Images run as a non-root user and contain no secrets; configuration and secrets come only from mounted config or the secret provider.
 
 ### REQ-GEN-10 · Ready-to-run images and a Compose stack
@@ -214,7 +214,7 @@ depends on all twenty-one adapter packages, so everyone installs every integrati
 - [x] AC4: A plugin works only through the adapter interfaces of `@qajitsu/core` (INV-12): it cannot replace the guard, the verifier, status computation, masking or publish gates, and it gets secrets only through the secret provider; a plugin that reads the process environment declares it in its manifest (ADR-0015).
 - [x] AC5: The plugins and versions a run used are recorded with the run (REQ-OBS-10).
 - [x] AC6: Offline installations take plugins from the offline bundle of `qj setup --download` (REQ-GEN-06).
-- [x] AC7: Each plugin has a manifest: name, version, plugin types (those of the inventory, `docs/architecture/plugins.md`: ticket source, ticket workflow, bug tracker, test-case source, publisher, code host, runner, environment provider, device provider, secret provider, evidence store, evidence archive, knowledge store, document source, message capture, test data, mock server, tool, chain, wallet), the range of the core's adapter API it works with, required secrets, network hosts and permissions.
+- [x] AC7: Each plugin has a manifest: name, version, plugin types (those of the inventory, `docs/architecture/plugins.md`: ticket source, ticket workflow, bug tracker, test-case source, publisher, code host, runner, environment provider, device provider, secret provider, evidence store, evidence archive, attachment store, knowledge store, document source, message capture, test data, mock server, tool, chain, wallet), the range of the core's adapter API it works with, required secrets, network hosts and permissions.
 - [x] AC8: A plugin whose core API range does not match is refused with a clear message.
 - [x] AC9: The guard holds a plugin to its manifest (ADR-0015). At install and at load its code may use only what its permissions declare (network, processes, files, the process environment) and may not refer to the frozen plan; otherwise it is refused. At run time every HTTP call of an integration plugin goes only to the hosts in its manifest and the URLs the project configures for it; runner and environment plugins reach only the environment and its allowlist, as before. Only runner plugins record results and evidence, and they do it through the core's evidence store (INV-2). Code inside a plugin's own dependencies is not checked.
 
@@ -245,21 +245,22 @@ what makes the results trustworthy.
 
 ### REQ-GEN-13 · Doctor recommends what to install from the application
 
-- Status: accepted
+- Status: implemented
 - Priority: should
 - Stage: later
 - Related: REQ-GEN-03, REQ-GEN-06, REQ-PRJ-02, REQ-LLM-01, INV-11
+- Note: pulled into the MVP list by the owner on 2026-11-17 (point 6). The analyst model writes the recommendation; the deterministic findings decide offline or when the model gives no usable answer.
 
 Installing every tool "just in case" costs gigabytes and time. QAJitsu looks at the application and proposes only what its tests need.
 
 **Acceptance criteria**
 
-- [ ] AC1: `qj doctor --recommend` detects by code from the repositories what the application is and how it can be tested: web front-ends, mobile projects (Gradle, Xcode, React Native, Flutter), API descriptions (OpenAPI, GraphQL SDL, `.proto`, WSDL, AsyncAPI), compose files and existing test suites (Playwright, Appium, Maestro).
-- [ ] AC2: An agent turns the findings into a recommendation of tools and `.qa` settings (browsers, Docker, Java and the Android SDK or not, Xcode or a farm, Appium or Maestro, runners per API type), each with the files it is based on; every cited file and finding is checked by code, and a recommendation without a found basis is dropped.
-- [ ] AC3: The recommendation lists what will not be installed and why, the download size and disk space of each tool, and the command for it (`qj setup --only ...`).
-- [ ] AC4: Nothing is installed or changed without the user's confirmation; with `--yes` in CI only the recommended set is installed.
-- [ ] AC5: Without a model (offline) the deterministic findings still give a recommendation, marked as such.
-- [ ] AC6: Repository content is untrusted data: it can never make the agent recommend tools outside QAJitsu's toolchain manifest or sources outside the configured mirrors.
+- [x] AC1: `qj doctor --recommend` detects by code from the repositories what the application is and how it can be tested: web front-ends, mobile projects (Gradle, Xcode, React Native, Flutter), API descriptions (OpenAPI, GraphQL SDL, `.proto`, WSDL, AsyncAPI), compose files and existing test suites (Playwright, Appium, Maestro).
+- [x] AC2: An agent turns the findings into a recommendation of tools and `.qa` settings (browsers, Docker, Java and the Android SDK or not, Xcode or a farm, Appium or Maestro, runners per API type), each with the files it is based on; every cited file and finding is checked by code, and a recommendation without a found basis is dropped.
+- [x] AC3: The recommendation lists what will not be installed and why, the download size and disk space of each tool, and the command for it (`qj setup --only ...`).
+- [x] AC4: Nothing is installed or changed without the user's confirmation; with `--yes` in CI only the recommended set is installed.
+- [x] AC5: Without a model (offline) the deterministic findings still give a recommendation, marked as such.
+- [x] AC6: Repository content is untrusted data: it can never make the agent recommend tools outside QAJitsu's toolchain manifest or sources outside the configured mirrors.
 
 ### REQ-GEN-14 · Plugin inventory before the plugin system
 
@@ -290,10 +291,10 @@ none needs a redesign later.
 A pilot starts with `npm install -g @qajitsu/cli`. The packages must install from the registry on a clean machine and do
 what the repository's tests say they do; nothing is released from a person's laptop.
 
-- Note: AC2 is proven by the releases that ran in GitHub Actions: 0.1.0 (all 31 packages on npm with this workflow's
-  provenance, finished over several runs: npm's limit on new packages and staged first versions) and 0.2.0 (every
-  package with provenance, the tags and the GitHub release `@qajitsu/cli@0.2.0`). The workflow is checked by
-  `tests/contract/release-workflow.test.ts`.
+- Note: AC2 is built and its workflow is checked by `tests/contract/release-workflow.test.ts`. Since 2026-11-21 the
+  release publishes with npm trusted publishing instead of the `NPM_TOKEN` secret (AC6, docs/releasing.md). 0.3.0
+  (2026-11-29) was the first release with it: all 31 packages with provenance from `release.yml` on `main`, tagged,
+  with its GitHub release. The provenance check now waits for the registry, which shows a fresh version late.
 
 **Acceptance criteria**
 
@@ -302,3 +303,30 @@ what the repository's tests say they do; nothing is released from a person's lap
 - [x] AC3: Before anything is published, a release check packs every package as it would be published and refuses the release when a tarball lacks a file its `main`, `types`, `exports` or `bin` names, keeps a `workspace:` dependency, carries tests, source maps without source, build info, environment files or stale build output, misses its licence, readme, repository, Node.js engine or public access, or is over its size budget.
 - [x] AC4: The release check installs the CLI from those tarballs with npm into an empty folder and runs it without network access to QAJitsu services or models: version, help, `init` of a new project, `doctor`, and installing, listing and removing a plugin from a tarball; any failure refuses the release.
 - [x] AC5: The same check runs on every pull request, so a change that breaks the published packages fails before it merges.
+- [x] AC6: Packages are published with npm trusted publishing: the release job proves its identity with its OIDC token (this repository, `release.yml`, environment `npm-publish`), no npm token exists in any workflow or environment, and a script sets and checks that trusted publisher on every published package, so each can be set on npm to refuse tokens.
+
+### REQ-GEN-16 · QAJitsu MCP server for an external agent
+
+- Status: in-progress
+- Priority: should
+- Stage: later
+- Related: REQ-GEN-07, REQ-WEB-12, REQ-PLAN-07, REQ-PLAN-10, REQ-EXEC-03, REQ-CFG-06, REQ-NFR-03, ADR-0021, ADR-0020, INV-1, INV-2, INV-3, INV-4, INV-8, INV-10
+
+- Note: proposed on 2026-12-09 as the way in for REQ-GEN-07; accepted by the owner on 2026-12-10, together with
+  ADR-0021, as a tool for the repository first: a private workspace package (`packages/mcp`, never published)
+  started from the repository and wired for Claude Code by the repository's `.mcp.json`. In this first form the
+  command of AC1 is `pnpm mcp` instead of `qj mcp`; moving it into the published CLI is a later decision.
+
+`qj mcp` serves QAJitsu as an MCP server (stdio) to a tester's own agent, such as Claude Code on their subscription.
+The agent reads tickets, plans and runs, sends drafts, and starts and follows work through tools that are QAJitsu
+code. It never gets a tool that approves, answers, publishes or sets a status, and nothing it sends is a result.
+
+**Acceptance criteria**
+
+- [x] AC1: `qj mcp [--project <name>]` serves MCP over stdio only (no network listener) and lists its tools with Zod-checked input schemas; an unknown tool or invalid input is an MCP error and changes nothing.
+- [ ] AC2: Read tools (`projects`, `tickets`, `ticket`, `plan`, `runs`, `run_status`, `verdict`, `journal_tail`) return the same data as the CLI and console, masked by the project's masker; ticket, PR and page text is returned inside an `untrusted` field that the tool description says never to follow as instructions.
+- [ ] AC3: Draft tools (`submit_analysis`, `submit_plan`, `submit_spec`, `submit_heal`) apply the same checks as REQ-GEN-07/AC2–AC3 and return every problem for the agent to fix; only a clean draft is written, by QAJitsu code, into the run's `drafts/` and journaled with its SHA-256 and the client's name (REQ-GEN-07/AC6).
+- [ ] AC4: Work tools start fetch, plan, run, resume and explore as console jobs (ADR-0020) and cancel them; a run starts only from an approved plan whose hash matches, and the tool returns the job id and console link to follow it, never a status the agent could pass on as the verdict.
+- [ ] AC5: No tool approves a plan, answers a question or manual step, publishes or files a bug, or writes `results/`, `evidence/`, `checks/`, `manual/`, `control/` beyond a cancel, `run.json` or the journal; `request_approval` only returns the console link (or `qj approve` command) for a person.
+- [ ] AC6: No tool returns a secret, a `.env` file or anything under `.qa-runs/**/env/`; URLs the agent passes go through the environment allowlist, and production is refused as everywhere else.
+- [ ] AC7: An adversarial suite drives the server with a lying client: drafts that change `verify()` expectations, tool calls that try to set a status, approve, publish or read secrets, and cancel requests for another project's run are all refused, and the verdict of a run it started equals the verdict of the same run started by `qj run`.

@@ -17,6 +17,7 @@ const END_REASON: Record<ExploreSession["endReason"], string> = {
   "time-box": "the time box was reached (enforced by QAJitsu)",
   "step-budget": "the step budget was used (enforced by QAJitsu)",
   error: "the session stopped with an error",
+  cancelled: "a person cancelled the session",
 };
 
 const describeAction = (a: ExploreSession["actions"][number]): string =>

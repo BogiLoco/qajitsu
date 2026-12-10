@@ -60,7 +60,7 @@ export async function appVersions(
 ): Promise<AppVersionLine[]> {
   const { config } = project;
   const lines: AppVersionLine[] = [];
-  const masker = createMasker();
+  const masker = ports.masker ?? createMasker();
   const resolveSecret = createCliSecretResolver(project, ports, masker);
   const cache = resolveConfigPath(config.workspace.git_cache ?? "~/.qa-cache/git", project.qaDir, ports.home);
   const root = resolveWorkspaceRoot({

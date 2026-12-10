@@ -1,0 +1,16 @@
+# QAJitsu testing its own web console (docs/architecture/console-a1-plan.md, "Dogfood pass").
+# The console under test runs with its own QAJitsu home on a fixed port; this project runs the promoted packs in
+# packs/ against it with `qj regression --from packs` (no model). See README.md.
+project: console-selftest
+
+jira:
+  type: file
+  tickets_dir: ../tickets
+  project_key: SELF
+
+environments:
+  default: console-local
+  allowlist:
+    - http://127.0.0.1:48123
+
+test_types: [web]

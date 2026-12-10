@@ -21,11 +21,13 @@ import {
   createModelRegistry,
   type CacheTtl,
   type ModelRegistry,
+  type ModelBatch,
   type ResolvedModel,
 } from "@qajitsu/models";
 import { createMasker, type Masker } from "@qajitsu/steps";
 import { createCliSecretResolver, type RuntimePorts } from "./adapters.js";
 import { createCliLogger } from "./logger.js";
+import { fileGatewayCache } from "./gateway-cache.js";
 import { loadProject, type LoadedProject } from "./project.js";
 
 /** Everything a command needs to work on an existing run. */
@@ -47,6 +49,8 @@ export interface RunSession {
 /** Ports for model access that tests can replace (mock providers by alias). */
 export interface ModelPorts {
   readonly extraModels?: Readonly<Record<string, (model: string) => ResolvedModel["model"]>>;
+  /** Batch APIs of the extra models by alias (tests, REQ-LLM-12/AC3). */
+  readonly extraBatches?: Readonly<Record<string, (model: string) => ModelBatch>>;
   /**
    * Run-level model override (configuration layer 5): `qajitsu bench --model <ref> [--role <role>]`.
    * Without a role the model takes every role except an unconfigured auditor, which keeps choosing
@@ -144,6 +148,12 @@ export async function openSession(
     now: ports.now,
     mask: maskJson,
   });
+  // REQ-WEB-12/AC1: work the console started records it, with its job (ADR-0020).
+  if (ports.jobId !== undefined)
+    events.emit("console", { kind: "system", name: "orchestrator" }, "job.start", {
+      via: "console",
+      job: ports.jobId,
+    });
   const resolveSecret = createCliSecretResolver(project, ports, masker);
   await registerConfiguredSecrets(project, resolveSecret);
   // REQ-LLM-12/AC2: the prompt cache duration of the run, chosen once and recorded with its reason.
@@ -154,7 +164,15 @@ export async function openSession(
     fetch: ports.fetch,
     cacheTtl,
     ...(ports.extraModels ? { extra: ports.extraModels } : {}),
+    ...(ports.extraBatches ? { extraBatches: ports.extraBatches } : {}),
     ...(ports.contextPolicy ? { contextPolicy: ports.contextPolicy } : {}),
+    // REQ-LLM-10: the gateway's answers kept with the project, a silent gateway in the run's log.
+    ...(ports.project
+      ? { gatewayCache: fileGatewayCache(join(ports.project.paths.home, "cache", "gateways.json")) }
+      : {}),
+    onWarning: (message) => {
+      logger.warn({ event: "gateway.unavailable" }, message);
+    },
   });
   return {
     project,

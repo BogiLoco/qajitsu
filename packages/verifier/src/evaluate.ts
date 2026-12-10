@@ -107,13 +107,19 @@ export function evaluateCases(
     // ... and every planned expectation verified, so no spec passes by leaving the check out (REQ-LLM-05/AC2).
     const evidenceComplete =
       evidenceForEveryStep(stepIds, attemptEvidence(first, planCase.id, manifest), manifestCheck.broken) &&
+      // Stryker disable next-line OptionalChaining: a planned case has at least one step, so without an attempt the evidence check above is already false
       stepIds.every((id) => first?.assertions.some((a) => a.stepId === id) === true) &&
       unverifiedExpectations(planCase, first).length === 0;
     const status = computeStatus({ caseId: planCase.id, attempts }, { evidenceComplete });
-    const stepsPassed = stepIds.filter((id) => {
-      const a = last?.assertions.filter((x) => x.stepId === id) ?? [];
-      return a.length > 0 && a.every((x) => x.pass) && (last?.steps.find((s) => s.id === id)?.ok ?? true);
-    }).length;
+    const stepsPassed =
+      last === undefined
+        ? 0
+        : stepIds.filter((id) => {
+            const a = last.assertions.filter((x) => x.stepId === id);
+            return (
+              a.length > 0 && a.every((x) => x.pass) && (last.steps.find((s) => s.id === id)?.ok ?? true)
+            );
+          }).length;
     return {
       caseId: planCase.id,
       status,
@@ -121,7 +127,7 @@ export function evaluateCases(
       stepsTotal: stepIds.length,
       evidenceComplete,
       attempts: attempts.length,
-      failures: last?.assertions.filter((a) => !a.pass) ?? [],
+      failures: last === undefined ? [] : last.assertions.filter((a) => !a.pass),
       ...(last?.error === undefined ? {} : { error: last.error }),
       evidence: attemptEvidence(last, planCase.id, manifest),
     };
