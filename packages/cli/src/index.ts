@@ -6,3 +6,6 @@
 export * from "./doctor.js";
 export * from "./program.js";
 export * from "./version.js";
+// What the console reads, for other local surfaces of the same data (the in-repo MCP server, REQ-GEN-16).
+export * from "./console/data.js";
+export * from "./console/stages.js";

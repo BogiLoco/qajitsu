@@ -38,7 +38,8 @@
     "version-packages": "changeset version && node scripts/plugin-catalogue.mjs && pnpm install --lockfile-only && prettier --write \"packages/**/CHANGELOG.md\" packages/cli/plugins.json",
     "release": "node scripts/publish-guard.mjs && pnpm clean && pnpm build && node scripts/release-check.mjs --no-install && pnpm -r --filter \"./packages/**\" publish --access public --no-git-checks && node scripts/release-tags.mjs",
     "mutation": "node scripts/mutation.mjs",
-    "selftest:console": "node scripts/selftest-console.mjs"
+    "selftest:console": "node scripts/selftest-console.mjs",
+    "mcp": "node packages/mcp/dist/bin.js"
   },
   "devDependencies": {
     "@changesets/cli": "^3.0.3",
