@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
@@ -9,6 +9,8 @@ import {
   consoleTickets,
   readRunVerdict,
   submitDrafts,
+  submitHeal,
+  submitSpec,
   ticketStages,
 } from "@qajitsu/cli";
 import { maskCredentials, ProjectSlugSchema, RunIdSchema, TicketKeySchema } from "@qajitsu/core";
@@ -169,6 +171,77 @@ const TOOLS: Readonly<Record<string, Tool<z.ZodType>>> = {
         { plan: input.plan, ...(input.analysis === undefined ? {} : { analysis: input.analysis }) },
         client,
       );
+    },
+  }),
+  submit_spec: tool({
+    description:
+      "Hand over the spec (TypeScript) you wrote for a case of the approved plan, before the run. It gets the checks QAJitsu's author gets (expectations only through plan.expect(), the planned steps verified, the typecheck) and a secret scan; with problems nothing is written and you get them to fix. A taken spec runs with `qj run --no-author` (a person starts it), where it must still be the same bytes. Use account aliases (user:standard), never passwords.",
+    input: Ticket.extend({
+      case: z.string().regex(/^TC-\d{2,4}$/),
+      spec: z
+        .string()
+        .min(1)
+        .max(512 * 1024),
+    }),
+    run: async (ctx, input: z.infer<typeof Ticket> & { case: string; spec: string }, client) => {
+      await runsRoot(ctx, input.project);
+      return submitSpec(
+        ctx.env,
+        ctx.userHome,
+        { slug: input.project, ticket: input.ticket, caseId: input.case, run: input.run },
+        input.spec,
+        client,
+      );
+    },
+  }),
+  submit_heal: tool({
+    description:
+      "Hand a healed spec to a run that waits for one (`qj run --no-author --external-heal`): read the waiting case's failure first (the run's heal request). Only selectors and waits may change; every verify() stays as it was (the assertion lock). It is checked here and again by the run; a healed case that passes is NEEDS_REVIEW, never PASSED.",
+    input: Ticket.extend({
+      case: z.string().regex(/^TC-\d{2,4}$/),
+      spec: z
+        .string()
+        .min(1)
+        .max(512 * 1024),
+    }),
+    run: async (ctx, input: z.infer<typeof Ticket> & { case: string; spec: string }, client) => {
+      await runsRoot(ctx, input.project);
+      return submitHeal(
+        ctx.env,
+        ctx.userHome,
+        { slug: input.project, ticket: input.ticket, caseId: input.case, run: input.run },
+        input.spec,
+        client,
+      );
+    },
+  }),
+  heal_request: tool({
+    description: `What a run waiting for a heal of a case shows (\`--external-heal\`): the attempt, the error, the spec that failed and the failure page in "untrusted" (masked). ${UNTRUSTED_NOTE}`,
+    input: Ticket.extend({ case: z.string().regex(/^TC-\d{2,4}$/) }),
+    run: async (ctx, input: z.infer<typeof Ticket> & { case: string }) => {
+      const { root, runId } = await runOf(ctx, input);
+      const dir = join(root, input.ticket, runId, "heal");
+      const attempt = (await readdir(dir).catch(() => [] as string[]))
+        .map((f) => new RegExp(`^${input.case}\\.(\\d{1,2})\\.request\\.json$`).exec(f)?.[1])
+        .filter((a): a is string => a !== undefined)
+        .map(Number)
+        .sort((a, b) => a - b)
+        .at(-1);
+      if (attempt === undefined)
+        throw new ToolError(`Run ${runId} is not waiting for a heal of ${input.case}.`);
+      const request = JSON.parse(
+        await readFile(join(dir, `${input.case}.${String(attempt)}.request.json`), "utf8"),
+      ) as { error?: unknown; dom?: unknown; spec?: unknown };
+      return {
+        ticket: input.ticket,
+        run: runId,
+        case: input.case,
+        attempt,
+        error: request.error,
+        spec: request.spec,
+        note: UNTRUSTED_NOTE,
+        untrusted: request.dom ?? "",
+      };
     },
   }),
   journal_tail: tool({
