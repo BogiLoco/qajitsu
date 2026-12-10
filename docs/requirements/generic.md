@@ -94,11 +94,13 @@ QAJitsu was tested with, without touching tools the user installed and without c
 
 ### REQ-GEN-07 · External agent mode: Claude Code subagents do the agents' work
 
-- Status: proposed
+- Status: in-progress
 - Priority: should
 - Stage: later
 - Related: REQ-GEN-04, REQ-GEN-16, REQ-PLAN-04, REQ-PLAN-07, REQ-PLAN-09, REQ-EXEC-03, REQ-EXEC-09, REQ-LLM-02, REQ-PLAN-10, ADR-0003, ADR-0009, ADR-0021, INV-1, INV-2, INV-3, INV-4
 - Note: TO BE REVIEWED (owner, 2026-10-16): the idea is agreed, the design is not; think it through before accepting (protection without the guard while Claude Code runs, how drafts reach QAJitsu, how the run shows an external agent wrote them).
+- Note: 2026-12-10: the owner accepted ADR-0021, which settles the open questions above; AC2 is built (files instead
+  of a folder, so the MCP server of REQ-GEN-16 can hand over one draft at a time).
 - Note: 2026-12-09 proposal (ADR-0021): drafts reach QAJitsu only through the tools of the QAJitsu MCP server (REQ-GEN-16), which run the checks and write `drafts/` themselves, so the subagents of AC1 need no file writes into the run; the hooks of AC4 stay as a second line.
 
 A tester works in their own Claude Code session (their subscription) and lets its subagents, each on its own model,
@@ -108,7 +110,7 @@ code as its own agents' output, executes, and computes the verdict. A person sti
 **Acceptance criteria**
 
 - [ ] AC1: The plugin ships subagents `qa-analyst`, `qa-planner`, `qa-author` and `qa-healer`, each with its own model setting, that write drafts into the run's `drafts/` folder only.
-- [ ] AC2: `qj plan <TICKET> --draft <dir>` takes the analysis and plan drafts instead of calling models and applies every check of planning (schema, verbatim sources, plan quality, snapshot); problems are printed for the subagent to fix, and a clean draft becomes the next plan version for review.
+- [x] AC2: `qj plan <TICKET> --draft <plan.json> [--analysis <analysis.json>]` takes the analysis and plan drafts instead of calling models and applies every check of planning (schema, verbatim sources, plan quality, snapshot); problems are printed for the subagent to fix, and a clean draft becomes the next plan version for review.
 - [ ] AC3: `qj run <TICKET> --no-author` calls no model: cases without a spec are BLOCKED with the reason, and every spec passes the static checks, assertion lock and plan coverage as today; `qj heal <TICKET> --case <id> --draft <file>` accepts a healed spec only through the assertion-lock diff, and a healed case is never PASSED.
 - [ ] AC4: Plugin hooks deny Claude Code writes to `results/`, `evidence/`, `plan/plan.approved.yaml`, `run.json`, `checks/`, `manual/` and `journal/`, and deny running `qj approve`, `qj answer` and `qj publish` from the session.
 - [ ] AC5: `qj approve` refuses to run inside an agent session (Claude Code's environment) and asks the person in their own terminal; approval stays human as in REQ-PLAN-07/AC4.

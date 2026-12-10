@@ -3,13 +3,16 @@ import { modelForRole } from "@qajitsu/agents";
 import { graphqlSchemaOf } from "../graphql-schema.js";
 import { soapContractOf } from "../soap-contract.js";
 import { warnStageBudgets } from "../timing.js";
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import {
   AgentOutputError,
   isScopeBudgetStop,
   TokenBudgetExceededError,
   buildChangeContext,
+  checkAnalysisDraft,
+  checkPlanDraft,
   loadKnowledge,
   runAnalyst,
   runPlanner,
@@ -24,6 +27,7 @@ import {
   applyDepth,
   collectLessons,
   PlanDraftSchema,
+  PlanSchema,
   QajitsuError,
   approvePlan,
   diffPlans,
@@ -33,6 +37,7 @@ import {
   readRunIndex,
   resolveEnvironment,
   formatPlanDiff,
+  maskCredentials,
   parsePlan,
   readPlan,
   sha256,
@@ -42,6 +47,7 @@ import {
   type Plan,
 } from "@qajitsu/core";
 import { mapAroundChange } from "@qajitsu/report";
+import { z } from "zod";
 import { explorationLines } from "./explore-review.js";
 import { approvalCommenter, recordReviewApproval, runApprovalFlow } from "./approval-flow.js";
 import { publisherFor } from "./publish.js";
@@ -88,6 +94,15 @@ export interface PlanOptions {
   readonly build?: boolean | undefined;
   /** Plan although the readiness gate did not find the ticket READY, with the reason (REQ-PLAN-13/AC3). */
   readonly overrideReadiness?: string | undefined;
+  /**
+   * A plan draft written outside QAJitsu (JSON file, REQ-GEN-07/AC2): no model is called; the draft gets every check of
+   * planning and becomes the next plan version for review, or is refused with its problems.
+   */
+  readonly draft?: string | undefined;
+  /** An analysis draft (JSON file) for `--draft`, needed when the run has no analysis yet. */
+  readonly analysisDraft?: string | undefined;
+  /** Who wrote the drafts, as journaled (an agent's name, e.g. the MCP client). */
+  readonly draftBy?: string | undefined;
 }
 
 /** Ports of the review loop (REQ-PLAN-04/AC1). */
@@ -220,6 +235,22 @@ async function planFlagsOf(session: RunSession, context: ChangeContext): Promise
  * Stores a plan version with numbers written as text converted where the OpenAPI document leaves no doubt
  * (REQ-PLAN-12/AC1): the conversions are kept in `run.json` (`planConversions`) and journaled.
  */
+/** Reads a draft file (JSON, at most 2 MB) and its SHA-256, as journaled with the draft (REQ-GEN-07/AC6). */
+async function readDraft(file: string, cwd: string): Promise<{ json: unknown; sha256: string }> {
+  const path = resolve(cwd, file);
+  const info = await stat(path).catch(() => undefined);
+  if (!info?.isFile() || info.size > 2 * 1024 * 1024)
+    throw new ConfigError("DRAFT_UNREADABLE", `The draft ${file} is not a file of at most 2 MB.`, {});
+  const bytes = await readFile(path);
+  let json: unknown;
+  try {
+    json = JSON.parse(bytes.toString("utf8"));
+  } catch {
+    throw new ConfigError("DRAFT_NOT_JSON", `The draft ${file} is not JSON.`, {});
+  }
+  return { json, sha256: createHash("sha256").update(bytes).digest("hex") };
+}
+
 async function writeConvertedVersion(
   session: RunSession,
   draft: Parameters<typeof writePlanVersion>[1],
@@ -412,8 +443,13 @@ export async function runPlan(
     if (depthOption?.success) await ws.update({ data: { ...ws.record.data, depth: depthOption.data } });
     // Every model this command needs is checked before any work: a model that cannot plan is named at once, not after
     // the analysis and the page recording (dogfood pass 2026-10-25).
-    await modelForRole(session.models, "analyst");
-    await modelForRole(session.models, "planner");
+    // REQ-GEN-07/AC2: a draft from outside calls no model, so it needs none.
+    const external = options.draft !== undefined;
+    if (!external) {
+      await modelForRole(session.models, "analyst");
+      await modelForRole(session.models, "planner");
+    }
+    const draftBy = (options.draftBy ?? "external agent").slice(0, 200);
     const knowledge = await loadKnowledge(knowledgeDir(session.project), (t) => masker.containsSecret(t));
     let context = await buildChangeContext(ws, knowledge, {
       indexCache: codeIndexCache(session.project),
@@ -455,14 +491,79 @@ export async function runPlan(
         ...context,
         testData: { kinds: Object.keys(testData.kinds), hook: testData.hook !== undefined },
       };
+    // REQ-GEN-07/AC2: drafts from outside are read, scanned for secrets and checked before anything is written; the
+    // analysis is written only together with the accepted plan version, so a refused draft leaves the run as it was.
+    let planDraftIn: { readonly json: unknown; readonly sha256: string } | undefined;
+    let analysisIn: { readonly value: Analysis; readonly sha256: string } | undefined;
+    const draftOptions = { maxAgeDays: deps.knowledge?.maxAgeDays, now: ports.now() };
+    const events = session.events;
+    const refuse = (what: "Plan" | "Analysis", problems: readonly string[], sha: string): number => {
+      io.write(
+        `${what} draft refused (${String(problems.length)} problem(s)); fix them and send it again:\n`,
+      );
+      for (const p of problems) io.write(`  - ${p}\n`);
+      events.emit("plan", { kind: "agent", name: "external" }, "plan.draft_refused", {
+        draft: what.toLowerCase(),
+        sha256: sha,
+        by: draftBy,
+        problems: problems.length,
+      });
+      return 2;
+    };
+    // The project's secrets as the masker knows them, and anything shaped like a credential.
+    const secretIn = (json: unknown): boolean => {
+      const text = JSON.stringify(json);
+      return masker.containsSecret(text) || maskCredentials(text) !== text;
+    };
+    const SECRET =
+      "it contains a secret (a credential, or a value of the project's secrets); a draft never carries one";
+    if (options.draft !== undefined) {
+      if (options.revise !== undefined)
+        throw new ConfigError(
+          "DRAFT_WITH_REVISE",
+          "--draft is a whole new version and --revise asks a model for one; use one of them.",
+          {},
+        );
+      planDraftIn = await readDraft(options.draft, io.cwd);
+      if (secretIn(planDraftIn.json)) return refuse("Plan", [SECRET], planDraftIn.sha256);
+      if (options.analysisDraft !== undefined) {
+        if (
+          await stat(ws.path("analysis.json")).then(
+            () => true,
+            () => false,
+          )
+        )
+          throw new ConfigError(
+            "ANALYSIS_EXISTS",
+            `Run ${ws.runId} has its analysis already; a draft never replaces it (start a new run for a new analysis).`,
+            {},
+          );
+        const a = await readDraft(options.analysisDraft, io.cwd);
+        if (secretIn(a.json)) return refuse("Analysis", [SECRET], a.sha256);
+        const checked = checkAnalysisDraft(a.json, context, draftOptions);
+        if (!checked.ok) return refuse("Analysis", checked.problems, a.sha256);
+        analysisIn = { value: checked.value, sha256: a.sha256 };
+      }
+      const early = checkPlanDraft(planDraftIn.json, context, draftOptions);
+      if (!early.ok) return refuse("Plan", early.problems, planDraftIn.sha256);
+    } else if (options.analysisDraft !== undefined)
+      throw new ConfigError("ANALYSIS_NEEDS_DRAFT", "--analysis goes with --draft.", {});
     let analysis: Analysis;
-    try {
-      analysis = AnalysisSchema.parse(JSON.parse(await readFile(ws.path("analysis.json"), "utf8")));
-    } catch {
-      io.write("Analysing the change…\n");
-      analysis = await runAnalyst(deps, context);
-      await deps.save();
-    }
+    if (analysisIn !== undefined) analysis = analysisIn.value;
+    else
+      try {
+        analysis = AnalysisSchema.parse(JSON.parse(await readFile(ws.path("analysis.json"), "utf8")));
+      } catch {
+        if (external)
+          throw new ConfigError(
+            "ANALYSIS_DRAFT_REQUIRED",
+            `Run ${ws.runId} has no analysis yet: send one with --analysis <file> together with the plan draft.`,
+            {},
+          );
+        io.write("Analysing the change…\n");
+        analysis = await runAnalyst(deps, context);
+        await deps.save();
+      }
     // REQ-PLAN-13: before the first plan, code checks that the ticket can be tested at all.
     const planned = await readPlan(ws).then(
       () => true,
@@ -552,6 +653,57 @@ export async function runPlan(
       session.events.emit("plan", { kind: "user", name: review.user }, "plan.revision_requested", {
         instruction,
       });
+    // REQ-GEN-07/AC2: an external draft is checked like the planner's answer, plus the plan-quality flags code cannot
+    // check; a clean one becomes the next version for a person to review (never approved here).
+    if (planDraftIn !== undefined) {
+      // Checked again with everything the planner would have had (map around the change, recorded pages).
+      const checked = checkPlanDraft(planDraftIn.json, context, draftOptions);
+      const asPlan = checked.ok
+        ? PlanSchema.parse({ schema: 1, ticket: ws.ticket, version: 1, ...checked.value })
+        : undefined;
+      const problems = checked.ok
+        ? (asPlan === undefined ? [] : flagsOf(asPlan))
+            .filter((f) => !isAdvisoryFlag(f))
+            .map((f) => formatPlanFlags([f]))
+        : checked.problems;
+      if (!checked.ok || problems.length > 0) return refuse("Plan", problems, planDraftIn.sha256);
+      const external = { kind: "agent", name: "external" } as const;
+      if (analysisIn !== undefined) {
+        await writeFile(ws.path("analysis.json"), `${JSON.stringify(analysisIn.value, null, 2)}\n`, "utf8");
+        session.events.emit("analyze", external, "analysis.draft_accepted", {
+          sha256: analysisIn.sha256,
+          by: draftBy,
+        });
+      }
+      if (checked.filledEvidence.length > 0)
+        session.events.emit("plan", external, "plan.evidence_filled", {
+          cases: checked.filledEvidence,
+          by: draftBy,
+        });
+      const sha256 = planDraftIn.sha256;
+      const next = await writeConvertedVersion(
+        session,
+        depth ? applyDepth(checked.value, depth) : checked.value,
+        external,
+      );
+      // REQ-GEN-07/AC2 + INV-3: a version from outside is approved only by its number, so it never lands under a person's
+      // approval of the version they reviewed.
+      const known = z.array(z.number()).catch([]).parse(ws.record.data["externalPlanVersions"]);
+      await ws.update({ data: { ...ws.record.data, externalPlanVersions: [...known, next.version] } });
+      session.events.emit("plan", external, "plan.draft_accepted", {
+        version: next.version,
+        sha256,
+        by: draftBy,
+      });
+      session.events.emit("plan", external, "plan.version", {
+        version: next.version,
+        cases: next.cases.length,
+      });
+      io.write(
+        `Plan v${String(next.version)} from ${draftBy}: ${String(next.cases.length)} case(s), ${String(next.open_questions.length)} open question(s), waiting for a person's review\n${ws.path("plan", `plan.v${String(next.version)}.md`)}\n`,
+      );
+      return 0;
+    }
     // A console job writes the plan and stops: its review is the console's page (ADR-0020), never a loop here.
     const reviewHere = io.ask !== undefined && io.mode !== "job";
     if (current && instruction === undefined && !reviewHere) {
@@ -841,6 +993,19 @@ export async function runApprove(
     }
     const version = options.version === undefined ? undefined : Number(options.version);
     const { plan, text } = await readPlan(session.ws, version);
+    if (
+      version === undefined &&
+      z
+        .array(z.number())
+        .catch([])
+        .parse(session.ws.record.data["externalPlanVersions"])
+        .includes(plan.version)
+    )
+      throw new ConfigError(
+        "PLAN_VERSION_REQUIRED",
+        `Plan v${String(plan.version)} was written by an external agent; approve it by its number after reviewing it: --version ${String(plan.version)}.`,
+        {},
+      );
     const context = await buildChangeContext(session.ws, [], {
       indexCache: codeIndexCache(session.project),
       testIdAttribute: session.project.config.web.test_id_attribute,

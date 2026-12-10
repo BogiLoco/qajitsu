@@ -376,6 +376,10 @@ like an unknown selector (AC8). An environment that cannot be reached is reporte
   when the application is built per run, so the plan expects the texts the application really shows.
 - `--override-readiness <reason>`: plan although the readiness gate did not find the ticket READY (REQ-PLAN-13/AC3);
   the reason is recorded in `run.json` and the journal
+- `--draft <file>`: take this plan draft (JSON, written by an external agent) instead of calling models
+  (REQ-GEN-07/AC2; see "Drafts from an external agent" below)
+- `--analysis <file>`: with `--draft`, the analysis draft (JSON), needed when the run has no analysis yet
+- `--draft-by <name>`: with `--draft`, who wrote the drafts, as journaled
 
 Before the first plan of a run, the readiness gate (REQ-PLAN-13) checks the ticket: acceptance criteria, a found
 change (unless `code.access: none`), and how sure the analyst is. It prints `READY`, `NEEDS_CLARIFICATION` or
@@ -386,6 +390,18 @@ A ticket that is not READY gets no plan unless `--override-readiness` is given.
 
 Exit codes: `0` plan written (and approved, if accepted in the review), `2` token budget exceeded or the ticket is not
 ready, `3` errors.
+
+**Drafts from an external agent** (REQ-GEN-07/AC2): `qajitsu plan <ticket> --draft <plan.json> [--analysis
+<analysis.json>] [--draft-by <name>]` calls no model. The analysis draft (needed when the run has none yet) gets the
+analyst's checks, the plan draft every check of planning: the schema, verbatim sources against the ticket and the
+change, test data, GraphQL and SOAP operations, claimed existing coverage, and the plan-quality flags that would make
+a person confirm placeholders. A draft with problems is refused with each of them and exit code 2, and nothing is
+written; a clean one becomes the next plan version, waiting for a person's review as any other version. Each draft is
+journaled with its SHA-256 and who wrote it (`plan.draft_accepted`, `plan.draft_refused`, `analysis.draft_accepted`).
+A draft never approves anything: a draft with an approval, a version or a ticket in it is refused. Both drafts are
+checked, and scanned for secrets, before anything is written; an analysis the run already has is never replaced, and
+`--analysis` goes only with `--draft`. A version written from a draft is approved only by its number
+(`qajitsu approve <ticket> --version <n>`), so it never lands under the approval of the version a person reviewed.
 
 ### `qajitsu approve <ticket>`
 
