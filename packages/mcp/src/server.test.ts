@@ -55,7 +55,7 @@ describe("QAJitsu MCP server (REQ-GEN-16)", () => {
     const s = await setup();
     const { tools } = await s.client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([...READ_TOOLS, ...DRAFT_TOOLS].sort());
-    expect(DRAFT_TOOLS).toEqual(["submit_plan"]);
+    expect([...DRAFT_TOOLS].sort()).toEqual(["submit_heal", "submit_plan", "submit_spec"]);
     for (const t of tools) expect(t.inputSchema.type).toBe("object");
     expect(tools.map((t) => t.name).join(" ")).not.toMatch(/approve|publish|answer|bug|status_set|write/);
   }, 240_000);
@@ -174,5 +174,51 @@ describe("QAJitsu MCP server (REQ-GEN-16)", () => {
     expect(
       (await readdir(join(s.p.runDir, "plan")).catch(() => [])).filter((f) => f.endsWith(".yaml")),
     ).toEqual([]);
+  }, 240_000);
+
+  it("REQ-GEN-16/AC3: a spec for a case of the approved plan is taken with the author's checks; a lying one is refused", async () => {
+    const s = await setup();
+    const plan = JSON.parse(
+      await readFile(new URL("../../../fixtures/plans/demo-1-draft.json", import.meta.url), "utf8"),
+    ) as Record<string, unknown>;
+    expect(
+      (await s.call("submit_plan", { project: "demo", ticket: "DEMO-1", plan, analysis: ANALYSIS })).json,
+    ).toMatchObject({
+      accepted: true,
+    });
+    expect((await s.p.run(["approve", "DEMO-1", "--version", "1"])).exitCode).toBe(0);
+    const spec = await readFile(
+      new URL("../../../fixtures/specs/demo-1/TC-01.spec.ts", import.meta.url),
+      "utf8",
+    );
+    const lying = spec.replace(/plan\.expect\(([^)]*)\)/, "1.01");
+    const refused = (
+      await s.call("submit_spec", { project: "demo", ticket: "DEMO-1", case: "TC-01", spec: lying })
+    ).json as { accepted: boolean; output: string };
+    expect(refused.accepted).toBe(false);
+    expect(refused.output).toContain("refused");
+    const taken = (await s.call("submit_spec", { project: "demo", ticket: "DEMO-1", case: "TC-01", spec }))
+      .json as {
+      accepted: boolean;
+    };
+    expect(taken.accepted).toBe(true);
+    expect(await readFile(join(s.p.runDir, "specs", "TC-01.spec.ts"), "utf8")).toBe(spec);
+    expect(await readFile(join(s.p.runDir, "journal", "events.jsonl"), "utf8")).toContain(
+      '"by":"mcp:test-client"',
+    );
+  }, 240_000);
+
+  it("REQ-GEN-16/AC3: a heal needs a run that waits for one; without it nothing is taken", async () => {
+    const s = await setup();
+    expect((await s.call("heal_request", { project: "demo", ticket: "DEMO-1", case: "TC-01" })).isError).toBe(
+      true,
+    );
+    const r = (await s.call("submit_heal", { project: "demo", ticket: "DEMO-1", case: "TC-01", spec: "x" }))
+      .json as {
+      accepted: boolean;
+      output: string;
+    };
+    expect(r.accepted).toBe(false);
+    expect(r.output).toContain("not waiting for a heal");
   }, 240_000);
 });
