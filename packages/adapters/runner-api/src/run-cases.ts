@@ -99,6 +99,8 @@ export interface RunCasesOptions {
   readonly pause?: StepPause | undefined;
   /** Live screenshots for a person watching (REQ-OBS-09); never evidence. */
   readonly onScreenshot?: ((caseId: string, stepId: string, png: Uint8Array) => void) | undefined;
+  /** Live frames of a case's main page, masked (REQ-WEB-05/AC6); never evidence. */
+  readonly onFrame?: ((caseId: string, png: Uint8Array) => void) | undefined;
   /** Locale and time zone of a locale run (REQ-EXEC-14); `plan` must be resolved for it. */
   readonly locale?: { readonly name: string; readonly timezone: string } | undefined;
   /** Prefix of evidence paths, e.g. `matrix/firefox-mobile/` for a browser combination (REQ-EXEC-13). */
@@ -444,6 +446,13 @@ export async function runCases(options: RunCasesOptions): Promise<Map<string, Ca
           screenshot: (stepId: string, png: Uint8Array) => {
             options.onScreenshot?.(caseId, stepId, png);
           },
+          ...(options.onFrame
+            ? {
+                frame: (png: Uint8Array) => {
+                  options.onFrame?.(caseId, png);
+                },
+              }
+            : {}),
         },
         ...(options.messages ? { messages: options.messages(caseId) } : {}),
         ...(options.fixture ? { fixture: options.fixture } : {}),

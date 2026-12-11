@@ -1,4 +1,5 @@
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { EventLog, Plan } from "@qajitsu/core";
 import type { CommandIO } from "./fetch.js";
@@ -77,6 +78,44 @@ export function createProgressPrinter(
 }
 
 /**
+ * Writes the newest live frame of each case to `<dir>/<case>.frame.png` (REQ-WEB-05/AC6), atomically, dropping frames
+ * that come while one is written. Frames are masked by the runtime and are never evidence.
+ */
+export function liveFrames(dir: string): ((caseId: string, png: Uint8Array) => void) & {
+  /** Stops taking frames, waits for the writes in flight and deletes every frame (the run's cases ended). */
+  readonly close: () => Promise<void>;
+} {
+  const writing = new Map<string, Promise<void>>();
+  let closed = false;
+  const write = (caseId: string, png: Uint8Array): void => {
+    if (closed || !/^TC-\d{2,4}$/.test(caseId) || writing.has(caseId)) return;
+    writing.set(
+      caseId,
+      (async () => {
+        await mkdir(dir, { recursive: true });
+        await writeAtomically(join(dir, `${caseId}.frame.png`), png);
+      })()
+        .catch(() => undefined)
+        .finally(() => writing.delete(caseId)),
+    );
+  };
+  const close = async (): Promise<void> => {
+    closed = true;
+    await Promise.all(writing.values());
+    for (const f of await readdir(dir).catch(() => [] as string[]))
+      if (f.endsWith(".frame.png")) await rm(join(dir, f), { force: true });
+  };
+  return Object.assign(write, { close });
+}
+
+/** Writes a file through a fresh temporary name opened exclusively, so a link planted at a known name is never followed. */
+async function writeAtomically(file: string, data: Uint8Array): Promise<void> {
+  const temp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
+  await writeFile(temp, data, { flag: "wx", mode: 0o600 });
+  await rename(temp, file);
+}
+
+/**
  * Keeps the latest screenshot of each case in `<run>/live/<case>.png` for `qj watch` (REQ-OBS-09/AC2). These are
  * previews written by the trusted parent, not evidence; evidence is stored with its hash as before.
  */
@@ -87,9 +126,7 @@ export function liveScreenshots(dir: string): (caseId: string, stepId: string, p
     queue = queue
       .then(async () => {
         await mkdir(dir, { recursive: true });
-        const file = join(dir, `${caseId}.png`);
-        await writeFile(`${file}.tmp`, png);
-        await rename(`${file}.tmp`, file);
+        await writeAtomically(join(dir, `${caseId}.png`), png);
       })
       .catch(() => undefined);
   };

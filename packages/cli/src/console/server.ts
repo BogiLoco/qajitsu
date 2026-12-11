@@ -245,6 +245,7 @@ export async function startConsole(options: {
         .replaceAll('action="/', `action="${prefix}/`)
         .replaceAll(' src="/', ` src="${prefix}/`)
         .replaceAll('data-src="/', `data-src="${prefix}/`)
+        .replaceAll('data-frame="/', `data-frame="${prefix}/`)
         .replaceAll('data-events="/', `data-events="${prefix}/`),
     );
   };
@@ -952,9 +953,16 @@ export async function startConsole(options: {
       return;
     }
     if (kind === "live" && rest.length === 1) {
-      const caseId = /^(TC-\d{2,4})\.png$/.exec(rest[0] ?? "")?.[1];
+      const shot = /^(TC-\d{2,4})(\.frame)?\.png$/.exec(rest[0] ?? "");
+      const caseId = shot?.[1];
       const bytes =
-        caseId === undefined ? undefined : await liveScreenshot(join(root, ticket, runId), caseId);
+        caseId === undefined
+          ? undefined
+          : await liveScreenshot(
+              join(root, ticket, runId),
+              caseId,
+              shot?.[2] === undefined ? "screenshot" : "frame",
+            );
       if (bytes !== undefined) {
         res.writeHead(200, {
           "content-type": "image/png",

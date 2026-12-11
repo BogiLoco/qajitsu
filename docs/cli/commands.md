@@ -1032,7 +1032,11 @@ live view (REQ-WEB-05): every case with its state, the step running now, the out
 has computed its statuses, which come from the verdict computed from its files) and the latest masked screen of web and
 mobile cases, with a details panel closed by default. It follows the run over Server-Sent Events with the console's one
 script (`assets/live.js`, from its own origin; the page allows no other script) and refreshes itself without it.
-Watching reads only; it changes nothing in the run. A job's state describes its process; results and statuses stay on the run's pages. Starting the
+Watching reads only; it changes nothing in the run. While a web or mobile case runs, its screen is shown live
+(REQ-WEB-05/AC6): masked screenshots of the page about twice a second, with the same masks as the step screenshots
+and none taken while an account secret is typed (a mobile case, whose device screenshots cannot be masked, gets no
+live frame once a secret was typed); without a live frame the latest step screenshot is shown, labelled
+"latest screenshot". Live frames are never evidence and are deleted when the run's cases end. A job's state describes its process; results and statuses stay on the run's pages. Starting the
 same work twice, a run another process holds, or more jobs than the machine allows (two that drive a browser or a
 device, six in all by default) is refused with the reason, never queued.
 

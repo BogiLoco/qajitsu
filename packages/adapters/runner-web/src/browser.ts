@@ -797,13 +797,16 @@ export function createPlaywrightBrowserFactory(options: WebRunnerOptions = {}): 
             [origin, storage, key, token] as const,
           );
         },
-        screenshot: async (fullPage, masks) =>
+        screenshot: async (fullPage, masks, shot) =>
           new Uint8Array(
             await p.screenshot({
               fullPage,
               ...(masks && masks.length > 0 ? { mask: masks.map((m) => locate(p, m)) } : {}),
+              ...(shot?.stable === true ? { animations: "disabled" as const, caret: "hide" as const } : {}),
             }),
           ),
+        // Playwright blacks out every mask it is given.
+        masksScreenshots: true,
         dom: () => p.content(),
         // REQ-EVD-08: the element's box on the viewport screenshot (device scale factor 1).
         bounds: async (s) =>

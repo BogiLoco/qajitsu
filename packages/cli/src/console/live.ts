@@ -32,7 +32,7 @@ export async function liveProgress(
   target: { readonly root: string; readonly slug: string; readonly ticket: string; readonly runId: string },
   now: number,
   finals: Map<string, ReadonlyMap<string, string>>,
-): Promise<WatchProgress | undefined> {
+): Promise<LiveProgress | undefined> {
   const ticket = TicketKeySchema.safeParse(target.ticket);
   if (!ticket.success) return undefined;
   const ws = await openRunWorkspace(target.root, ticket.data, target.runId).catch(() => undefined);
@@ -55,12 +55,15 @@ export async function liveProgress(
   }
   const holder = await readHolder(ws.path("run.lock"));
   const screenshots = new Set<string>();
+  const frames = new Set<string>();
   for (const c of plan.cases) {
     const info = await lstat(ws.path("live", `${c.id}.png`)).catch(() => undefined);
     if (info?.isFile() === true) screenshots.add(c.id);
+    const frame = await lstat(ws.path("live", `${c.id}.frame.png`)).catch(() => undefined);
+    if (frame?.isFile() === true) frames.add(c.id);
   }
   // Every text masked as a value, before it is rendered or serialized (never the finished document or JSON).
-  return maskStrings(
+  const progress = maskStrings(
     computeWatchProgress({
       ticket: ws.ticket,
       runId: ws.runId,
@@ -72,7 +75,14 @@ export async function liveProgress(
       now,
     }),
   );
+  // REQ-WEB-05/AC6: a case with a live frame shows it; otherwise its latest step screenshot, labelled as such.
+  return { ...progress, cases: progress.cases.map((c) => ({ ...c, live: frames.has(c.id) })) };
 }
+
+/** The live progress with, per case, whether a live frame is there. */
+export type LiveProgress = Omit<WatchProgress, "cases"> & {
+  readonly cases: readonly (WatchProgress["cases"][number] & { readonly live: boolean })[];
+};
 
 /** Masks every string in a value, keys left as they are. */
 function maskStrings<T>(value: T): T {
@@ -87,13 +97,17 @@ function maskStrings<T>(value: T): T {
  * A case's latest live screenshot (`<run>/live/<case>.png`, written masked by the trusted parent, never evidence):
  * only a regular file, never a link.
  */
-export async function liveScreenshot(runDir: string, caseId: string): Promise<Buffer | undefined> {
+export async function liveScreenshot(
+  runDir: string,
+  caseId: string,
+  kind: "screenshot" | "frame" = "screenshot",
+): Promise<Buffer | undefined> {
   if (!/^TC-\d{2,4}$/.test(caseId)) return undefined;
   const folder = await lstat(join(runDir, "live")).catch(() => undefined);
   if (folder?.isDirectory() !== true) return undefined;
   // Opened without following a link and read from that handle: a file swapped in between is never served.
   const handle = await open(
-    join(runDir, "live", `${caseId}.png`),
+    join(runDir, "live", kind === "frame" ? `${caseId}.frame.png` : `${caseId}.png`),
     fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK,
   ).catch(() => undefined);
   if (handle === undefined) return undefined;
@@ -133,7 +147,11 @@ export const LIVE_JS = `"use strict";
       cell("step", c.step ? c.step.id + ": " + c.step.action : "");
       cell("outcome", c.status ? c.status : c.preliminary ? "preliminary: " + c.preliminary : "");
       const img = row.querySelector("img");
-      if (img && c.screenshot) { img.hidden = false; img.src = img.dataset.src + "?t=" + Date.now(); }
+      if (img && (c.live || c.screenshot)) {
+        img.hidden = false;
+        img.src = (c.live ? img.dataset.frame : img.dataset.src) + "?t=" + Date.now();
+      }
+      cell("screen", c.live ? "live" : c.screenshot ? "latest screenshot" : "");
     }
     if (p.state === "finished" || p.state === "stopped") source.close();
   });

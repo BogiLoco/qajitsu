@@ -327,6 +327,13 @@ export function createSandboxExecutor(
             onScreenshot: (stepId: string, png: Uint8Array) => {
               input.progress?.screenshot(stepId, png);
             },
+            ...(input.progress.frame
+              ? {
+                  onFrame: (png: Uint8Array) => {
+                    input.progress?.frame?.(png);
+                  },
+                }
+              : {}),
           }
         : {}),
     });
