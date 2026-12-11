@@ -804,6 +804,8 @@ export function createPlaywrightBrowserFactory(options: WebRunnerOptions = {}): 
               ...(masks && masks.length > 0 ? { mask: masks.map((m) => locate(p, m)) } : {}),
             }),
           ),
+        // Playwright blacks out every mask it is given.
+        masksScreenshots: true,
         dom: () => p.content(),
         // REQ-EVD-08: the element's box on the viewport screenshot (device scale factor 1).
         bounds: async (s) =>

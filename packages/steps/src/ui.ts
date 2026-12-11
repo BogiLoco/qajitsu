@@ -64,6 +64,11 @@ export interface UiDriver {
   readonly useAccount: (alias: string) => Promise<void>;
   /** A PNG of the page; `masks` paints over changing regions (REQ-EXEC-12/AC1; ignored on mobile). */
   readonly screenshot: (fullPage: boolean, masks?: readonly UiSelector[]) => Promise<Uint8Array>;
+  /**
+   * The driver blacks out the masks it is given (REQ-EXEC-67/AC4). Without it the trusted runtime paints the fields
+   * over, or keeps no screenshot (invariant 8).
+   */
+  readonly masksScreenshots?: boolean;
   readonly dom: () => Promise<string>;
   /** Where an element is on the screenshot, in its pixels; undefined when it is not on the screen (REQ-EVD-08). */
   readonly bounds?: (selector: UiSelector) => Promise<ScreenBox | undefined>;
