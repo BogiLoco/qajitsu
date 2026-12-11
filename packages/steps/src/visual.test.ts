@@ -51,6 +51,8 @@ const setup = (
       masksSeen.push(masks);
       return Promise.resolve(SHOT);
     },
+    // A browser: it blacks out the masks itself, as the web driver declares.
+    masksScreenshots: true,
   } as unknown as UiDriver;
   const keys: string[] = [];
   const runtime = createCaseRuntime({

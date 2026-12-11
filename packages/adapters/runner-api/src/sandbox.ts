@@ -1,4 +1,4 @@
-import { annotateImage } from "./annotate.js";
+import { annotateImage, paintMasks } from "./annotate.js";
 import { pausedStep, startDeadline } from "./deadline.js";
 import { plannedFields, type AttemptExecutor as CoreAttemptExecutor } from "@qajitsu/core";
 import { fork } from "node:child_process";
@@ -322,6 +322,8 @@ export function createSandboxExecutor(
       ...(extra.open ? { session: extra.open } : {}),
       // REQ-EVD-08: the trusted runner draws the boxes on copies of failure screenshots.
       annotate: annotateImage,
+      // REQ-EXEC-67/AC4: a device screenshot gets its secret fields painted over by the trusted runner.
+      paintMasks,
       ...(input.progress
         ? {
             onScreenshot: (stepId: string, png: Uint8Array) => {

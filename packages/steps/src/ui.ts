@@ -72,8 +72,8 @@ export interface UiDriver {
     },
   ) => Promise<Uint8Array>;
   /**
-   * The driver blacks out the masks it is given (REQ-EXEC-67/AC4). Without it no live frame is taken once a secret was
-   * typed (fail closed, invariant 8).
+   * The driver blacks out the masks it is given (REQ-EXEC-67/AC4). Without it the trusted runtime paints the fields
+   * over, or keeps no screenshot, and takes no live frame once a secret was typed (invariant 8).
    */
   readonly masksScreenshots?: boolean;
   readonly dom: () => Promise<string>;

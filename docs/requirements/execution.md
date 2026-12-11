@@ -1052,6 +1052,11 @@ WebKit builds of its Playwright.
 an HttpOnly cookie could not be logged in at all, and a login form could not be tested because a spec never knows a
 password.
 
+- Note: 2026-12-11: a security review found that mobile step screenshots did not mask the field of `ui.fillSecret`
+  (the device screenshot ignored the masks), so AC4 did not hold on mobile. Fixed: the trusted runtime paints the
+  fields over from their boxes on the screenshot, and keeps no screenshot when it cannot; covered by
+  `packages/steps/src/mask-paint.test.ts`.
+
 **Acceptance criteria**
 
 - [x] AC1: A login (the HTTP login or a script from `.qa/auth/`) can return cookies or a Playwright `storageState`; `ui.as(alias)` loads them into the browser for the application's origin only, so applications with cookie sessions are logged in without a form.

@@ -1,30 +1,19 @@
 // REQ-NFR-09/AC4: the flows of the exploratory pass that run without a person, on the demo shop: a run watched while it
 // runs, publish to the ticket (file mode), export, promote to the tests repository, then the regression suite; and the
 // CI helpers with a recorded GitHub event.
-import { EventEmitter } from "node:events";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBuildProject } from "../support/cli-build.js";
 import { createDemoPipeline, flowScript } from "../support/cli-pipeline.js";
+import { startConsole } from "../../packages/cli/src/console/server.js";
 import { gitExec } from "../support/cli-project.js";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const c of cleanups.splice(0)) await c();
 });
-
-const freePort = () =>
-  new Promise<number>((resolve) => {
-    const server = createServer().listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() => {
-        resolve(typeof address === "object" && address ? address.port : 0);
-      });
-    });
-  });
 
 /** A git repository `demo-org/shop-tests` on the project's local code host, declared as the tests repository. */
 const addTestsRepo = async (home: string, project: string) => {
@@ -67,36 +56,29 @@ describe("exploratory pass flows without a person (REQ-NFR-09/AC4)", () => {
         await readFile(new URL(`../../fixtures/specs/demo-1/${id}.spec.ts`, import.meta.url)),
       );
 
-    // qj watch serves the run's progress while it runs, and the computed statuses once it finished.
-    const port = await freePort();
-    const signals = new EventEmitter();
-    const watching = p.run(["watch", "DEMO-1", "--port", String(port)], { signals });
-    const progress = async () =>
-      (await (await fetch(`http://127.0.0.1:${String(port)}/progress.json`)).json()) as {
-        state: string;
-        cases: { id: string; status?: string }[];
-      };
-    for (let i = 0; i < 50; i += 1) {
-      if (
-        await progress().then(
-          () => true,
-          () => false,
-        )
-      )
-        break;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    expect((await progress()).state).toBe("not started");
+    // qj watch opens the run's live view in the console (REQ-WEB-05/AC8): not started before the run, the computed
+    // statuses once it finished.
+    const server = await startConsole({
+      env: {},
+      userHome: p.home,
+      token: "fictional-e2e-console-0123456789abcd",
+    });
+    cleanups.push(server.close);
+    const watched = await p.run(["watch", "DEMO-1"]);
+    expect(watched.exitCode).toBe(0);
+    const signinUrl = /http:\/\/127\.0\.0\.1:\d+\S+/.exec(watched.out)?.[0] ?? "";
+    const signin = await fetch(signinUrl, { redirect: "manual" });
+    expect(signin.status).toBe(303);
+    const cookie = (signin.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    const live = new URL(signin.headers.get("location") ?? "", signinUrl);
+    const page = async () => (await fetch(live, { headers: { cookie } })).text();
+    expect(await page()).toContain('data-live="state">not started<');
     const ran = await p.run(["run", "DEMO-1"]);
     expect(ran.exitCode).toBe(1);
-    const after = await progress();
-    expect(after.state).toBe("finished");
-    expect(after.cases.map((c) => [c.id, c.status])).toEqual([
-      ["TC-01", "FAILED"],
-      ["TC-02", "PASSED"],
-    ]);
-    signals.emit("SIGINT");
-    expect((await watching).exitCode).toBe(0);
+    const after = await page();
+    expect(after).toContain('data-live="state">finished<');
+    expect(after).toMatch(/data-case="TC-01"[\s\S]*?data-col="outcome">FAILED</);
+    expect(after).toMatch(/data-case="TC-02"[\s\S]*?data-col="outcome">PASSED</);
 
     // Publish (file mode: the comment is written where Jira would get it) and export for a pipeline.
     const published = await p.run(["publish", "DEMO-1", "--auto-publish"]);

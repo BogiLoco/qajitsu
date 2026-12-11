@@ -1,7 +1,7 @@
 import { createStreamTransport } from "./streams.js";
 import { pathToFileURL } from "node:url";
 import type { AttemptRequest } from "@qajitsu/core";
-import { annotateImage } from "./annotate.js";
+import { annotateImage, paintMasks } from "./annotate.js";
 import { pausedStep, startDeadline, type Deadline } from "./deadline.js";
 import type { BrowserFactory } from "./sandbox.js";
 import {
@@ -83,6 +83,8 @@ export async function executeAttempt(
     ...(extra.open ? { session: extra.open } : {}),
     // REQ-EVD-08: the trusted runner draws the boxes on copies of failure screenshots.
     annotate: annotateImage,
+    // REQ-EXEC-67/AC4: a device screenshot gets its secret fields painted over by the trusted runner.
+    paintMasks,
     ...(input.progress
       ? {
           onScreenshot: (stepId: string, png: Uint8Array) => {
