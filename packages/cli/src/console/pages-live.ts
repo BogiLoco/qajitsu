@@ -1,4 +1,4 @@
-import type { WatchProgress } from "../commands/watch.js";
+import type { LiveProgress } from "./live.js";
 import { esc, page } from "./pages.js";
 
 const seg = (s: string): string => encodeURIComponent(s);
@@ -14,9 +14,9 @@ const seg = (s: string): string => encodeURIComponent(s);
  * @param runId - The run.
  * @param p - The progress, computed by code from the run's journal and verdict.
  */
-export function livePage(slug: string, ticket: string, runId: string, p: WatchProgress): string {
+export function livePage(slug: string, ticket: string, runId: string, p: LiveProgress): string {
   const base = `/p/${seg(slug)}/t/${seg(ticket)}/r/${seg(runId)}`;
-  const outcome = (c: WatchProgress["cases"][number]): string =>
+  const outcome = (c: LiveProgress["cases"][number]): string =>
     c.status ?? (c.preliminary === undefined ? "" : `preliminary: ${c.preliminary}`);
   const rows = p.cases
     .map(
@@ -28,7 +28,7 @@ export function livePage(slug: string, ticket: string, runId: string, p: WatchPr
         )}</td><td>${
           c.type === "api"
             ? ""
-            : `<img alt="latest screen of ${esc(c.id)}" width="240" data-src="${base}/live/${seg(c.id)}.png" src="${base}/live/${seg(c.id)}.png"${c.screenshot ? "" : " hidden"}>`
+            : `<img alt="screen of ${esc(c.id)}" width="240" data-src="${base}/live/${seg(c.id)}.png" data-frame="${base}/live/${seg(c.id)}.frame.png" src="${base}/live/${seg(c.id)}${c.live ? ".frame" : ""}.png"${c.live || c.screenshot ? "" : " hidden"}><br><span class="muted" data-col="screen">${c.live ? "live" : c.screenshot ? "latest screenshot" : ""}</span>`
         }</td></tr>`,
     )
     .join("");

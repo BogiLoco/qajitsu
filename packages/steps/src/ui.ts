@@ -63,10 +63,17 @@ export interface UiDriver {
   /** Starts a session as an account (storage set by the framework, never typed by a spec; REQ-CFG-07). */
   readonly useAccount: (alias: string) => Promise<void>;
   /** A PNG of the page; `masks` paints over changing regions (REQ-EXEC-12/AC1; ignored on mobile). */
-  readonly screenshot: (fullPage: boolean, masks?: readonly UiSelector[]) => Promise<Uint8Array>;
+  readonly screenshot: (
+    fullPage: boolean,
+    masks?: readonly UiSelector[],
+    options?: {
+      /** A live frame (REQ-WEB-05/AC6): animations frozen and no caret, so a mask never misses a moving field. */
+      readonly stable?: boolean;
+    },
+  ) => Promise<Uint8Array>;
   /**
    * The driver blacks out the masks it is given (REQ-EXEC-67/AC4). Without it the trusted runtime paints the fields
-   * over, or keeps no screenshot (invariant 8).
+   * over, or keeps no screenshot, and takes no live frame once a secret was typed (invariant 8).
    */
   readonly masksScreenshots?: boolean;
   readonly dom: () => Promise<string>;

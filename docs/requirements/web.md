@@ -91,7 +91,7 @@ The tester can look inside a run when they want to; by default the progress view
 - [ ] AC3: Logs per run, per case and per service, with filtering by level and text search, and download.
 - [x] AC4: Every value shown passes the masking layer (REQ-CFG-06); secrets are never displayed.
 - [x] AC5: Opening or closing the panel has no effect on the run.
-- [ ] AC6: The screen of a web or mobile case is shown live (a screencast of the browser, also without a window, and of
+- [x] AC6: The screen of a web or mobile case is shown live (a screencast of the browser, also without a window, and of
       the emulator), masked like screenshots; when no live picture can be had, the latest screenshot is shown and
       labelled as such.
 - [ ] AC7: Pause, next step and a slower pace are buttons for a run of one case and for an exploratory session: next

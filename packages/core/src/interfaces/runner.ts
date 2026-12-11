@@ -284,6 +284,8 @@ export interface AttemptProgress {
   step(stepId: string): void;
   /** The screenshot taken after a step of a browser or device case. */
   screenshot(stepId: string, png: Uint8Array): void;
+  /** A live frame of the case's main page, masked like the screenshots (REQ-WEB-05/AC6); never evidence. */
+  frame?(png: Uint8Array): void;
 }
 
 /** A step about to run, shown to the person watching (REQ-EXEC-16). */
