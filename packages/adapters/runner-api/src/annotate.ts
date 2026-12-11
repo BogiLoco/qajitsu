@@ -69,3 +69,39 @@ export function annotateImage(png: Uint8Array, marks: readonly ScreenMark[]): Pr
   }
   return Promise.resolve(new Uint8Array(PNG.sync.write(img)));
 }
+
+/**
+ * Paints an opaque black box over each area of a copy of a PNG (REQ-EXEC-67/AC4): the fields a device screenshot
+ * cannot black out itself. Boxes are widened by a few pixels and clipped to the image.
+ *
+ * @param png - The screenshot.
+ * @param boxes - The areas, in the screenshot's pixels.
+ * @returns A new PNG.
+ */
+export function paintMasks(
+  png: Uint8Array,
+  boxes: readonly {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  }[],
+): Promise<Uint8Array> {
+  const img = PNG.sync.read(Buffer.from(png));
+  const PAD = 4;
+  for (const b of boxes) {
+    const x0 = Math.max(0, Math.floor(b.x) - PAD);
+    const y0 = Math.max(0, Math.floor(b.y) - PAD);
+    const x1 = Math.min(img.width, Math.ceil(b.x + b.width) + PAD);
+    const y1 = Math.min(img.height, Math.ceil(b.y + b.height) + PAD);
+    for (let y = y0; y < y1; y += 1)
+      for (let x = x0; x < x1; x += 1) {
+        const i = (y * img.width + x) * 4;
+        img.data[i] = 0;
+        img.data[i + 1] = 0;
+        img.data[i + 2] = 0;
+        img.data[i + 3] = 255;
+      }
+  }
+  return Promise.resolve(new Uint8Array(PNG.sync.write(img)));
+}

@@ -43,6 +43,7 @@ import {
   type UiFile,
   type UiOperation,
   type UiProperty,
+  type UiSelector,
 } from "./ui.js";
 import { csvRows, generateFile, isTextType, mimeOf, sha256Hex, type DownloadedFile } from "./web-files.js";
 
@@ -290,6 +291,21 @@ export interface CaseRuntimeOptions {
   readonly visual?: VisualCheck | undefined;
   /** Gets a copy of each step screenshot as soon as it is taken, for the live view (REQ-OBS-09); never evidence. */
   readonly onScreenshot?: ((stepId: string, png: Uint8Array) => void) | undefined;
+  /**
+   * Paints opaque boxes over a PNG (REQ-EXEC-67/AC4); provided by the trusted runner. A driver that cannot black out
+   * the fields itself (a device screenshot) gets them painted over; without a painter no such screenshot is kept.
+   */
+  readonly paintMasks?:
+    | ((
+        png: Uint8Array,
+        boxes: readonly {
+          readonly x: number;
+          readonly y: number;
+          readonly width: number;
+          readonly height: number;
+        }[],
+      ) => Promise<Uint8Array>)
+    | undefined;
   /** Draws numbered red boxes on a copy of a PNG (REQ-EVD-08); provided by the trusted runner. */
   readonly annotate?: ((png: Uint8Array, marks: readonly ScreenMark[]) => Promise<Uint8Array>) | undefined;
   /** Reads a file of the project's `.qa/fixtures/` for an upload (REQ-EXEC-38/AC1); provided by the orchestrator. */
@@ -560,6 +576,29 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
   /** Browser sessions by name (REQ-EXEC-62); `main` is the case's first one. `driver` is the active session's. */
   const sessions = new Map<string, UiDriver>();
   let activeSession = "main";
+  /**
+   * A screenshot with every field that must not show blacked out (REQ-EXEC-67/AC4, invariant 8): the driver masks them
+   * itself, or they are painted over from their boxes on the picture. When neither is possible it throws, and the
+   * caller keeps no screenshot.
+   */
+  const maskedShot = async (
+    d: UiDriver,
+    fullPage: boolean,
+    extra: readonly UiSelector[] = [],
+  ): Promise<Uint8Array> => {
+    const masks = [...extra, ...secretFields];
+    const png = await d.screenshot(fullPage, masks);
+    if (masks.length === 0 || d.masksScreenshots === true) return png;
+    if (options.paintMasks === undefined || d.bounds === undefined)
+      throw new Error("this screen cannot black out the fields that must be masked; no screenshot is kept");
+    const boxes: { x: number; y: number; width: number; height: number }[] = [];
+    // A field without a box is not on the screen.
+    for (const m of masks) {
+      const box = await d.bounds(m);
+      if (box !== undefined) boxes.push(box);
+    }
+    return options.paintMasks(png, boxes);
+  };
   const browser = async (): Promise<UiDriver> => {
     if (!options.ui) throw new Error("This run has no browser; UI actions need the web runner");
     if (activeSession === "main" && !sessions.has("main")) sessions.set("main", await options.ui());
@@ -820,7 +859,7 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
     for (const [name, d] of openSessions()) {
       if (name === "main") continue;
       try {
-        const png = await d.screenshot(false, [...secretFields]);
+        const png = await maskedShot(d, false);
         media.push({ stepId, kind: "screenshot", name: `${stepId}-${name}.png`, content: png });
       } catch {
         // A crashed page has no screenshot.
@@ -830,7 +869,7 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
     if (main) {
       try {
         // REQ-EXEC-67/AC4: fields that got an account secret are blacked out.
-        const png = await main.screenshot(false, [...secretFields]);
+        const png = await maskedShot(main, false);
         media.push({ stepId, kind: "screenshot", name: `${stepId}.png`, content: png });
         // The red boxes are drawn from the active page's elements: only when that is the main session.
         if (activeSession === "main") await annotateStep(stepId, png);
@@ -1607,10 +1646,11 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
     const threshold = spec.threshold ?? visual.threshold;
     const actual =
       spec.element === undefined
-        ? await driver.screenshot(false, [
-            ...(spec.mask ?? []).map((m) => assertSelector(m)),
-            ...secretFields,
-          ])
+        ? await maskedShot(
+            driver,
+            false,
+            (spec.mask ?? []).map((m) => assertSelector(m)),
+          )
         : await need(
             driver,
             "elementScreenshot",
@@ -2154,7 +2194,7 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
             stepId: "case",
             kind: "screenshot",
             name: "failure.png",
-            content: await driver.screenshot(true, [...secretFields]),
+            content: await maskedShot(driver, true),
           });
           evidence.push({
             stepId: "case",

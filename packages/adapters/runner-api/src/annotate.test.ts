@@ -1,6 +1,6 @@
 import { PNG } from "pngjs";
 import { describe, expect, it } from "vitest";
-import { annotateImage } from "./annotate.js";
+import { annotateImage, paintMasks } from "./annotate.js";
 
 const white = (w: number, h: number): Uint8Array => {
   const img = new PNG({ width: w, height: h });
@@ -36,5 +36,24 @@ describe("annotated screenshots (REQ-EVD-08)", () => {
     expect(PNG.sync.read(Buffer.from(out)).width).toBe(60);
     expect(pixel(out, 10, 22)).toEqual([225, 29, 72]); // bottom edge of the clipped box
     expect(pixel(out, 50, 35)).toEqual([255, 255, 255]);
+  });
+
+  it("REQ-EXEC-67/AC4: paints opaque black boxes over the given areas, clipped, and leaves the rest alone", async () => {
+    const white = new PNG({ width: 20, height: 20 });
+    white.data.fill(255);
+    const png = new Uint8Array(PNG.sync.write(white));
+    const out = PNG.sync.read(
+      Buffer.from(
+        await paintMasks(png, [
+          { x: 8, y: 8, width: 2, height: 2 },
+          { x: 30, y: -5, width: 10, height: 10 },
+        ]),
+      ),
+    );
+    const at = (x: number, y: number) => [...out.data.subarray((y * 20 + x) * 4, (y * 20 + x) * 4 + 4)];
+    expect(at(9, 9)).toEqual([0, 0, 0, 255]);
+    expect(at(5, 5)).toEqual([0, 0, 0, 255]);
+    expect(at(0, 0)).toEqual([255, 255, 255, 255]);
+    expect(at(19, 19)).toEqual([255, 255, 255, 255]);
   });
 });
