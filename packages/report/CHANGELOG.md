@@ -1,5 +1,21 @@
 # @qajitsu/report
 
+## 0.4.0
+
+### Patch Changes
+
+- 9099bbc: A running job's page in `qj console` has a Cancel button (REQ-WEB-12/AC4): runs and explore sessions are asked to stop
+  through their `control/cancel.json` and get SIGTERM, then SIGKILL, if they do not; fetch and plan stop at once. An
+  exploratory session stops on a cancel too and ends "cancelled" with what it recorded. `pnpm selftest:console` runs
+  QAJitsu's own console self-test in one command.
+- Updated dependencies [d144201]
+- Updated dependencies [9099bbc]
+- Updated dependencies [bb47de9]
+- Updated dependencies [9138364]
+- Updated dependencies [139750e]
+- Updated dependencies [930d976]
+  - @qajitsu/core@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes

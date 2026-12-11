@@ -1,5 +1,102 @@
 # @qajitsu/cli
 
+## 0.4.0
+
+### Minor Changes
+
+- 9099bbc: A running job's page in `qj console` has a Cancel button (REQ-WEB-12/AC4): runs and explore sessions are asked to stop
+  through their `control/cancel.json` and get SIGTERM, then SIGKILL, if they do not; fetch and plan stop at once. An
+  exploratory session stops on a cancel too and ends "cancelled" with what it recorded. `pnpm selftest:console` runs
+  QAJitsu's own console self-test in one command.
+- 1a9bd20: `qj console` turns what the CLI asks a person into forms (REQ-WEB-12/AC6): a job's question shows what the command
+  printed with the answers it takes (the publish preview's Publish / Do not publish, a bug's Create, Link or Skip), and
+  only the question the job waits on can be answered. Publish and bugs start as jobs from the ticket's page and always
+  ask first. A manual step a run waits for is answered from the run's page with Passed or Failed and a note, as
+  `qj answer`.
+- bb47de9: Job mode for work the web console starts (ADR-0020): with `QAJITSU_JOB_DIR` the CLI writes a heartbeat with its pid
+  and start time, passes one masker to every command so all its output and questions are masked with the secrets the
+  command resolves, asks its questions through `ask/<n>.json` and takes only the reply to that question, prints errors
+  without stacks, and records its exit code on every way out. A console job writes a plan and stops (its review is the
+  console's page), never asks spec by spec, keeps manual steps on `qj answer`, and every run it touches records
+  `job.start`. A job question may take free text (`answers` empty).
+- f2cf537: `qj console` starts work: a ticket's page runs fetch, plan, run and resume as background jobs (the matching `qj`
+  command), every page lists the running jobs, and a job's page shows its state and masked log. `--max-jobs` sets how
+  many jobs the machine runs at once (default 6, at most two driving a browser or device).
+- eefe42d: `qj console` shows a run's live view (REQ-WEB-05): cases, the step running now, preliminary outcomes until the run has
+  computed its statuses, the latest masked screen, and a details panel closed by default. It follows the run over
+  Server-Sent Events with one script from the console's own origin, and refreshes itself without it.
+- 93c0ebc: A ticket's page in `qj console` shows its pipeline (fetch, plan, approve, run, audit, publish) with the state of each,
+  read from the latest run's records, and one next step: start the next job, review the plan, follow the running job or
+  the `qj publish` command (REQ-WEB-12/AC5). A cancelled run is never offered for publishing.
+- 7c4166b: `qj console --signin-url` prints a one-time sign-in address (valid 60 s) for the console already running, for a second
+  browser; a running console announces its port and path in `console.json` in the QAJitsu home (no token) and removes it
+  when it stops.
+- fe0414b: `qj run --no-author --external-heal <s>`: a failed web or mobile case waits for a heal handed over with
+  `qj heal <TICKET> --case <id> --draft <file>`, which `qj heal` and then the run check with the assertion lock, the spec
+  checks and a secret scan; a healed case is never PASSED (REQ-GEN-07/AC3). `@qajitsu/agents` exports `checkHealDraft`;
+  the guard keeps agents out of `heal/`.
+- e2ef111: `qj plan <TICKET> --draft <plan.json> [--analysis <analysis.json>]` takes drafts written by an external agent instead
+  of calling models (REQ-GEN-07/AC2): they get every check of planning (schema, verbatim sources, test data, coverage
+  claims, plan quality), and a clean draft becomes the next plan version for a person's review; a draft with problems is
+  refused with each of them. `@qajitsu/agents` exports `checkPlanDraft` and `checkAnalysisDraft`, the same checks the
+  planner's and analyst's own answers get.
+- a50759c: `qj cancel <ticket>` stops a running run (REQ-WEB-12/AC4): the case in progress ends with "cancelled by <user>", the rest
+  is NOT_RUN, no retry, heal or canary starts, a manual step stops waiting, and the cancel goes to the journal before the
+  run's end. A cancelled run fails its gate (the journal or the run's `control/cancel.json`), is never published, never
+  reads GO and gets no certificate. The sandbox no longer crashes the runner when it is stopped mid-operation.
+- fb629ce: `qj spec <TICKET> --case <id> --draft <file>` takes a spec written by an external agent with the author's checks and a
+  secret scan, and `qj run --no-author` runs those specs without calling any model: a case without a spec is BLOCKED,
+  and no author, healer, auditor or failure hints run (REQ-GEN-07/AC3).
+- 9bc37d2: `qj watch <TICKET>` prints a one-time sign-in address of the run's live view in the running console instead of
+  serving a page of its own (REQ-WEB-05/AC8, ADR-0020); `--port` is gone. A sign-in leads only to a run's live view.
+
+### Patch Changes
+
+- d144201: Applications under a sub-path (REQ-ENV-14): with `base_url: https://host/shop` every path a plan, spec or profile names
+  (health, version, login, `ui.goto`, API, GraphQL, stream and test data requests) is resolved under `/shop/`; a path
+  that would leave it is refused. Console pages let the browser send their own origin with a form (buttons were refused
+  in real browsers), and a regression run no longer waits for an auditor record it cannot have.
+- fe39e38: `@qajitsu/cli` exports what the console reads (projects, tickets, runs, a run's records and plan, the ticket's
+  stages and next step) for other local surfaces of the same data, such as the in-repository MCP server (REQ-GEN-16).
+- efc783a: `@qajitsu/cli` exports `readRunVerdict`: a run's statuses, gates and decision computed from its files as `qj run`
+  computes them, without writing anything, for local surfaces such as the in-repository MCP server (REQ-GEN-16).
+- 436105d: `@qajitsu/cli` exports `submitDrafts`: hands an external agent's plan and analysis drafts to `qj plan --draft` with
+  every check of planning, for the in-repository MCP server (REQ-GEN-16/AC3).
+- 5ffdf9f: `@qajitsu/cli` exports `submitSpec` and `submitHeal`: an external agent's spec or heal through `qj spec` and `qj heal`,
+  for the in-repository MCP server (REQ-GEN-16/AC3).
+- 139750e: Credential masking (`maskCredentials`) also catches passwords in JSON keys and prefixed names (`DB_PASSWORD=`,
+  `access_token=`), passwords in URLs, cookies and `Authorization: Token` headers. A console job masks its log with the
+  secrets it knows when it ends.
+- 9943c76: `qj init` writes the slug as the project name and the first `--jira-prefix` as the Jira key, and names compose
+  services it could not configure for `--build`. `qj init` and `qj doctor` report mobile test types without a `mobile`
+  section as not ready, and Docker with a stopped daemon as such instead of "not found".
+- 930d976: Cooperative cancel in the run stage (REQ-WEB-12/AC4, ADR-0020): `AttemptRequest.signal` aborts an attempt (the sandbox
+  stops its spec at once), `runCases({ cancel })` records an attempt in progress as an error with the reason whatever its
+  executor returns, starts no retry or heal after the cancel and leaves cases not started NOT_RUN. The new gate
+  `gateRunNotCancelled` fails every run whose journal records `run.cancelled`, so a cancelled run is never published.
+- Updated dependencies [d144201]
+- Updated dependencies [c0e71d9]
+- Updated dependencies [9099bbc]
+- Updated dependencies [bb47de9]
+- Updated dependencies [9138364]
+- Updated dependencies [139750e]
+- Updated dependencies [fe0414b]
+- Updated dependencies [e2ef111]
+- Updated dependencies [a50759c]
+- Updated dependencies [930d976]
+  - @qajitsu/core@0.4.0
+  - @qajitsu/steps@0.4.0
+  - @qajitsu/adapter-env-remote@0.4.0
+  - @qajitsu/adapter-files@0.4.0
+  - @qajitsu/report@0.4.0
+  - @qajitsu/agents@0.4.0
+  - @qajitsu/verifier@0.4.0
+  - @qajitsu/adapter-codehost-local@0.4.0
+  - @qajitsu/adapter-evidence-local@0.4.0
+  - @qajitsu/adapter-secrets-env@0.4.0
+  - @qajitsu/models@0.4.0
+  - @qajitsu/toolchain@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes

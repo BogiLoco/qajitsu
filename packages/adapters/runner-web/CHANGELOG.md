@@ -1,5 +1,25 @@
 # @qajitsu/adapter-runner-web
 
+## 0.4.0
+
+### Patch Changes
+
+- d144201: Applications under a sub-path (REQ-ENV-14): with `base_url: https://host/shop` every path a plan, spec or profile names
+  (health, version, login, `ui.goto`, API, GraphQL, stream and test data requests) is resolved under `/shop/`; a path
+  that would leave it is refused. Console pages let the browser send their own origin with a form (buttons were refused
+  in real browsers), and a regression run no longer waits for an auditor record it cannot have.
+- Updated dependencies [d144201]
+- Updated dependencies [9099bbc]
+- Updated dependencies [bb47de9]
+- Updated dependencies [9138364]
+- Updated dependencies [139750e]
+- Updated dependencies [a50759c]
+- Updated dependencies [930d976]
+  - @qajitsu/core@0.4.0
+  - @qajitsu/steps@0.4.0
+  - @qajitsu/adapter-runner-api@0.4.0
+  - @qajitsu/toolchain@0.4.0
+
 ## 0.3.0
 
 ### Patch Changes

@@ -1,5 +1,17 @@
 # @qajitsu/adapter-knowledge-confluence
 
+## 0.4.0
+
+### Patch Changes
+
+- Updated dependencies [d144201]
+- Updated dependencies [9099bbc]
+- Updated dependencies [bb47de9]
+- Updated dependencies [9138364]
+- Updated dependencies [139750e]
+- Updated dependencies [930d976]
+  - @qajitsu/core@0.4.0
+
 ## 0.3.0
 
 ### Patch Changes

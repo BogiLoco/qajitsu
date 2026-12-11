@@ -1,5 +1,35 @@
 # @qajitsu/agents
 
+## 0.4.0
+
+### Minor Changes
+
+- fe0414b: `qj run --no-author --external-heal <s>`: a failed web or mobile case waits for a heal handed over with
+  `qj heal <TICKET> --case <id> --draft <file>`, which `qj heal` and then the run check with the assertion lock, the spec
+  checks and a secret scan; a healed case is never PASSED (REQ-GEN-07/AC3). `@qajitsu/agents` exports `checkHealDraft`;
+  the guard keeps agents out of `heal/`.
+- e2ef111: `qj plan <TICKET> --draft <plan.json> [--analysis <analysis.json>]` takes drafts written by an external agent instead
+  of calling models (REQ-GEN-07/AC2): they get every check of planning (schema, verbatim sources, test data, coverage
+  claims, plan quality), and a clean draft becomes the next plan version for a person's review; a draft with problems is
+  refused with each of them. `@qajitsu/agents` exports `checkPlanDraft` and `checkAnalysisDraft`, the same checks the
+  planner's and analyst's own answers get.
+
+### Patch Changes
+
+- Updated dependencies [d144201]
+- Updated dependencies [9099bbc]
+- Updated dependencies [bb47de9]
+- Updated dependencies [9138364]
+- Updated dependencies [139750e]
+- Updated dependencies [fe0414b]
+- Updated dependencies [a50759c]
+- Updated dependencies [930d976]
+  - @qajitsu/core@0.4.0
+  - @qajitsu/steps@0.4.0
+  - @qajitsu/guard@0.4.0
+  - @qajitsu/verifier@0.4.0
+  - @qajitsu/models@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes
