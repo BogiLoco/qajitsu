@@ -1,5 +1,25 @@
 # @qajitsu/guard
 
+## 0.4.0
+
+### Patch Changes
+
+- 9138364: Console job schemas (`JobRecordSchema`, `JobStateSchema`, questions, replies, `RunCancelSchema`,
+  `StepControlSchema`), `createJobId`, `jobPaths`, `jobLiveness` and `readJobs` for running work from the web console
+  (ADR-0020). The guard denies agent writes to a run's `control/` folder, so an agent can never cancel, pause or step a
+  run in a person's place.
+- fe0414b: `qj run --no-author --external-heal <s>`: a failed web or mobile case waits for a heal handed over with
+  `qj heal <TICKET> --case <id> --draft <file>`, which `qj heal` and then the run check with the assertion lock, the spec
+  checks and a secret scan; a healed case is never PASSED (REQ-GEN-07/AC3). `@qajitsu/agents` exports `checkHealDraft`;
+  the guard keeps agents out of `heal/`.
+- Updated dependencies [d144201]
+- Updated dependencies [9099bbc]
+- Updated dependencies [bb47de9]
+- Updated dependencies [9138364]
+- Updated dependencies [139750e]
+- Updated dependencies [930d976]
+  - @qajitsu/core@0.4.0
+
 ## 0.3.0
 
 ### Patch Changes

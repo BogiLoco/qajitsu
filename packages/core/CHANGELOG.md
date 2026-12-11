@@ -1,5 +1,38 @@
 # @qajitsu/core
 
+## 0.4.0
+
+### Minor Changes
+
+- d144201: Applications under a sub-path (REQ-ENV-14): with `base_url: https://host/shop` every path a plan, spec or profile names
+  (health, version, login, `ui.goto`, API, GraphQL, stream and test data requests) is resolved under `/shop/`; a path
+  that would leave it is refused. Console pages let the browser send their own origin with a form (buttons were refused
+  in real browsers), and a regression run no longer waits for an auditor record it cannot have.
+- 9138364: Console job schemas (`JobRecordSchema`, `JobStateSchema`, questions, replies, `RunCancelSchema`,
+  `StepControlSchema`), `createJobId`, `jobPaths`, `jobLiveness` and `readJobs` for running work from the web console
+  (ADR-0020). The guard denies agent writes to a run's `control/` folder, so an agent can never cancel, pause or step a
+  run in a person's place.
+- 930d976: Cooperative cancel in the run stage (REQ-WEB-12/AC4, ADR-0020): `AttemptRequest.signal` aborts an attempt (the sandbox
+  stops its spec at once), `runCases({ cancel })` records an attempt in progress as an error with the reason whatever its
+  executor returns, starts no retry or heal after the cancel and leaves cases not started NOT_RUN. The new gate
+  `gateRunNotCancelled` fails every run whose journal records `run.cancelled`, so a cancelled run is never published.
+
+### Patch Changes
+
+- 9099bbc: A running job's page in `qj console` has a Cancel button (REQ-WEB-12/AC4): runs and explore sessions are asked to stop
+  through their `control/cancel.json` and get SIGTERM, then SIGKILL, if they do not; fetch and plan stop at once. An
+  exploratory session stops on a cancel too and ends "cancelled" with what it recorded. `pnpm selftest:console` runs
+  QAJitsu's own console self-test in one command.
+- bb47de9: Job mode for work the web console starts (ADR-0020): with `QAJITSU_JOB_DIR` the CLI writes a heartbeat with its pid
+  and start time, passes one masker to every command so all its output and questions are masked with the secrets the
+  command resolves, asks its questions through `ask/<n>.json` and takes only the reply to that question, prints errors
+  without stacks, and records its exit code on every way out. A console job writes a plan and stops (its review is the
+  console's page), never asks spec by spec, keeps manual steps on `qj answer`, and every run it touches records
+  `job.start`. A job question may take free text (`answers` empty).
+- 139750e: Credential masking (`maskCredentials`) also catches passwords in JSON keys and prefixed names (`DB_PASSWORD=`,
+  `access_token=`), passwords in URLs, cookies and `Authorization: Token` headers. A console job masks its log with the
+  secrets it knows when it ends.
+
 ## 0.3.0
 
 ### Minor Changes

@@ -1,5 +1,29 @@
 # @qajitsu/verifier
 
+## 0.4.0
+
+### Minor Changes
+
+- 930d976: Cooperative cancel in the run stage (REQ-WEB-12/AC4, ADR-0020): `AttemptRequest.signal` aborts an attempt (the sandbox
+  stops its spec at once), `runCases({ cancel })` records an attempt in progress as an error with the reason whatever its
+  executor returns, starts no retry or heal after the cancel and leaves cases not started NOT_RUN. The new gate
+  `gateRunNotCancelled` fails every run whose journal records `run.cancelled`, so a cancelled run is never published.
+
+### Patch Changes
+
+- a50759c: `qj cancel <ticket>` stops a running run (REQ-WEB-12/AC4): the case in progress ends with "cancelled by <user>", the rest
+  is NOT_RUN, no retry, heal or canary starts, a manual step stops waiting, and the cancel goes to the journal before the
+  run's end. A cancelled run fails its gate (the journal or the run's `control/cancel.json`), is never published, never
+  reads GO and gets no certificate. The sandbox no longer crashes the runner when it is stopped mid-operation.
+- Updated dependencies [d144201]
+- Updated dependencies [9099bbc]
+- Updated dependencies [bb47de9]
+- Updated dependencies [9138364]
+- Updated dependencies [139750e]
+- Updated dependencies [930d976]
+  - @qajitsu/core@0.4.0
+  - @qajitsu/steps@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes
