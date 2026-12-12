@@ -101,6 +101,15 @@ This is how things work today (read from the code):
      (guard policy), and is deleted when the run ends.
    - How the console serves them: as a `multipart/x-mixed-replace` stream (works without script) or as images the
      script refreshes. Frames that a step must keep are recorded as screenshots through `@qajitsu/steps`, as today.
+   - Amended 2026-12-10 (the owner's choice): the frames are masked screenshots of the main page, taken by the trusted
+     runtime of `@qajitsu/steps` about twice a second with the same mask list as the step screenshots (Playwright's
+     `mask`, with animations frozen), instead of a CDP screencast that would need its frames painted over
+     by a new image dependency. No frame is taken while an account secret or a code is typed: the frame in flight is
+     awaited, the field joins the mask list before the value is typed, and a frame that completes while typing is
+     dropped. A driver that cannot black out a field (the device screenshot of a mobile case, which ignores masks)
+     gets no frame at all once a secret was typed: the view keeps the latest screenshot. A frame that fails is
+     dropped. Frames are written to `live/<case>.frame.png` through an exclusive temporary file and deleted when the
+     run's cases end, also when they end with an error.
 8. **Step controls are a control file read at step boundaries.** Pause, next step and pace write
    `<run>/control/step.json` (`{ paused, next: <counter>, paceMs }`). The `StepPause` hook of a run or explore reads it
    before every step:
