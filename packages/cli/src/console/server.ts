@@ -49,6 +49,8 @@ import { stagesSection } from "./pages-stages.js";
 import { ticketStages } from "./stages.js";
 import { LIVE_JS, liveProgress, liveScreenshot } from "./live.js";
 import { livePage } from "./pages-live.js";
+import { filterLog, readRunLog, runLogFiles } from "./logs.js";
+import { logsPage } from "./pages-logs.js";
 import { writeControlFile } from "../commands/cancel-request.js";
 import { readStepControl } from "../commands/step-control.js";
 import { acceptableAnswer, readQuestion, writeReply } from "./questions.js";
@@ -959,6 +961,48 @@ export async function startConsole(options: {
     }
     if (kind === "files" && (await serveFile(res, req.method === "HEAD", join(root, ticket, runId), rest)))
       return;
+    // REQ-WEB-05/AC3: a run's logs, filtered, and the download of one, masked.
+    if (kind === "logs" && rest.length <= 1) {
+      const runDir = join(root, ticket, runId);
+      const mask = maskCredentials;
+      const files = await runLogFiles(runDir);
+      if (rest.length === 1) {
+        const text = files.includes(rest[0] ?? "") ? await readRunLog(runDir, rest[0] ?? "") : undefined;
+        if (text === undefined) {
+          send(res, 404, notFoundPage("No such log."));
+          return;
+        }
+        res.writeHead(200, {
+          "content-type": "text/plain; charset=utf-8",
+          "content-disposition": `attachment; filename="${(rest[0] ?? "log").replace(/[^\w.-]/g, "_")}"`,
+          "x-content-type-options": "nosniff",
+          "cache-control": "no-store",
+        });
+        res.end(mask(text));
+        return;
+      }
+      const file = url.searchParams.get("file") ?? files[0];
+      const levelParam = url.searchParams.get("level");
+      const level = levelParam === "warn" || levelParam === "error" ? levelParam : undefined;
+      const caseParam = url.searchParams.get("case") ?? "";
+      const caseId = /^TC-\d{2,4}$/.test(caseParam) ? caseParam : undefined;
+      const q = (url.searchParams.get("q") ?? "").slice(0, 200) || undefined;
+      const text = file !== undefined && files.includes(file) ? await readRunLog(runDir, file) : undefined;
+      const lines = text === undefined ? [] : filterLog(mask(text), { level, caseId, q });
+      send(
+        res,
+        200,
+        logsPage(slug, ticket, runId, {
+          files,
+          file: text === undefined ? undefined : file,
+          lines,
+          level,
+          caseId,
+          q,
+        }),
+      );
+      return;
+    }
     // REQ-WEB-05/AC1+AC4+AC5 (ADR-0020): the run's live view, its event stream and the latest screen of a case.
     if (kind === "live" && rest.length === 0) {
       const progress = await liveOf(root, slug, ticket, runId);
