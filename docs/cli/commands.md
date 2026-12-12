@@ -1084,6 +1084,20 @@ runs on disk (deleted, cut or edited), stops new runs (`LEDGER_INVALID`, `LEDGER
 
 Exit codes: `0` shown, `2` the ledger does not match the journals, `3` errors.
 
+### `qajitsu ticket new <key>`
+
+Writes a local requirement (REQ-CTX-21) for a project that takes tickets from files (`jira: { type: file,
+tickets_dir: <folder> }`): `<tickets_dir>/<KEY>.md` from a template, ready to edit and fetch. A ticket that exists in
+either format is never overwritten. A Markdown ticket has a front matter between `---` lines (`key`, `summary`,
+optional `status`, `type`, `labels`, `components`) and the sections `## Description` and `## Acceptance criteria`;
+each list item of the criteria is one criterion, AC1, AC2, ... in order. A file without a key, a summary or a
+criterion, a key that is not the file's name, or both a `.json` and a `.md` for one key is an error naming the file.
+The template is an example of the format.
+
+- `--title <summary>`: the requirement's summary, one line (required)
+
+Exit codes: `0` written, `3` errors (an invalid key, a ticket that exists, a project that takes tickets from Jira).
+
 ### `qajitsu note <ticket> <text>`
 
 Attaches a note to a ticket; `status` shows it next to the ticket's work. Known secrets in the text are masked.

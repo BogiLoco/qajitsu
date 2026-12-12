@@ -316,3 +316,22 @@ cloud model (REQ-KNOW-09) does not cover the change's code.
 - [x] AC4: When a large change is split into parts (REQ-CTX-19), similarity may group related files that the code's links (imports, routes, tests) did not connect.
 - [x] AC5: Lessons of earlier runs of the same project (false FAILED reported with `qj feedback`, plan revisions a person asked for) are indexed and offered to the analyst and planner as low-priority, labelled fragments with their source run.
 - [x] AC6: Without an embedding model the manager works on code signals alone, with the same results otherwise; the embedding model and its version are part of the snapshot (REQ-CTX-17), and vectors are computed once per fragment hash and model and cached.
+
+### REQ-CTX-21 · Local requirements without a ticket system
+
+- Status: implemented
+- Priority: should
+- Stage: later
+- Related: REQ-CTX-01, REQ-PUB-01, REQ-GEN-11, REQ-NFR-09
+
+- Note: asked for by the owner on 2026-12-12: a product is tested locally without Jira, on local requirements.
+
+A team without Jira, or a person trying QAJitsu on their own machine, writes requirements as files next to the code
+and runs the whole flow on them. File tickets exist as `jira: { type: file }` with JSON; a Markdown file is what people
+actually write.
+
+**Acceptance criteria**
+
+- [x] AC1: With `jira.type: file` a ticket is `<tickets_dir>/<KEY>.json` or `<tickets_dir>/<KEY>.md`. The Markdown file has a front matter (`key`, `summary`, optional `status`, `type`, `labels`, `components`) and the sections `## Description` and `## Acceptance criteria`, whose list items are the criteria AC1..ACn in order. A file without a key, a summary or a criterion, a key that is not the file's name, or both a `.json` and a `.md` for one key is an error that names the file; never a ticket without criteria.
+- [x] AC2: `qj ticket new <KEY> --title "<summary>"` writes `<tickets_dir>/<KEY>.md` from a template (front matter, the two sections, an example criterion) and refuses a key that exists or a project that does not use file tickets.
+- [x] AC3: fetch, plan, approve, run and publish (written to files) work on a Markdown ticket with no ticket system, covered by a test; plans cite its criteria as AC1..ACn.

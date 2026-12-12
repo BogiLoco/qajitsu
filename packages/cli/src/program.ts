@@ -18,6 +18,7 @@ import { runClean, runGc, runResume, runRuns, runWorkReset } from "./commands/ru
 import { runBudget } from "./commands/budget.js";
 import { runConsole } from "./commands/console.js";
 import { runSpecDraft } from "./commands/spec-draft.js";
+import { runTicketNew } from "./commands/ticket-new.js";
 import { runHealDraft } from "./commands/external-heal.js";
 import { runCancel } from "./commands/cancel.js";
 import { runAuditCollect } from "./commands/audit-collect.js";
@@ -1281,6 +1282,19 @@ export function createProgram(version: string, io: ProgramIO): Command {
       }
       await withPorts((ports) => runStatus(options, commandIO, ports))();
     });
+
+  // REQ-CTX-21/AC2: local requirements, for a project that takes tickets from files.
+  const ticket = program
+    .command("ticket")
+    .description("Local requirements for a project without a ticket system");
+  ticket
+    .command("new")
+    .description("Write a local requirement <tickets_dir>/<KEY>.md from a template (jira.type: file)")
+    .argument("<key>", "the ticket key, e.g. SHOP-482")
+    .requiredOption("--title <summary>", "the requirement's summary, one line")
+    .action((key: string, options: { title: string }) =>
+      withPorts((ports) => runTicketNew(key, options, commandIO, ports))(),
+    );
 
   program
     .command("note")

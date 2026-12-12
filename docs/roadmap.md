@@ -317,6 +317,7 @@ the evidence bundle as pipeline artifacts.
 - [REQ-CTX-18](requirements/context.md#req-ctx-18--context-metrics-and-context-policy-benchmark) Context metrics and context-policy benchmark (should, implemented, AC 2/2)
 - [REQ-CTX-19](requirements/context.md#req-ctx-19--large-changes-analysed-in-parts) Large changes analysed in parts (should, implemented, AC 4/4)
 - [REQ-CTX-20](requirements/context.md#req-ctx-20--semantic-signals-for-choosing-context) Semantic signals for choosing context (should, implemented, AC 6/6)
+- [REQ-CTX-21](requirements/context.md#req-ctx-21--local-requirements-without-a-ticket-system) Local requirements without a ticket system (should, implemented, AC 3/3)
 - [REQ-PLAN-08](requirements/plan.md#req-plan-08--test-depth-and-budget) Test depth and budget (should, implemented, AC 4/4)
 - [REQ-PLAN-10](requirements/plan.md#req-plan-10--approval-by-a-person-or-by-models-auditable) Approval by a person or by models, auditable (could, implemented, AC 6/6)
 - [REQ-PLAN-11](requirements/plan.md#req-plan-11--exploration-before-planning-accepted-by-a-person) Exploration before planning, accepted by a person (should, implemented, AC 8/8)
