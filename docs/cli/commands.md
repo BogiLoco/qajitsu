@@ -1032,7 +1032,13 @@ live view (REQ-WEB-05): every case with its state, the step running now, the out
 has computed its statuses, which come from the verdict computed from its files) and the latest masked screen of web and
 mobile cases, with a details panel closed by default. It follows the run over Server-Sent Events with the console's one
 script (`assets/live.js`, from its own origin; the page allows no other script) and refreshes itself without it.
-Watching reads only; it changes nothing in the run. A job's state describes its process; results and statuses stay on the run's pages. Starting the
+Watching reads only; it changes nothing in the run. While a run of one case runs, the live view also has step
+controls (REQ-WEB-05/AC7): Pause holds the run before its next step, Next step lets exactly one step through, Resume
+goes on, and a pace waits between steps. They are written to the run's `control/step.json`, which the run reads before
+every step; a hold is not counted against the attempt's time, a cancel ends it, and no control changes a result. A
+run starts unpaused (a pause left from before is removed), a hold longer than 30 minutes stops the case (never PASSED),
+a held case is not healed, and the verdict names each held case with how long it was held. Only a console with
+buttons offers the controls. A job's state describes its process; results and statuses stay on the run's pages. Starting the
 same work twice, a run another process holds, or more jobs than the machine allows (two that drive a browser or a
 device, six in all by default) is refused with the reason, never queued.
 
