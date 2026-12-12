@@ -1,0 +1,25 @@
+# SELF-5: start a run and follow it in its live view (REQ-WEB-12/AC1, REQ-WEB-05/AC1+AC4), written by hand.
+- id: TC-01
+  title: A run started from the ticket's page is followed live to its statuses
+  type: web
+  priority: high
+  source:
+    - { kind: ac, id: AC1 }
+    - { kind: ac, id: AC2 }
+  evidence: [screenshot]
+  steps:
+    - id: S1
+      action: Press the next step on DEMO-21's page (run the approved plan) and open the run's live view from its job
+      expect:
+        description: The live view of the run opens
+        texts: [Live view of the run]
+    - id: S2
+      action: Wait for the live view to follow the run with the console's script
+      expect:
+        description: The script follows the run's event stream
+        texts: [live updates on]
+    - id: S3
+      action: Wait for the run to finish
+      expect:
+        description: The run finished and its computed statuses are shown
+        texts: [finished, PASSED]

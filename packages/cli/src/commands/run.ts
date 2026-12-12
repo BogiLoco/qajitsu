@@ -98,7 +98,7 @@ import { lazyBrowserFactory } from "../plugins/lazy.js";
 import { pluginVersions, sessionPlugins } from "./plugin.js";
 import { graphqlSchemaOf } from "../graphql-schema.js";
 import { soapContractOf } from "../soap-contract.js";
-import { createProgressPrinter, liveScreenshots, teeEvents } from "./progress.js";
+import { createProgressPrinter, liveCalls, liveFrames, liveScreenshots, teeEvents } from "./progress.js";
 import { checkRunReadiness, commentEnvReadiness, formatEnvReadiness } from "../env-readiness.js";
 import { publisherFor } from "./publish.js";
 
@@ -1419,6 +1419,8 @@ async function executeCases(
     events,
     now: ports.now,
   };
+  // REQ-WEB-05/AC6: live frames, deleted when the run's cases end, also when they end with an error.
+  const frames = liveFrames(ws.path("live"));
   const evidence = createLocalEvidenceStore(ws.path("evidence"));
   // REQ-OBS-09/AC1+AC2: progress lines for the person running, live screenshots for `qj watch`.
   const total = plan.cases.filter((c) => !blocked.has(c.id) && specs.has(c.id)).length;
@@ -1428,6 +1430,8 @@ async function executeCases(
       createProgressPrinter(io, plan, total, () => ports.now().getTime(), startedAt),
     ),
     onScreenshot: liveScreenshots(ws.path("live")),
+    onFrame: frames,
+    onCall: liveCalls(ws.path("live")),
   };
   // REQ-EXEC-19: API, web and mobile lanes run at the same time, each with its own cases at once; --sequential,
   // --headed and --step go one case at a time (REQ-EXEC-16/AC3, REQ-EXEC-19/AC5).
@@ -1441,15 +1445,22 @@ async function executeCases(
   await rm(ws.path("control", "step.json"), { force: true });
   // How long a person held each case between steps; a held case is not healed (its session may have expired).
   const holds = new Map<string, number>();
-  const pause =
-    live?.pause ??
-    (active.filter((c) => specs.has(c.id)).length === 1
-      ? controlStepPause(ws.dir, {
-          events,
-          signal: run.cancel?.signal,
-          onHold: (caseId, heldMs) => holds.set(caseId, (holds.get(caseId) ?? 0) + heldMs),
-        })
-      : undefined);
+  const controls = () =>
+    controlStepPause(ws.dir, {
+      events,
+      signal: run.cancel?.signal,
+      onHold: (caseId, heldMs) => holds.set(caseId, (holds.get(caseId) ?? 0) + heldMs),
+    });
+  const oneCase = active.filter((c) => specs.has(c.id)).length === 1;
+  // A run of one case holds before its steps; a run of several holds before its next case, never inside one, so an
+  // attempt's time is never touched (ADR-0020 decision 8). --step keeps asking in the terminal.
+  const pause = live?.pause ?? (oneCase ? controls() : undefined);
+  const betweenCases = live?.pause === undefined && !oneCase ? controls() : undefined;
+  const beforeCase =
+    betweenCases === undefined
+      ? undefined
+      : (caseId: string) =>
+          betweenCases({ caseId, stepId: "start", action: "start the case", expected: "the case runs" });
   const ran = new Map<string, CaseResultFile>();
   const heal: RunCasesOptions["heal"] = async (caseId, specFile, failed, healAttempt) => {
     // Regression runs run the promoted specs as they are: no healing (REQ-EXEC-17/AC1).
@@ -1542,6 +1553,7 @@ async function executeCases(
       ...watched,
       // REQ-EXEC-16/AC3: only the primary run pauses; one case at a time so the person follows one.
       ...(pause ? { pause } : {}),
+      ...(beforeCase ? { beforeCase } : {}),
       lane,
       plan: { ...plan, cases },
       specs,
@@ -1605,6 +1617,7 @@ async function executeCases(
           lane: "mobile",
           executor: ports.mobileExecutor?.(factory) ?? api.createSandboxExecutor({ browser: factory }),
           ...(pause && where.primary ? { pause } : {}),
+          ...(beforeCase && where.primary ? { beforeCase } : {}),
           plan: { ...plan, cases },
           specs: new Map([...specs].filter(([id]) => cases.some((c) => c.id === id))),
           evidence,
@@ -1620,16 +1633,21 @@ async function executeCases(
   };
   // REQ-EXEC-19/AC3: with web_combinations > 1 the other browsers run next to the primary one.
   const together = lanes.webCombinations > 1;
-  await runLimited(
-    [
-      primaryLane("api"),
-      primaryLane("web"),
-      mobileLane,
-      ...(together ? [matrix(lanes.webCombinations - 1)] : []),
-    ],
-    lanes.sequential ? 1 : 4,
-  );
-  if (!together) await matrix(1)();
+  try {
+    await runLimited(
+      [
+        primaryLane("api"),
+        primaryLane("web"),
+        mobileLane,
+        ...(together ? [matrix(lanes.webCombinations - 1)] : []),
+      ],
+      lanes.sequential ? 1 : 4,
+    );
+    if (!together) await matrix(1)();
+  } finally {
+    // REQ-WEB-05/AC6 (ADR-0020 decision 7): live frames last only while the cases run, also when they end in an error.
+    await frames.close();
+  }
   // REQ-VER-09: the canary re-runs one PASSED case with an inverted expectation; it must fail.
   // A cancelled run has no canary: its re-run would be cut short and prove nothing (REQ-WEB-12/AC4).
   if (project.config.verification.canary && run.cancel?.signal.aborted !== true)

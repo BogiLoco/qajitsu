@@ -97,8 +97,28 @@ export interface RunCasesOptions {
   readonly visual?: VisualCheck | undefined;
   /** Pause before every step for a person watching (REQ-EXEC-16/AC3). */
   readonly pause?: StepPause | undefined;
+  /**
+   * Asked before each case starts (REQ-WEB-05/AC7: step controls of a run of several cases): it may hold the run there,
+   * never inside a case. "stop" (a cancel, or a hold that ran out) leaves the case not run, never PASSED.
+   */
+  readonly beforeCase?: ((caseId: string) => Promise<"continue" | "stop">) | undefined;
   /** Live screenshots for a person watching (REQ-OBS-09); never evidence. */
   readonly onScreenshot?: ((caseId: string, stepId: string, png: Uint8Array) => void) | undefined;
+  /** Live frames of a case's main page, masked (REQ-WEB-05/AC6); never evidence. */
+  readonly onFrame?: ((caseId: string, png: Uint8Array) => void) | undefined;
+  /** API calls of a case as they return, masked (REQ-WEB-05/AC2); never evidence. */
+  readonly onCall?:
+    | ((
+        caseId: string,
+        call: {
+          readonly stepId: string;
+          readonly method: string;
+          readonly url: string;
+          readonly status: number;
+          readonly durationMs: number;
+        },
+      ) => void)
+    | undefined;
   /** Locale and time zone of a locale run (REQ-EXEC-14); `plan` must be resolved for it. */
   readonly locale?: { readonly name: string; readonly timezone: string } | undefined;
   /** Prefix of evidence paths, e.g. `matrix/firefox-mobile/` for a browser combination (REQ-EXEC-13). */
@@ -444,6 +464,26 @@ export async function runCases(options: RunCasesOptions): Promise<Map<string, Ca
           screenshot: (stepId: string, png: Uint8Array) => {
             options.onScreenshot?.(caseId, stepId, png);
           },
+          ...(options.onFrame
+            ? {
+                frame: (png: Uint8Array) => {
+                  options.onFrame?.(caseId, png);
+                },
+              }
+            : {}),
+          ...(options.onCall
+            ? {
+                call: (call: {
+                  readonly stepId: string;
+                  readonly method: string;
+                  readonly url: string;
+                  readonly status: number;
+                  readonly durationMs: number;
+                }) => {
+                  options.onCall?.(caseId, call);
+                },
+              }
+            : {}),
         },
         ...(options.messages ? { messages: options.messages(caseId) } : {}),
         ...(options.fixture ? { fixture: options.fixture } : {}),
@@ -546,7 +586,11 @@ export async function runCases(options: RunCasesOptions): Promise<Map<string, Ca
   };
 
   const runCase = async (caseId: string): Promise<CaseResultFile> => {
-    const stop = cancelled() ? options.cancel?.reason() : options.stopReason?.();
+    const held =
+      options.beforeCase !== undefined && !cancelled() && (await options.beforeCase(caseId)) === "stop"
+        ? "held before it started and not run (step controls: a cancel, or a hold that ran out)"
+        : undefined;
+    const stop = held ?? (cancelled() ? options.cancel?.reason() : options.stopReason?.());
     if (stop !== undefined) {
       options.events.emit("run", actor, "case.not_run", { caseId, reason: stop });
       const skipped = CaseResultFileSchema.parse({
