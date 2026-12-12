@@ -592,10 +592,16 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
     if (options.paintMasks === undefined || d.bounds === undefined)
       throw new Error("this screen cannot black out the fields that must be masked; no screenshot is kept");
     const boxes: { x: number; y: number; width: number; height: number }[] = [];
-    // A field without a box is not on the screen.
     for (const m of masks) {
       const box = await d.bounds(m);
-      if (box !== undefined) boxes.push(box);
+      if (box !== undefined) {
+        boxes.push(box);
+        continue;
+      }
+      // No box: skipped only when the field is not on the screen. On the screen, or unknown, no screenshot is kept.
+      const visible = await d.property(m, "visible").catch(() => true);
+      if (visible !== false)
+        throw new Error("a field that must be masked is on the screen without a box; no screenshot is kept");
     }
     return options.paintMasks(png, boxes);
   };

@@ -91,4 +91,23 @@ describe("secret fields on a device screenshot (REQ-EXEC-67/AC4, INV-8)", () => 
       expect(record.evidence.filter((e) => e.kind === "screenshot")).toEqual([]);
     }
   });
+
+  it("REQ-EXEC-67/AC4 + INV-8: a field on the screen whose box cannot be read means no screenshot; one not on the screen is skipped", async () => {
+    const shot = async (visible: boolean) => {
+      const driver = {
+        ...phone(),
+        bounds: () => Promise.resolve(undefined),
+        property: () => Promise.resolve(visible),
+      } as unknown as UiDriver;
+      const rt = runtime(driver, (png) =>
+        Promise.resolve(new TextEncoder().encode(`painted:${String(png.length)}`)),
+      );
+      rt.beginStep("S1");
+      await rt.context.ui.fillSecret("id:username", "user:standard", "username");
+      await rt.endStep("S1");
+      return (await rt.finish()).evidence.filter((e) => e.kind === "screenshot");
+    };
+    expect(await shot(true)).toEqual([]);
+    expect((await shot(false)).length).toBeGreaterThan(0);
+  });
 });
