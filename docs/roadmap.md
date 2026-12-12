@@ -182,7 +182,7 @@ the variable schema and secrets, seeds data with the run's marker, and cleans ev
 - [REQ-NFR-12](requirements/non-functional.md#req-nfr-12--pipeline-speed-by-design) Pipeline speed by design (should, proposed, AC 0/7)
 - [REQ-PRJ-07](requirements/projects.md#req-prj-07--start-fresh-and-clean-up) Start fresh and clean up (should, implemented, AC 5/5)
 - [REQ-WEB-06](requirements/web.md#req-web-06--environment-management-screen) Environment management screen (should, accepted, AC 0/5)
-- [REQ-WEB-13](requirements/web.md#req-web-13--projects-and-their-settings-from-the-console) Projects and their settings from the console (should, accepted, AC 0/6)
+- [REQ-WEB-13](requirements/web.md#req-web-13--projects-and-their-settings-from-the-console) Projects and their settings from the console (should, in-progress, AC 1/6)
 <!-- /req-stage -->
 <!-- prettier-ignore-end -->
 
