@@ -4,7 +4,7 @@ import { extractDownloadText, readFixture } from "../web-files.js";
 import { warnStageBudgets } from "../timing.js";
 import type { KnowledgePorts } from "./knowledge.js";
 import { runUsage, saveActiveTime, saveRunUsage, scopeMinutesStop } from "../run-usage.js";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { compareDeployedSha, createRemoteEnvProvider } from "@qajitsu/adapter-env-remote";
 import { createLocalEvidenceStore } from "@qajitsu/adapter-evidence-local";
@@ -51,6 +51,7 @@ import {
 } from "@qajitsu/core";
 import { idleCancelWatch, watchCancel, type CancelWatch } from "./cancel-watch.js";
 import { waitForExternalHeal } from "./external-heal.js";
+import { controlStepPause } from "./step-control.js";
 import { createMasker } from "@qajitsu/steps";
 import { z } from "zod";
 import {
@@ -1434,11 +1435,29 @@ async function executeCases(
     sequential: run.sequential === true || live?.pause !== undefined || live?.headed === true,
   });
   const active = plan.cases.filter((c) => !blocked.has(c.id));
+  // REQ-WEB-05/AC7 (ADR-0020 decision 8): a run of one case takes the console's step controls (control/step.json);
+  // --step keeps asking in the terminal.
+  // A pause left from before this run (a resume, a person who left) holds nothing: the run starts unpaused.
+  await rm(ws.path("control", "step.json"), { force: true });
+  // How long a person held each case between steps; a held case is not healed (its session may have expired).
+  const holds = new Map<string, number>();
+  const pause =
+    live?.pause ??
+    (active.filter((c) => specs.has(c.id)).length === 1
+      ? controlStepPause(ws.dir, {
+          events,
+          signal: run.cancel?.signal,
+          onHold: (caseId, heldMs) => holds.set(caseId, (holds.get(caseId) ?? 0) + heldMs),
+        })
+      : undefined);
   const ran = new Map<string, CaseResultFile>();
   const heal: RunCasesOptions["heal"] = async (caseId, specFile, failed, healAttempt) => {
     // Regression runs run the promoted specs as they are: no healing (REQ-EXEC-17/AC1).
     // REQ-EXEC-09 + REQ-EXEC-22/AC4: web and mobile cases are healed; API cases have no selectors.
     const type = plan.cases.find((c) => c.id === caseId)?.type;
+    // REQ-WEB-05/AC7: a case a person held between steps is not healed: its error may be the hold's (an expired
+    // session), not a changed page.
+    if (holds.has(caseId)) return undefined;
     if (regression.success || (type !== "web" && type !== "mobile")) return undefined;
     const dom = failed.evidence.find((e) => e.name === "failure.html")?.content;
     // REQ-GEN-07/AC3: a --no-author run calls no healer; with --external-heal the case waits for a heal from outside,
@@ -1522,7 +1541,7 @@ async function executeCases(
       ...base,
       ...watched,
       // REQ-EXEC-16/AC3: only the primary run pauses; one case at a time so the person follows one.
-      ...(live?.pause ? { pause: live.pause } : {}),
+      ...(pause ? { pause } : {}),
       lane,
       plan: { ...plan, cases },
       specs,
@@ -1585,7 +1604,7 @@ async function executeCases(
           ...(where.primary ? watched : {}),
           lane: "mobile",
           executor: ports.mobileExecutor?.(factory) ?? api.createSandboxExecutor({ browser: factory }),
-          ...(live?.pause && where.primary ? { pause: live.pause } : {}),
+          ...(pause && where.primary ? { pause } : {}),
           plan: { ...plan, cases },
           specs: new Map([...specs].filter(([id]) => cases.some((c) => c.id === id))),
           evidence,
@@ -1616,6 +1635,7 @@ async function executeCases(
   if (project.config.verification.canary && run.cancel?.signal.aborted !== true)
     await runCanary(session, plan, ran, specs, { ...base, cancel: undefined });
   for (const [id, r] of mobileRan) ran.set(id, r);
+  if (holds.size > 0) await ws.update({ data: { ...ws.record.data, stepHolds: Object.fromEntries(holds) } });
   for (const [id, r] of ran) results.set(id, r);
   await runLocales(session, plan, {
     specs,

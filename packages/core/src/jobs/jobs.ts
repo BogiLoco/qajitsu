@@ -87,8 +87,13 @@ export type RunCancel = z.infer<typeof RunCancelSchema>;
 /** `<run>/control/step.json`: pause, next step and pace for a run or explore session (REQ-WEB-05/AC7). */
 export const StepControlSchema = z.strictObject({
   paused: z.boolean(),
-  next: z.number().int().nonnegative(),
+  /** A counter: each increase lets exactly one step through while paused. */
+  next: z.number().int().min(0).max(1_000_000_000),
+  /** A wait before every step, for a slower pace. */
   paceMs: z.number().int().min(0).max(10_000),
+  /** Who set the controls last, and when (journaled with each hold). */
+  by: z.string().min(1).max(200).optional(),
+  at: z.iso.datetime().optional(),
 });
 
 /** Step controls of a run. */

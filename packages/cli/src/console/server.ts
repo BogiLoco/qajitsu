@@ -49,6 +49,8 @@ import { stagesSection } from "./pages-stages.js";
 import { ticketStages } from "./stages.js";
 import { LIVE_JS, liveProgress, liveScreenshot } from "./live.js";
 import { livePage } from "./pages-live.js";
+import { writeControlFile } from "../commands/cancel-request.js";
+import { readStepControl } from "../commands/step-control.js";
 import { acceptableAnswer, readQuestion, writeReply } from "./questions.js";
 import { openPrivateFile } from "../private-file.js";
 
@@ -519,6 +521,66 @@ export async function startConsole(options: {
     res.end();
   };
 
+  /**
+   * Sets a run's step controls (REQ-WEB-05/AC7, ADR-0020 decision 8): pause, resume, one step, or a pace. The run reads
+   * them before every step of a run of one case; they never change a result, only when the next step starts.
+   */
+  const stepFromForm = async (
+    res: ServerResponse,
+    slug: string,
+    ticket: string,
+    runId: string,
+    form: URLSearchParams,
+  ): Promise<void> => {
+    const root = await projectRoot(slug);
+    // A console without buttons only reads (REQ-WEB-01/AC3); controls go only to a run that exists.
+    const runDir =
+      root === undefined ||
+      !TicketKeySchema.safeParse(ticket).success ||
+      !RunIdSchema.safeParse(runId).success
+        ? undefined
+        : join(root, ticket, runId);
+    const isRun =
+      runDir !== undefined &&
+      (await lstat(join(runDir, "run.json")).then(
+        (i) => i.isFile(),
+        () => false,
+      ));
+    if (options.actions === undefined || runDir === undefined || !isRun) {
+      send(res, 404, notFoundPage("No such run."));
+      return;
+    }
+    const back = `/p/${encodeURIComponent(slug)}/t/${encodeURIComponent(ticket)}/r/${encodeURIComponent(runId)}/live`;
+    const current = await readStepControl(runDir);
+    const action = form.get("action");
+    const pace = Number(form.get("pace") ?? "");
+    const next =
+      action === "pause"
+        ? { ...current, paused: true }
+        : action === "resume"
+          ? { ...current, paused: false }
+          : action === "next"
+            ? { ...current, paused: true, next: current.next + 1 }
+            : action === "pace" && Number.isInteger(pace) && pace >= 0 && pace <= 10_000
+              ? { ...current, paceMs: pace }
+              : undefined;
+    if (next === undefined) {
+      send(
+        res,
+        400,
+        actionPage("Step", back, false, "Choose pause, resume, next step or a pace of 0 to 10000 ms."),
+      );
+      return;
+    }
+    const user = options.jobs?.user ?? "console";
+    if (!(await writeControlFile(runDir, "step.json", { ...next, by: user, at: now().toISOString() }))) {
+      send(res, 409, actionPage("Step", back, false, "The run's control folder cannot be trusted."));
+      return;
+    }
+    res.writeHead(303, { location: `${prefix}${back}`, "cache-control": "no-store" });
+    res.end();
+  };
+
   /** A job's page; its log is scanned once more when it has ended, and masked again for display (REQ-WEB-12/AC7). */
   const showJob = async (
     req: IncomingMessage,
@@ -607,6 +669,17 @@ export async function startConsole(options: {
       .split("/")
       .filter((x) => x !== "")
       .map((x) => decodeURIComponent(x));
+    // REQ-WEB-05/AC7 (ADR-0020 decision 8): /p/<slug>/t/<ticket>/r/<run>/step sets the run's step controls.
+    if (
+      parts.length === 7 &&
+      parts[0] === "p" &&
+      parts[2] === "t" &&
+      parts[4] === "r" &&
+      parts[6] === "step"
+    ) {
+      await stepFromForm(res, parts[1] ?? "", parts[3] ?? "", parts[5] ?? "", form);
+      return;
+    }
     // REQ-WEB-12/AC6: /jobs/<slug>/<id>/answer answers the question the job waits on (ADR-0020).
     if (parts.length === 4 && parts[0] === "jobs" && parts[3] === "answer") {
       await answerFromForm(res, parts[1] ?? "", parts[2] ?? "", form);
@@ -893,7 +966,20 @@ export async function startConsole(options: {
         send(res, 404, notFoundPage("This run has no approved plan to follow yet."));
         return;
       }
-      send(res, 200, livePage(slug, ticket, runId, progress), LIVE_PAGE_HEADERS);
+      send(
+        res,
+        200,
+        livePage(
+          slug,
+          ticket,
+          runId,
+          progress,
+          options.actions === undefined
+            ? undefined
+            : { csrf: csrfOf(req) ?? "", control: await readStepControl(join(root, ticket, runId)) },
+        ),
+        LIVE_PAGE_HEADERS,
+      );
       return;
     }
     if (kind === "live" && rest.length === 1 && rest[0] === "events") {

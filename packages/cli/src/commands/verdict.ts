@@ -422,6 +422,11 @@ export async function computeVerdict(
     ...(approvalNote ? [approvalNote] : []),
     // REQ-VER-24/AC4: which specs a person reviewed, by whom, on which version.
     ...specReviewNotes(ws.record.data),
+    // REQ-WEB-05/AC7: cases a person held between steps; their timing is not the run's own.
+    ...Object.entries(z.record(z.string(), z.number()).catch({}).parse(ws.record.data["stepHolds"])).map(
+      ([caseId, ms]) =>
+        `${caseId}: a person held it ${String(Math.round(ms / 1000))} s between steps (step controls); its timing is not the run's own`,
+    ),
     // REQ-GEN-07/AC3: specs written outside QAJitsu, by their hash.
     ...Object.entries(z.record(z.string(), z.string()).catch({}).parse(ws.record.data["externalSpecs"])).map(
       ([caseId, hash]) =>

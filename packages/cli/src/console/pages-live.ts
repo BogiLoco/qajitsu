@@ -1,4 +1,5 @@
 import type { WatchProgress } from "../commands/watch.js";
+import type { StepControl } from "@qajitsu/core";
 import { esc, page } from "./pages.js";
 
 const seg = (s: string): string => encodeURIComponent(s);
@@ -14,7 +15,13 @@ const seg = (s: string): string => encodeURIComponent(s);
  * @param runId - The run.
  * @param p - The progress, computed by code from the run's journal and verdict.
  */
-export function livePage(slug: string, ticket: string, runId: string, p: WatchProgress): string {
+export function livePage(
+  slug: string,
+  ticket: string,
+  runId: string,
+  p: WatchProgress,
+  controls?: { readonly csrf: string; readonly control: StepControl },
+): string {
   const base = `/p/${seg(slug)}/t/${seg(ticket)}/r/${seg(runId)}`;
   const outcome = (c: WatchProgress["cases"][number]): string =>
     c.status ?? (c.preliminary === undefined ? "" : `preliminary: ${c.preliminary}`);
@@ -33,10 +40,32 @@ export function livePage(slug: string, ticket: string, runId: string, p: WatchPr
     )
     .join("");
   const moving = p.state === "running" || p.state === "not started";
+  // REQ-WEB-05/AC7: step controls while the run runs; a run of one case reads them before every step.
+  const button = (action: string, label: string, extra = "") =>
+    `<form method="post" action="${base}/step"><input type="hidden" name="csrf" value="${esc(controls?.csrf ?? "")}"><input type="hidden" name="action" value="${action}">${extra}<button type="submit">${esc(label)}</button></form>`;
+  const stepControls =
+    controls === undefined || !moving
+      ? ""
+      : `<section class="question"><h2>Steps</h2><p class="muted">For a run of one case: the run holds before its next step, takes one step, or waits between steps. ${
+          controls.control.paused ? "Paused." : "Running."
+        } Pace: ${esc(String(controls.control.paceMs))} ms.</p>${
+          controls.control.paused
+            ? `${button("resume", "Resume")}${button("next", "Next step")}`
+            : button("pause", "Pause")
+        }${button(
+          "pace",
+          "Set pace",
+          `<label>Pace <select name="pace">${[0, 500, 1000, 2000, 5000]
+            .map(
+              (ms) =>
+                `<option value="${String(ms)}"${ms === controls.control.paceMs ? " selected" : ""}>${String(ms)} ms</option>`,
+            )
+            .join("")}</select></label> `,
+        )}</section>`;
   const body = `<section id="live" data-events="${base}/live/events">
 <p>Run <strong data-live="state">${esc(p.state)}</strong> · <span data-live="elapsed">${esc(String(Math.round(p.elapsedMs / 1000)))} s</span> <span class="muted" data-live="quiet"></span></p>
 <p class="muted">Outcomes are preliminary while the run runs; statuses appear when the run has computed them. Watching changes nothing in the run.</p>
-<table><tr><th>Case</th><th>Title</th><th>State</th><th>Step</th><th>Outcome</th><th>Screen</th></tr>${rows}</table>
+${stepControls}<table><tr><th>Case</th><th>Title</th><th>State</th><th>Step</th><th>Outcome</th><th>Screen</th></tr>${rows}</table>
 <details><summary>Details</summary><p>Last event: <span data-live="last">${esc(
     p.lastEvent ? `${p.lastEvent.event} at ${p.lastEvent.at}` : "–",
   )}</span></p><p><a href="${base}">The run's files and results</a></p></details>
