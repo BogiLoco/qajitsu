@@ -62,7 +62,8 @@ describe("the console's live view of a run (REQ-WEB-05)", () => {
     for (const c of v.cases)
       expect(html).toMatch(new RegExp(`data-case="${c.caseId}"[\\s\\S]*?data-col="outcome">${c.status}<`));
     expect(html).not.toContain("preliminary:");
-    expect(html).not.toContain('<script src="/');
+    // The console's one script, from its own path (prefixed), also for a finished run.
+    expect(html).toContain(`<script src="${s.prefix}/assets/live.js" defer></script>`);
   }, 300_000);
 
   it("REQ-WEB-05/AC4: the stream sends the same progress, masked, and ends with a finished run", async () => {
@@ -113,5 +114,38 @@ describe("the console's live view of a run (REQ-WEB-05)", () => {
     expect(new Uint8Array(await png.arrayBuffer())).toEqual(new Uint8Array([137, 80, 78, 71]));
     for (const path of ["live/secret.txt", "live/..%2Frun.json", "live/TC-02.png", "live/run.json"])
       expect((await s.get(`${s.base}/${path}`)).status).toBe(404);
+  }, 300_000);
+
+  it("REQ-WEB-05/AC2: the live view shows the cases' API calls with method, URL, status and time", async () => {
+    const s = await setup();
+    const html = await (await s.get(`${s.base}/live`)).text();
+    expect(html).toContain("<h3>Network calls</h3>");
+    expect(html).toMatch(
+      /<td>TC-01<\/td><td>S1<\/td><td>GET<\/td><td>[^<]*\/cart<\/td><td>200<\/td><td>\d+ ms<\/td>/,
+    );
+    const body = await (await s.get(`${s.base}/live/events`)).text();
+    const data = JSON.parse(/data: (.*)\n/.exec(body)?.[1] ?? "{}") as {
+      calls?: { method: string; status: number }[];
+    };
+    expect(data.calls?.some((c) => c.method === "GET" && c.status === 200)).toBe(true);
+  }, 300_000);
+
+  it("REQ-WEB-05/AC3: a run's logs are listed, filtered and downloaded masked; a link or a bad name is never served", async () => {
+    const s = await setup();
+    await writeFile(join(s.p.runDir, "logs", "shop.log"), `shop | started\nshop | Error: token=${SECRET}\n`);
+    const page = await (await s.get(`${s.base}/logs?file=shop.log&level=error`)).text();
+    expect(page).toContain("qajitsu.log");
+    expect(page).toContain("shop | Error: token=");
+    expect(page).not.toContain("shop | started");
+    expect(page).not.toContain(SECRET);
+    const download = await s.get(`${s.base}/logs/shop.log`);
+    expect(download.headers.get("content-disposition")).toContain("attachment");
+    const text = await download.text();
+    expect(text).toContain("shop | started");
+    expect(text).not.toContain(SECRET);
+    await writeFile(join(s.p.home, "private.txt"), "someone else's notes");
+    await symlink(join(s.p.home, "private.txt"), join(s.p.runDir, "logs", "linked.log"));
+    expect((await s.get(`${s.base}/logs/linked.log`)).status).toBe(404);
+    expect((await s.get(`${s.base}/logs/..%2Frun.json`)).status).toBe(404);
   }, 300_000);
 });

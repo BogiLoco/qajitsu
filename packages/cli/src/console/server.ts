@@ -49,6 +49,8 @@ import { stagesSection } from "./pages-stages.js";
 import { ticketStages } from "./stages.js";
 import { LIVE_JS, liveProgress, liveScreenshot } from "./live.js";
 import { livePage } from "./pages-live.js";
+import { filterLog, readRunLog, runLogFiles } from "./logs.js";
+import { logsPage } from "./pages-logs.js";
 import { writeControlFile } from "../commands/cancel-request.js";
 import { readStepControl } from "../commands/step-control.js";
 import { acceptableAnswer, readQuestion, writeReply } from "./questions.js";
@@ -581,6 +583,17 @@ export async function startConsole(options: {
     res.end();
   };
 
+  /** The run a run, resume or explore job works on, for the link to its live view: its own, or the ticket's latest. */
+  const liveRunOf = async (job: ConsoleJob): Promise<string | undefined> => {
+    const record = job.job;
+    if (record?.ticket === undefined || !["run", "resume", "explore"].includes(record.command))
+      return undefined;
+    if (record.runId !== undefined) return record.runId;
+    const root = await projectRoot(job.project);
+    const ticket = TicketKeySchema.safeParse(record.ticket);
+    return root === undefined || !ticket.success ? undefined : (await readRunIndex(root, ticket.data)).latest;
+  };
+
   /** A job's page; its log is scanned once more when it has ended, and masked again for display (REQ-WEB-12/AC7). */
   const showJob = async (
     req: IncomingMessage,
@@ -600,10 +613,15 @@ export async function startConsole(options: {
     const found = scan === "unscanned" ? "refused" : await openPrivateFile(paths.output, 64 * 1024 * 1024);
     const raw = typeof found === "string" ? (found === "missing" ? "" : undefined) : found.text;
     // REQ-WEB-12/AC6: the question the job waits on, masked again for display.
-    const asked =
-      job.liveness === "waiting" && job.state?.waiting !== undefined
-        ? await readQuestion(paths.ask, job.state.waiting)
-        : undefined;
+    const waitingOn = job.liveness === "waiting" ? job.state?.waiting : undefined;
+    // An answer already sent, the job not past it yet: the page follows the job instead of asking again.
+    const answered =
+      waitingOn !== undefined &&
+      (await lstat(join(paths.ask, `${String(waitingOn)}.reply.json`)).then(
+        () => true,
+        () => false,
+      ));
+    const asked = waitingOn !== undefined && !answered ? await readQuestion(paths.ask, waitingOn) : undefined;
     const question =
       asked === undefined
         ? undefined
@@ -621,6 +639,8 @@ export async function startConsole(options: {
         raw === undefined ? "unscanned" : scan,
         options.jobs === undefined ? undefined : (csrfOf(req) ?? ""),
         question,
+        await liveRunOf(job),
+        answered,
       ),
     );
   };
@@ -959,6 +979,48 @@ export async function startConsole(options: {
     }
     if (kind === "files" && (await serveFile(res, req.method === "HEAD", join(root, ticket, runId), rest)))
       return;
+    // REQ-WEB-05/AC3: a run's logs, filtered, and the download of one, masked.
+    if (kind === "logs" && rest.length <= 1) {
+      const runDir = join(root, ticket, runId);
+      const mask = maskCredentials;
+      const files = await runLogFiles(runDir);
+      if (rest.length === 1) {
+        const text = files.includes(rest[0] ?? "") ? await readRunLog(runDir, rest[0] ?? "") : undefined;
+        if (text === undefined) {
+          send(res, 404, notFoundPage("No such log."));
+          return;
+        }
+        res.writeHead(200, {
+          "content-type": "text/plain; charset=utf-8",
+          "content-disposition": `attachment; filename="${(rest[0] ?? "log").replace(/[^\w.-]/g, "_")}"`,
+          "x-content-type-options": "nosniff",
+          "cache-control": "no-store",
+        });
+        res.end(mask(text));
+        return;
+      }
+      const file = url.searchParams.get("file") ?? files[0];
+      const levelParam = url.searchParams.get("level");
+      const level = levelParam === "warn" || levelParam === "error" ? levelParam : undefined;
+      const caseParam = url.searchParams.get("case") ?? "";
+      const caseId = /^TC-\d{2,4}$/.test(caseParam) ? caseParam : undefined;
+      const q = (url.searchParams.get("q") ?? "").slice(0, 200) || undefined;
+      const text = file !== undefined && files.includes(file) ? await readRunLog(runDir, file) : undefined;
+      const lines = text === undefined ? [] : filterLog(mask(text), { level, caseId, q });
+      send(
+        res,
+        200,
+        logsPage(slug, ticket, runId, {
+          files,
+          file: text === undefined ? undefined : file,
+          lines,
+          level,
+          caseId,
+          q,
+        }),
+      );
+      return;
+    }
     // REQ-WEB-05/AC1+AC4+AC5 (ADR-0020): the run's live view, its event stream and the latest screen of a case.
     if (kind === "live" && rest.length === 0) {
       const progress = await liveOf(root, slug, ticket, runId);

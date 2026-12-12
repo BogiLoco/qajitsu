@@ -1,4 +1,4 @@
-import type { WatchProgress } from "../commands/watch.js";
+import type { LiveView } from "./live.js";
 import type { StepControl } from "@qajitsu/core";
 import { esc, page } from "./pages.js";
 
@@ -19,11 +19,11 @@ export function livePage(
   slug: string,
   ticket: string,
   runId: string,
-  p: WatchProgress,
+  p: LiveView,
   controls?: { readonly csrf: string; readonly control: StepControl },
 ): string {
   const base = `/p/${seg(slug)}/t/${seg(ticket)}/r/${seg(runId)}`;
-  const outcome = (c: WatchProgress["cases"][number]): string =>
+  const outcome = (c: LiveView["cases"][number]): string =>
     c.status ?? (c.preliminary === undefined ? "" : `preliminary: ${c.preliminary}`);
   const rows = p.cases
     .map(
@@ -63,12 +63,17 @@ export function livePage(
             .join("")}</select></label> `,
         )}</section>`;
   const body = `<section id="live" data-events="${base}/live/events">
-<p>Run <strong data-live="state">${esc(p.state)}</strong> · <span data-live="elapsed">${esc(String(Math.round(p.elapsedMs / 1000)))} s</span> <span class="muted" data-live="quiet"></span></p>
+<p>Run <strong data-live="state">${esc(p.state)}</strong> · <span data-live="elapsed">${esc(String(Math.round(p.elapsedMs / 1000)))} s</span> <span class="muted" data-live="quiet"></span> <span class="muted" data-live="link">${moving ? "refreshes every 3 s" : ""}</span></p>
 <p class="muted">Outcomes are preliminary while the run runs; statuses appear when the run has computed them. Watching changes nothing in the run.</p>
 ${stepControls}<table><tr><th>Case</th><th>Title</th><th>State</th><th>Step</th><th>Outcome</th><th>Screen</th></tr>${rows}</table>
-<details><summary>Details</summary><p>Last event: <span data-live="last">${esc(
+<details><summary>Details</summary><h3>Network calls</h3><table><thead><tr><th>Case</th><th>Step</th><th>Method</th><th>URL</th><th>Status</th><th>Time</th></tr></thead><tbody data-live="calls">${p.calls
+    .map(
+      (c) =>
+        `<tr><td>${esc(c.caseId)}</td><td>${esc(c.stepId)}</td><td>${esc(c.method)}</td><td>${esc(c.url)}</td><td>${esc(String(c.status))}</td><td>${esc(String(Math.round(c.durationMs)))} ms</td></tr>`,
+    )
+    .join("")}</tbody></table><p>Last event: <span data-live="last">${esc(
     p.lastEvent ? `${p.lastEvent.event} at ${p.lastEvent.at}` : "–",
-  )}</span></p><p><a href="${base}">The run's files and results</a></p></details>
+  )}</span></p><p><a href="${base}">The run's files and results</a> · <a href="${base}/logs">Logs</a></p></details>
 </section>`;
   return page(
     `${ticket} · ${runId} · live`,
@@ -78,8 +83,6 @@ ${stepControls}<table><tr><th>Case</th><th>Title</th><th>State</th><th>Step</th>
       [runId, base],
     ],
     body,
-    moving
-      ? `<noscript><meta http-equiv="refresh" content="3"></noscript><script src="/assets/live.js" defer></script>`
-      : "",
+    `${moving ? `<noscript><meta http-equiv="refresh" content="3"></noscript>` : ""}<script src="/assets/live.js" defer></script>`,
   );
 }
