@@ -97,6 +97,11 @@ export interface RunCasesOptions {
   readonly visual?: VisualCheck | undefined;
   /** Pause before every step for a person watching (REQ-EXEC-16/AC3). */
   readonly pause?: StepPause | undefined;
+  /**
+   * Asked before each case starts (REQ-WEB-05/AC7: step controls of a run of several cases): it may hold the run there,
+   * never inside a case. "stop" (a cancel, or a hold that ran out) leaves the case not run, never PASSED.
+   */
+  readonly beforeCase?: ((caseId: string) => Promise<"continue" | "stop">) | undefined;
   /** Live screenshots for a person watching (REQ-OBS-09); never evidence. */
   readonly onScreenshot?: ((caseId: string, stepId: string, png: Uint8Array) => void) | undefined;
   /** Locale and time zone of a locale run (REQ-EXEC-14); `plan` must be resolved for it. */
@@ -546,7 +551,11 @@ export async function runCases(options: RunCasesOptions): Promise<Map<string, Ca
   };
 
   const runCase = async (caseId: string): Promise<CaseResultFile> => {
-    const stop = cancelled() ? options.cancel?.reason() : options.stopReason?.();
+    const held =
+      options.beforeCase !== undefined && !cancelled() && (await options.beforeCase(caseId)) === "stop"
+        ? "held before it started and not run (step controls: a cancel, or a hold that ran out)"
+        : undefined;
+    const stop = held ?? (cancelled() ? options.cancel?.reason() : options.stopReason?.());
     if (stop !== undefined) {
       options.events.emit("run", actor, "case.not_run", { caseId, reason: stop });
       const skipped = CaseResultFileSchema.parse({

@@ -84,8 +84,8 @@ After approval the execute stage plays as an automatic fight that is the progres
 
 The tester can look inside a run when they want to; by default the progress view stays simple.
 
-- Note: 2026-12-12: AC7 is built for a run of one case (`control/step.json` read before every step, buttons in the live
-  view); a run of several cases (pause before the next attempt) and exploratory sessions follow, so AC7 stays open.
+- Note: 2026-12-12: AC7 is built for runs: a run of one case holds before its next step, a run of several cases before
+  its next case (never inside one); exploratory sessions follow, so AC7 stays open.
 
 **Acceptance criteria**
 

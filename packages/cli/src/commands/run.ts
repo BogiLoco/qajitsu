@@ -1441,15 +1441,22 @@ async function executeCases(
   await rm(ws.path("control", "step.json"), { force: true });
   // How long a person held each case between steps; a held case is not healed (its session may have expired).
   const holds = new Map<string, number>();
-  const pause =
-    live?.pause ??
-    (active.filter((c) => specs.has(c.id)).length === 1
-      ? controlStepPause(ws.dir, {
-          events,
-          signal: run.cancel?.signal,
-          onHold: (caseId, heldMs) => holds.set(caseId, (holds.get(caseId) ?? 0) + heldMs),
-        })
-      : undefined);
+  const controls = () =>
+    controlStepPause(ws.dir, {
+      events,
+      signal: run.cancel?.signal,
+      onHold: (caseId, heldMs) => holds.set(caseId, (holds.get(caseId) ?? 0) + heldMs),
+    });
+  const oneCase = active.filter((c) => specs.has(c.id)).length === 1;
+  // A run of one case holds before its steps; a run of several holds before its next case, never inside one, so an
+  // attempt's time is never touched (ADR-0020 decision 8). --step keeps asking in the terminal.
+  const pause = live?.pause ?? (oneCase ? controls() : undefined);
+  const betweenCases = live?.pause === undefined && !oneCase ? controls() : undefined;
+  const beforeCase =
+    betweenCases === undefined
+      ? undefined
+      : (caseId: string) =>
+          betweenCases({ caseId, stepId: "start", action: "start the case", expected: "the case runs" });
   const ran = new Map<string, CaseResultFile>();
   const heal: RunCasesOptions["heal"] = async (caseId, specFile, failed, healAttempt) => {
     // Regression runs run the promoted specs as they are: no healing (REQ-EXEC-17/AC1).
@@ -1542,6 +1549,7 @@ async function executeCases(
       ...watched,
       // REQ-EXEC-16/AC3: only the primary run pauses; one case at a time so the person follows one.
       ...(pause ? { pause } : {}),
+      ...(beforeCase ? { beforeCase } : {}),
       lane,
       plan: { ...plan, cases },
       specs,
@@ -1605,6 +1613,7 @@ async function executeCases(
           lane: "mobile",
           executor: ports.mobileExecutor?.(factory) ?? api.createSandboxExecutor({ browser: factory }),
           ...(pause && where.primary ? { pause } : {}),
+          ...(beforeCase && where.primary ? { beforeCase } : {}),
           plan: { ...plan, cases },
           specs: new Map([...specs].filter(([id]) => cases.some((c) => c.id === id))),
           evidence,
