@@ -291,6 +291,8 @@ export interface CaseRuntimeOptions {
   readonly visual?: VisualCheck | undefined;
   /** Gets a copy of each step screenshot as soon as it is taken, for the live view (REQ-OBS-09); never evidence. */
   readonly onScreenshot?: ((stepId: string, png: Uint8Array) => void) | undefined;
+  /** Gets each API call as it returns, masked, for the live view (REQ-WEB-05/AC2); never evidence. */
+  readonly onCall?: ((call: LiveCall) => void) | undefined;
   /**
    * Gets live frames of the main page while the case runs (REQ-WEB-05/AC6, ADR-0020 decision 7 as amended): masked
    * screenshots like the step screenshots, never evidence. No frame is taken while an account secret or a code is
@@ -333,6 +335,15 @@ export interface CaseRuntimeOptions {
   readonly streams?: StreamTransport | undefined;
   /** REQ-EVD-09/AC3+AC4: the project's traffic budget, and whether the page's JSON bodies are kept (masked). */
   readonly network?: AttemptNetworkOptions | undefined;
+}
+
+/** An API call as the live view shows it (REQ-WEB-05/AC2): no headers and no body, the URL masked. */
+export interface LiveCall {
+  readonly stepId: string;
+  readonly method: string;
+  readonly url: string;
+  readonly status: number;
+  readonly durationMs: number;
 }
 
 /** The recorder of one attempt. Runs in the trusted process; specs only reach it through these operations. */
@@ -650,10 +661,16 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
     if (options.paintMasks === undefined || d.bounds === undefined)
       throw new Error("this screen cannot black out the fields that must be masked; no screenshot is kept");
     const boxes: { x: number; y: number; width: number; height: number }[] = [];
-    // A field without a box is not on the screen.
     for (const m of masks) {
       const box = await d.bounds(m);
-      if (box !== undefined) boxes.push(box);
+      if (box !== undefined) {
+        boxes.push(box);
+        continue;
+      }
+      // No box: skipped only when the field is not on the screen. On the screen, or unknown, no screenshot is kept.
+      const visible = await d.property(m, "visible").catch(() => true);
+      if (visible !== false)
+        throw new Error("a field that must be masked is on the screen without a box; no screenshot is kept");
     }
     return options.paintMasks(png, boxes);
   };
@@ -1193,6 +1210,18 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
       retries.push({ status: response.status, waitedMs: limit });
     }
     const durationMs = options.now() - started;
+    // REQ-WEB-05/AC2: the live view gets the call at once; what it does with it cannot change the evidence.
+    try {
+      options.onCall?.({
+        stepId,
+        method,
+        url: masker.maskText(url.toString()),
+        status: response.status,
+        durationMs,
+      });
+    } catch {
+      // A failing live view never affects the attempt.
+    }
     const file = responseFile(url.pathname, response);
     const parsed = file === undefined ? parseJson(response.text) : undefined;
     let responseBody: unknown;

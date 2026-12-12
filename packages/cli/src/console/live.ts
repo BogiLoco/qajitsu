@@ -10,6 +10,7 @@ import {
   readHolder,
   TicketKeySchema,
 } from "@qajitsu/core";
+import { z } from "zod";
 import { computeWatchProgress, type WatchProgress } from "../commands/watch.js";
 import { readRunVerdict } from "./verdict-view.js";
 
@@ -32,7 +33,7 @@ export async function liveProgress(
   target: { readonly root: string; readonly slug: string; readonly ticket: string; readonly runId: string },
   now: number,
   finals: Map<string, ReadonlyMap<string, string>>,
-): Promise<LiveProgress | undefined> {
+): Promise<LiveView | undefined> {
   const ticket = TicketKeySchema.safeParse(target.ticket);
   if (!ticket.success) return undefined;
   const ws = await openRunWorkspace(target.root, ticket.data, target.runId).catch(() => undefined);
@@ -63,8 +64,23 @@ export async function liveProgress(
     if (frame?.isFile() === true) frames.add(c.id);
   }
   // Every text masked as a value, before it is rendered or serialized (never the finished document or JSON).
-  const progress = maskStrings(
-    computeWatchProgress({
+  // REQ-WEB-05/AC2: the latest API calls of each case, as the runtime reported them (masked there, masked again).
+  const calls: LiveViewCall[] = [];
+  for (const c of plan.cases) {
+    const file = ws.path("live", `${c.id}.calls.json`);
+    const info = await lstat(file).catch(() => undefined);
+    if (info?.isFile() !== true || info.size > 1024 * 1024) continue;
+    const parsed = LiveCallsSchema.safeParse(
+      await readFile(file, "utf8").then(
+        (t) => JSON.parse(t) as unknown,
+        () => undefined,
+      ),
+    );
+    if (parsed.success)
+      for (const call of parsed.data.slice(-MAX_CALLS_PER_CASE)) calls.push({ caseId: c.id, ...call });
+  }
+  const progress = maskStrings({
+    ...computeWatchProgress({
       ticket: ws.ticket,
       runId: ws.runId,
       plan,
@@ -74,14 +90,42 @@ export async function liveProgress(
       screenshots,
       now,
     }),
-  );
+    calls,
+  });
   // REQ-WEB-05/AC6: a case with a live frame shows it; otherwise its latest step screenshot, labelled as such.
   return { ...progress, cases: progress.cases.map((c) => ({ ...c, live: frames.has(c.id) })) };
 }
 
-/** The live progress with, per case, whether a live frame is there. */
-export type LiveProgress = Omit<WatchProgress, "cases"> & {
+/** The most calls of one case the live view shows. */
+const MAX_CALLS_PER_CASE = 10;
+
+const LiveCallsSchema = z.array(
+  z.strictObject({
+    stepId: z.string().max(20),
+    method: z.string().max(10),
+    url: z.string().max(4000),
+    status: z.number().int(),
+    durationMs: z.number().nonnegative(),
+  }),
+);
+
+/** An API call of a case as the live view shows it (REQ-WEB-05/AC2). */
+export interface LiveViewCall {
+  readonly caseId: string;
+  readonly stepId: string;
+  readonly method: string;
+  readonly url: string;
+  readonly status: number;
+  readonly durationMs: number;
+}
+
+/**
+ * What the live view shows: the run's progress with, per case, whether a live frame is there (REQ-WEB-05/AC6), and
+ * the latest API calls of its cases (AC2).
+ */
+export type LiveView = Omit<WatchProgress, "cases"> & {
   readonly cases: readonly (WatchProgress["cases"][number] & { readonly live: boolean })[];
+  readonly calls: readonly LiveViewCall[];
 };
 
 /** Masks every string in a value, keys left as they are. */
@@ -135,6 +179,8 @@ export const LIVE_JS = `"use strict";
   source.addEventListener("progress", (message) => {
     let p;
     try { p = JSON.parse(message.data); } catch { return; }
+    // The script runs and the stream answers: a reader can tell the page follows the run.
+    text("[data-live=link]", "live updates on");
     text("[data-live=state]", p.state);
     text("[data-live=elapsed]", Math.round(p.elapsedMs / 1000) + " s");
     text("[data-live=last]", p.lastEvent ? p.lastEvent.event + " at " + p.lastEvent.at : "–");
@@ -152,6 +198,18 @@ export const LIVE_JS = `"use strict";
         img.src = (c.live ? img.dataset.frame : img.dataset.src) + "?t=" + Date.now();
       }
       cell("screen", c.live ? "live" : c.screenshot ? "latest screenshot" : "");
+    }
+    const calls = root.querySelector("tbody[data-live=calls]");
+    if (calls && Array.isArray(p.calls)) {
+      calls.replaceChildren(...p.calls.map((c) => {
+        const tr = document.createElement("tr");
+        for (const v of [c.caseId, c.stepId, c.method, c.url, String(c.status), Math.round(c.durationMs) + " ms"]) {
+          const td = document.createElement("td");
+          td.textContent = v;
+          tr.appendChild(td);
+        }
+        return tr;
+      }));
     }
     if (p.state === "finished" || p.state === "stopped") source.close();
   });

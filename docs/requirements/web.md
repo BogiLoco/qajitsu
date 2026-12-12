@@ -84,11 +84,17 @@ After approval the execute stage plays as an automatic fight that is the progres
 
 The tester can look inside a run when they want to; by default the progress view stays simple.
 
+- Note: 2026-12-12: AC7 is built for a run of one case (`control/step.json` read before every step, buttons in the live
+  view); a run of several cases (pause before the next attempt) and exploratory sessions follow, so AC7 stays open.
+
+- Note: 2026-12-12: AC2 in progress: the case, step, screenshot and API calls are shown as they happen; web page requests
+  (recorded with the attempt) and the runner output (on the job page) are not in the live view yet. AC3 is built.
+
 **Acceptance criteria**
 
 - [x] AC1: A collapsible details panel is available in both modes and is closed by default.
 - [ ] AC2: It shows the current case and step, step descriptions, the latest screenshot, network calls (method, URL, status, timing) and runner output as they happen.
-- [ ] AC3: Logs per run, per case and per service, with filtering by level and text search, and download.
+- [x] AC3: Logs per run, per case and per service, with filtering by level and text search, and download.
 - [x] AC4: Every value shown passes the masking layer (REQ-CFG-06); secrets are never displayed.
 - [x] AC5: Opening or closing the panel has no effect on the run.
 - [x] AC6: The screen of a web or mobile case is shown live (a screencast of the browser, also without a window, and of

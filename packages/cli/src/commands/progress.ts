@@ -77,6 +77,42 @@ export function createProgressPrinter(
   };
 }
 
+/** The most API calls kept per case for the live view. */
+const MAX_LIVE_CALLS = 200;
+
+/**
+ * Keeps the latest API calls of each case in `<run>/live/<case>.calls.json` for the console's live view
+ * (REQ-WEB-05/AC2): step, method, masked URL, status and time, the newest last. Previews, never evidence.
+ */
+export function liveCalls(dir: string): (
+  caseId: string,
+  call: {
+    readonly stepId: string;
+    readonly method: string;
+    readonly url: string;
+    readonly status: number;
+    readonly durationMs: number;
+  },
+) => void {
+  const calls = new Map<string, unknown[]>();
+  let queue: Promise<void> = Promise.resolve();
+  return (caseId, call) => {
+    if (!/^TC-\d{2,4}$/.test(caseId)) return;
+    const list = [...(calls.get(caseId) ?? []), call].slice(-MAX_LIVE_CALLS);
+    calls.set(caseId, list);
+    queue = queue
+      .then(async () => {
+        await mkdir(dir, { recursive: true });
+        // Through a fresh temporary name opened exclusively: a link planted at a known name is never followed.
+        const file = join(dir, `${caseId}.calls.json`);
+        const temp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
+        await writeFile(temp, JSON.stringify(list), { flag: "wx", mode: 0o600 });
+        await rename(temp, file);
+      })
+      .catch(() => undefined);
+  };
+}
+
 /**
  * Writes the newest live frame of each case to `<dir>/<case>.frame.png` (REQ-WEB-05/AC6), atomically, dropping frames
  * that come while one is written. Frames are masked by the runtime and are never evidence.

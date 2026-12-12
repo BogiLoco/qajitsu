@@ -1,0 +1,18 @@
+{
+  "key": "SELF-4",
+  "type": "Story",
+  "status": "Ready for QA",
+  "summary": "Hold a run between steps from the console",
+  "description": "As a person who orchestrates testing I want to pause a run of one case, take one step and go on, from the browser.",
+  "acceptanceCriteria": [
+    "The live view of a run that has not finished offers Pause.",
+    "Pause shows the run as paused with Resume and Next step; Resume shows it running again."
+  ],
+  "labels": ["console", "self-test"],
+  "components": ["console"],
+  "links": {
+    "pullRequests": []
+  },
+  "attachments": [],
+  "comments": []
+}

@@ -336,6 +336,13 @@ export function createSandboxExecutor(
                   },
                 }
               : {}),
+            ...(input.progress.call
+              ? {
+                  onCall: (call: Parameters<NonNullable<NonNullable<typeof input.progress>["call"]>>[0]) => {
+                    input.progress?.call?.(call);
+                  },
+                }
+              : {}),
           }
         : {}),
     });

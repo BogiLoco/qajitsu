@@ -12,7 +12,20 @@ import type { RunCancel } from "@qajitsu/core";
  * @param request - Who asked and when.
  * @returns `true` when the request was written, `false` when the control folder was refused.
  */
-export async function writeCancelRequest(runDir: string, request: RunCancel): Promise<boolean> {
+export function writeCancelRequest(runDir: string, request: RunCancel): Promise<boolean> {
+  return writeControlFile(runDir, "cancel.json", request);
+}
+
+/**
+ * Writes a file of a run's `control/` folder (ADR-0020: cancel, step controls) atomically, readable by its owner only,
+ * and only into a real `control` folder of this user that nobody else may write to.
+ *
+ * @param runDir - The run's folder.
+ * @param name - The file's name in `control/`.
+ * @param value - Its JSON content.
+ * @returns `true` when written, `false` when the control folder was refused.
+ */
+export async function writeControlFile(runDir: string, name: string, value: unknown): Promise<boolean> {
   const control = join(runDir, "control");
   await mkdir(control, { recursive: true, mode: 0o700 });
   const info = await lstat(control);
@@ -24,9 +37,9 @@ export async function writeCancelRequest(runDir: string, request: RunCancel): Pr
     (info.mode & 0o022) !== 0
   )
     return false;
-  const target = join(control, "cancel.json");
+  const target = join(control, name);
   const temp = `${target}.${randomBytes(6).toString("hex")}.tmp`;
-  await writeFile(temp, `${JSON.stringify(request)}\n`, { mode: 0o600, flag: "wx" });
+  await writeFile(temp, `${JSON.stringify(value)}\n`, { mode: 0o600, flag: "wx" });
   await rename(temp, target);
   return true;
 }

@@ -1,0 +1,20 @@
+# SELF-6: the publish preview's question as a form (REQ-WEB-12/AC6), written by hand (no model).
+- id: TC-01
+  title: Do not publish ends the publish job without publishing
+  type: web
+  priority: high
+  source:
+    - { kind: ac, id: AC1 }
+    - { kind: ac, id: AC2 }
+  evidence: [screenshot]
+  steps:
+    - id: S1
+      action: Press the next step on DEMO-21's page (preview the results to publish)
+      expect:
+        description: The job asks whether to publish, with both answers as buttons
+        texts: [Do not publish]
+    - id: S2
+      action: Press Do not publish
+      expect:
+        description: The job ends without publishing (the preview was declined, exit 2)
+        texts: [failed (exit 2)]

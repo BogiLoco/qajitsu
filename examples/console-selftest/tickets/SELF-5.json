@@ -1,0 +1,18 @@
+{
+  "key": "SELF-5",
+  "type": "Story",
+  "status": "Ready for QA",
+  "summary": "Follow a run live in the console",
+  "description": "As a person who orchestrates testing I want to start a run from the browser and follow it until its statuses are there.",
+  "acceptanceCriteria": [
+    "A run started from a ticket's page links its live view.",
+    "The live view follows the run with the console's script and shows the computed statuses at the end."
+  ],
+  "labels": ["console", "self-test"],
+  "components": ["console"],
+  "links": {
+    "pullRequests": []
+  },
+  "attachments": [],
+  "comments": []
+}
