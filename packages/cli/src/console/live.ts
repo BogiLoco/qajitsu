@@ -10,6 +10,7 @@ import {
   readHolder,
   TicketKeySchema,
 } from "@qajitsu/core";
+import { z } from "zod";
 import { computeWatchProgress, type WatchProgress } from "../commands/watch.js";
 import { readRunVerdict } from "./verdict-view.js";
 
@@ -32,7 +33,7 @@ export async function liveProgress(
   target: { readonly root: string; readonly slug: string; readonly ticket: string; readonly runId: string },
   now: number,
   finals: Map<string, ReadonlyMap<string, string>>,
-): Promise<WatchProgress | undefined> {
+): Promise<LiveView | undefined> {
   const ticket = TicketKeySchema.safeParse(target.ticket);
   if (!ticket.success) return undefined;
   const ws = await openRunWorkspace(target.root, ticket.data, target.runId).catch(() => undefined);
@@ -60,8 +61,23 @@ export async function liveProgress(
     if (info?.isFile() === true) screenshots.add(c.id);
   }
   // Every text masked as a value, before it is rendered or serialized (never the finished document or JSON).
-  return maskStrings(
-    computeWatchProgress({
+  // REQ-WEB-05/AC2: the latest API calls of each case, as the runtime reported them (masked there, masked again).
+  const calls: LiveViewCall[] = [];
+  for (const c of plan.cases) {
+    const file = ws.path("live", `${c.id}.calls.json`);
+    const info = await lstat(file).catch(() => undefined);
+    if (info?.isFile() !== true || info.size > 1024 * 1024) continue;
+    const parsed = LiveCallsSchema.safeParse(
+      await readFile(file, "utf8").then(
+        (t) => JSON.parse(t) as unknown,
+        () => undefined,
+      ),
+    );
+    if (parsed.success)
+      for (const call of parsed.data.slice(-MAX_CALLS_PER_CASE)) calls.push({ caseId: c.id, ...call });
+  }
+  return maskStrings({
+    ...computeWatchProgress({
       ticket: ws.ticket,
       runId: ws.runId,
       plan,
@@ -71,8 +87,35 @@ export async function liveProgress(
       screenshots,
       now,
     }),
-  );
+    calls,
+  });
 }
+
+/** The most calls of one case the live view shows. */
+const MAX_CALLS_PER_CASE = 10;
+
+const LiveCallsSchema = z.array(
+  z.strictObject({
+    stepId: z.string().max(20),
+    method: z.string().max(10),
+    url: z.string().max(4000),
+    status: z.number().int(),
+    durationMs: z.number().nonnegative(),
+  }),
+);
+
+/** An API call of a case as the live view shows it (REQ-WEB-05/AC2). */
+export interface LiveViewCall {
+  readonly caseId: string;
+  readonly stepId: string;
+  readonly method: string;
+  readonly url: string;
+  readonly status: number;
+  readonly durationMs: number;
+}
+
+/** What the live view shows: the run's progress and the latest API calls of its cases. */
+export type LiveView = WatchProgress & { readonly calls: readonly LiveViewCall[] };
 
 /** Masks every string in a value, keys left as they are. */
 function maskStrings<T>(value: T): T {
@@ -136,6 +179,18 @@ export const LIVE_JS = `"use strict";
       cell("outcome", c.status ? c.status : c.preliminary ? "preliminary: " + c.preliminary : "");
       const img = row.querySelector("img");
       if (img && c.screenshot) { img.hidden = false; img.src = img.dataset.src + "?t=" + Date.now(); }
+    }
+    const calls = root.querySelector("tbody[data-live=calls]");
+    if (calls && Array.isArray(p.calls)) {
+      calls.replaceChildren(...p.calls.map((c) => {
+        const tr = document.createElement("tr");
+        for (const v of [c.caseId, c.stepId, c.method, c.url, String(c.status), Math.round(c.durationMs) + " ms"]) {
+          const td = document.createElement("td");
+          td.textContent = v;
+          tr.appendChild(td);
+        }
+        return tr;
+      }));
     }
     if (p.state === "finished" || p.state === "stopped") source.close();
   });
