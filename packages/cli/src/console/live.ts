@@ -32,6 +32,7 @@ export async function liveProgress(
   target: { readonly root: string; readonly slug: string; readonly ticket: string; readonly runId: string },
   now: number,
   finals: Map<string, ReadonlyMap<string, string>>,
+  mask: (text: string) => string = maskCredentials,
 ): Promise<WatchProgress | undefined> {
   const ticket = TicketKeySchema.safeParse(target.ticket);
   if (!ticket.success) return undefined;
@@ -61,6 +62,7 @@ export async function liveProgress(
   }
   // Every text masked as a value, before it is rendered or serialized (never the finished document or JSON).
   return maskStrings(
+    mask,
     computeWatchProgress({
       ticket: ws.ticket,
       runId: ws.runId,
@@ -75,11 +77,13 @@ export async function liveProgress(
 }
 
 /** Masks every string in a value, keys left as they are. */
-function maskStrings<T>(value: T): T {
-  if (typeof value === "string") return maskCredentials(value) as T;
-  if (Array.isArray(value)) return value.map((v: unknown) => maskStrings(v)) as T;
+function maskStrings<T>(mask: (text: string) => string, value: T): T {
+  if (typeof value === "string") return mask(value) as T;
+  if (Array.isArray(value)) return value.map((v: unknown) => maskStrings(mask, v)) as T;
   if (value !== null && typeof value === "object")
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, maskStrings(v as unknown)])) as T;
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, maskStrings(mask, v as unknown)]),
+    ) as T;
   return value;
 }
 
