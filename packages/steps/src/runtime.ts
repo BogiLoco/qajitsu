@@ -291,6 +291,8 @@ export interface CaseRuntimeOptions {
   readonly visual?: VisualCheck | undefined;
   /** Gets a copy of each step screenshot as soon as it is taken, for the live view (REQ-OBS-09); never evidence. */
   readonly onScreenshot?: ((stepId: string, png: Uint8Array) => void) | undefined;
+  /** Gets each API call as it returns, masked, for the live view (REQ-WEB-05/AC2); never evidence. */
+  readonly onCall?: ((call: LiveCall) => void) | undefined;
   /**
    * Paints opaque boxes over a PNG (REQ-EXEC-67/AC4); provided by the trusted runner. A driver that cannot black out
    * the fields itself (a device screenshot) gets them painted over; without a painter no such screenshot is kept.
@@ -325,6 +327,15 @@ export interface CaseRuntimeOptions {
   readonly streams?: StreamTransport | undefined;
   /** REQ-EVD-09/AC3+AC4: the project's traffic budget, and whether the page's JSON bodies are kept (masked). */
   readonly network?: AttemptNetworkOptions | undefined;
+}
+
+/** An API call as the live view shows it (REQ-WEB-05/AC2): no headers and no body, the URL masked. */
+export interface LiveCall {
+  readonly stepId: string;
+  readonly method: string;
+  readonly url: string;
+  readonly status: number;
+  readonly durationMs: number;
 }
 
 /** The recorder of one attempt. Runs in the trusted process; specs only reach it through these operations. */
@@ -1138,6 +1149,18 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
       retries.push({ status: response.status, waitedMs: limit });
     }
     const durationMs = options.now() - started;
+    // REQ-WEB-05/AC2: the live view gets the call at once; what it does with it cannot change the evidence.
+    try {
+      options.onCall?.({
+        stepId,
+        method,
+        url: masker.maskText(url.toString()),
+        status: response.status,
+        durationMs,
+      });
+    } catch {
+      // A failing live view never affects the attempt.
+    }
     const file = responseFile(url.pathname, response);
     const parsed = file === undefined ? parseJson(response.text) : undefined;
     let responseBody: unknown;
