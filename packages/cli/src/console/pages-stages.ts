@@ -45,5 +45,9 @@ export function stagesSection(
         return esc(next.label);
     }
   })();
-  return `<section><h2>Pipeline</h2><ol class="stages">${cells}</ol><p class="next"><strong>Next:</strong> ${action}</p></section>`;
+  const live =
+    runId === undefined
+      ? ""
+      : `<p><a href="${base}/r/${seg(runId)}/live">Live view of the latest run</a></p>`;
+  return `<section><h2>Pipeline</h2><ol class="stages">${cells}</ol><p class="next"><strong>Next:</strong> ${action}</p>${live}</section>`;
 }
