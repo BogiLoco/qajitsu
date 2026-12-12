@@ -1,0 +1,18 @@
+{
+  "key": "SELF-6",
+  "type": "Story",
+  "status": "Ready for QA",
+  "summary": "Decide on publishing in the console",
+  "description": "As a person who orchestrates testing I want the publish preview's question in the browser, and nothing published without my answer.",
+  "acceptanceCriteria": [
+    "Publishing from a ticket's page shows the preview's question with Publish and Do not publish.",
+    "Do not publish ends the job without publishing."
+  ],
+  "labels": ["console", "self-test"],
+  "components": ["console"],
+  "links": {
+    "pullRequests": []
+  },
+  "attachments": [],
+  "comments": []
+}

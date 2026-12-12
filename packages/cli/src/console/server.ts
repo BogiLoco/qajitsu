@@ -581,6 +581,17 @@ export async function startConsole(options: {
     res.end();
   };
 
+  /** The run a run, resume or explore job works on, for the link to its live view: its own, or the ticket's latest. */
+  const liveRunOf = async (job: ConsoleJob): Promise<string | undefined> => {
+    const record = job.job;
+    if (record?.ticket === undefined || !["run", "resume", "explore"].includes(record.command))
+      return undefined;
+    if (record.runId !== undefined) return record.runId;
+    const root = await projectRoot(job.project);
+    const ticket = TicketKeySchema.safeParse(record.ticket);
+    return root === undefined || !ticket.success ? undefined : (await readRunIndex(root, ticket.data)).latest;
+  };
+
   /** A job's page; its log is scanned once more when it has ended, and masked again for display (REQ-WEB-12/AC7). */
   const showJob = async (
     req: IncomingMessage,
@@ -600,10 +611,15 @@ export async function startConsole(options: {
     const found = scan === "unscanned" ? "refused" : await openPrivateFile(paths.output, 64 * 1024 * 1024);
     const raw = typeof found === "string" ? (found === "missing" ? "" : undefined) : found.text;
     // REQ-WEB-12/AC6: the question the job waits on, masked again for display.
-    const asked =
-      job.liveness === "waiting" && job.state?.waiting !== undefined
-        ? await readQuestion(paths.ask, job.state.waiting)
-        : undefined;
+    const waitingOn = job.liveness === "waiting" ? job.state?.waiting : undefined;
+    // An answer already sent, the job not past it yet: the page follows the job instead of asking again.
+    const answered =
+      waitingOn !== undefined &&
+      (await lstat(join(paths.ask, `${String(waitingOn)}.reply.json`)).then(
+        () => true,
+        () => false,
+      ));
+    const asked = waitingOn !== undefined && !answered ? await readQuestion(paths.ask, waitingOn) : undefined;
     const question =
       asked === undefined
         ? undefined
@@ -621,6 +637,8 @@ export async function startConsole(options: {
         raw === undefined ? "unscanned" : scan,
         options.jobs === undefined ? undefined : (csrfOf(req) ?? ""),
         question,
+        await liveRunOf(job),
+        answered,
       ),
     );
   };

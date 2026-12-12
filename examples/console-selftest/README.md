@@ -23,8 +23,15 @@ By hand: `CONSOLE_SELFTEST_HOME=<home A> QAJITSU_HOME=<home B> qj --project self
 
 Packs: SELF-1 starts Fetch from a ticket's page and expects its job to end with exit 0; SELF-2 starts Plan, presses
 Cancel on the job's page and expects the job's process gone ("interrupted"); SELF-3 opens a ticket's page and expects
-its pipeline (fetch to publish) and one next step.
+its pipeline (fetch to publish) and one next step. SELF-4 to SELF-6 use DEMO-21, a copy of DEMO-1 that the lab plans,
+approves and hands specs to without a model (REQ-GEN-07), against the demo shop the lab starts: SELF-4 presses Pause
+and Resume in the run's live view (REQ-WEB-05/AC7); SELF-5 runs the approved plan from the ticket's page, opens the
+run's live view from its job, expects the console's script to follow the run ("live updates on") and the computed
+statuses at the end; SELF-6 previews the results to publish, expects the question as buttons and declines it, so the
+job ends with exit 2 and nothing is published (REQ-WEB-12/AC6). CI runs all of them on every pull request
+(`console-selftest`).
 
-Status: SELF-1 passes (2026-12-09). Its first runs found three defects, fixed since: applications under a sub-path
+Status: SELF-1 to SELF-6 pass (2026-12-12); SELF-6 found a console page that asked an answered question again, fixed
+since. SELF-1 passed first on 2026-12-09. Its first runs found three defects, fixed since: applications under a sub-path
 (C3, REQ-ENV-14), console forms refused in real browsers (C4) and regression runs that could not pass with the auditor
 on (C5); see `docs/demo/command-pass.md`.

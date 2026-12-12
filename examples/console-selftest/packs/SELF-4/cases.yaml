@@ -1,0 +1,25 @@
+# SELF-4: step controls in a run's live view (REQ-WEB-05/AC7), written by hand (no model).
+- id: TC-01
+  title: Pause and Resume on the live view of a run
+  type: web
+  priority: high
+  source:
+    - { kind: ac, id: AC1 }
+    - { kind: ac, id: AC2 }
+  evidence: [screenshot]
+  steps:
+    - id: S1
+      action: Open the live view of DEMO-21's latest run from the ticket's page
+      expect:
+        description: The view of a run not run yet offers Pause
+        texts: [Pause]
+    - id: S2
+      action: Press Pause
+      expect:
+        description: The run is shown paused, with Resume and Next step
+        texts: [Resume, Next step]
+    - id: S3
+      action: Press Resume
+      expect:
+        description: The run is shown running again, with Pause
+        texts: [Pause]

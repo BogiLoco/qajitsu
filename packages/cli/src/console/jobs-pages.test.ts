@@ -331,6 +331,11 @@ describe("console jobs: pages (REQ-WEB-12)", () => {
     await expect(readFile(reply)).rejects.toThrow();
     expect((await s.post(`/jobs/demo/${id}/answer`, { csrf, n: "0", answer: "y" })).status).toBe(303);
     expect(JSON.parse(await readFile(reply, "utf8"))).toEqual({ n: 0, answer: "y", by: "qa-lead" });
+    // Answered, the job not yet past it: the page does not ask again; it follows the job (found by SELF-6).
+    const answered = await (await s.get(`/jobs/demo/${id}`)).text();
+    expect(answered).not.toContain(`action="${s.prefix}/jobs/demo/${id}/answer"`);
+    expect(answered).toContain("Answer sent");
+    expect(answered).toMatch(/<meta http-equiv="refresh" content="\d+">/);
     // No question open any more: nothing is written.
     await rm(reply);
     await state();

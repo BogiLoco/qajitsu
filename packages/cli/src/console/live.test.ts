@@ -62,7 +62,8 @@ describe("the console's live view of a run (REQ-WEB-05)", () => {
     for (const c of v.cases)
       expect(html).toMatch(new RegExp(`data-case="${c.caseId}"[\\s\\S]*?data-col="outcome">${c.status}<`));
     expect(html).not.toContain("preliminary:");
-    expect(html).not.toContain('<script src="/');
+    // The console's one script, from its own path (prefixed), also for a finished run.
+    expect(html).toContain(`<script src="${s.prefix}/assets/live.js" defer></script>`);
   }, 300_000);
 
   it("REQ-WEB-05/AC4: the stream sends the same progress, masked, and ends with a finished run", async () => {

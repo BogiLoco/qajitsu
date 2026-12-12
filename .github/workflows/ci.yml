@@ -87,6 +87,26 @@ jobs:
       # Builds the packages, then runs every seeded bug (FAILED) and every clean ticket (PASSED). REQ-NFR-02/AC3, REQ-NFR-04/AC1.
       - run: pnpm test:e2e
 
+  # QAJitsu tests its own web console in a real browser (examples/console-selftest, the console plan's dogfood pass):
+  # a console over the demo shop in one home, the hand-written packs run with qj regression from another. No model.
+  console-selftest:
+    name: console self-test (QAJitsu tests its console in a browser)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @qajitsu/cli exec playwright-core install chromium
+      - run: pnpm build
+      - run: pnpm selftest:console
+
   # REQ-GEN-15/AC5: every pull request packs the packages as the release would, inspects them, installs the CLI from
   # the tarballs with npm into an empty folder and runs it; a change that breaks the published packages fails here.
   release-check:

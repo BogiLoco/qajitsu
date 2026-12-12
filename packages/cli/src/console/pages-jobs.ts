@@ -83,6 +83,8 @@ export function jobPage(
   scan: string | undefined,
   csrf?: string,
   question?: JobQuestion,
+  liveRun?: string,
+  answerSent = false,
 ): string {
   const title = `${job.job?.command ?? "Job"}${job.job?.ticket ? ` ${job.job.ticket}` : ""}`;
   const crumbs: [string, string][] = [[job.project, `/p/${seg(job.project)}`]];
@@ -98,7 +100,11 @@ export function jobPage(
     .map(([k, v]) => `<tr><th>${esc(k ?? "")}</th><td>${esc(v ?? "")}</td></tr>`)
     .join("");
   const results = job.job?.ticket
-    ? `<p class="muted">Results and statuses are on the <a href="/p/${seg(job.project)}/t/${seg(job.job.ticket)}">ticket's runs</a>, as the run computed them.</p>`
+    ? `<p class="muted">Results and statuses are on the <a href="/p/${seg(job.project)}/t/${seg(job.job.ticket)}">ticket's runs</a>, as the run computed them.</p>${
+        liveRun === undefined
+          ? ""
+          : `<p><a href="/p/${seg(job.project)}/t/${seg(job.job.ticket)}/r/${seg(liveRun)}/live">Live view of the run</a></p>`
+      }`
     : "";
   // REQ-WEB-12/AC1+AC4: a running job can be cancelled; a run's cases then end cancelled and nothing is published.
   const cancel =
@@ -107,7 +113,9 @@ export function jobPage(
           job.liveness === "not-responding" ? `<input type="hidden" name="confirm" value="1">` : ""
         }<button type="submit">Cancel</button></form>`
       : "";
-  const body = `<table>${rows}</table>${csrf === undefined || question === undefined ? "" : questionSection(job, question, csrf)}${cancel}${results}<h2>Output</h2>${
+  const body = `<table>${rows}</table>${
+    answerSent ? `<p class="muted">Answer sent; the job takes it within a second.</p>` : ""
+  }${csrf === undefined || question === undefined ? "" : questionSection(job, question, csrf)}${cancel}${results}<h2>Output</h2>${
     scan === "unscanned"
       ? `<p class="muted">The log could not be scanned for credentials and is not shown.</p>`
       : ""

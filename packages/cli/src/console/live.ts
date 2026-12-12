@@ -121,6 +121,8 @@ export const LIVE_JS = `"use strict";
   source.addEventListener("progress", (message) => {
     let p;
     try { p = JSON.parse(message.data); } catch { return; }
+    // The script runs and the stream answers: a reader can tell the page follows the run.
+    text("[data-live=link]", "live updates on");
     text("[data-live=state]", p.state);
     text("[data-live=elapsed]", Math.round(p.elapsedMs / 1000) + " s");
     text("[data-live=last]", p.lastEvent ? p.lastEvent.event + " at " + p.lastEvent.at : "–");

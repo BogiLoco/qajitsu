@@ -63,7 +63,7 @@ export function livePage(
             .join("")}</select></label> `,
         )}</section>`;
   const body = `<section id="live" data-events="${base}/live/events">
-<p>Run <strong data-live="state">${esc(p.state)}</strong> · <span data-live="elapsed">${esc(String(Math.round(p.elapsedMs / 1000)))} s</span> <span class="muted" data-live="quiet"></span></p>
+<p>Run <strong data-live="state">${esc(p.state)}</strong> · <span data-live="elapsed">${esc(String(Math.round(p.elapsedMs / 1000)))} s</span> <span class="muted" data-live="quiet"></span> <span class="muted" data-live="link">${moving ? "refreshes every 3 s" : ""}</span></p>
 <p class="muted">Outcomes are preliminary while the run runs; statuses appear when the run has computed them. Watching changes nothing in the run.</p>
 ${stepControls}<table><tr><th>Case</th><th>Title</th><th>State</th><th>Step</th><th>Outcome</th><th>Screen</th></tr>${rows}</table>
 <details><summary>Details</summary><p>Last event: <span data-live="last">${esc(
@@ -78,8 +78,6 @@ ${stepControls}<table><tr><th>Case</th><th>Title</th><th>State</th><th>Step</th>
       [runId, base],
     ],
     body,
-    moving
-      ? `<noscript><meta http-equiv="refresh" content="3"></noscript><script src="/assets/live.js" defer></script>`
-      : "",
+    `${moving ? `<noscript><meta http-equiv="refresh" content="3"></noscript>` : ""}<script src="/assets/live.js" defer></script>`,
   );
 }
