@@ -329,6 +329,20 @@ export function createSandboxExecutor(
             onScreenshot: (stepId: string, png: Uint8Array) => {
               input.progress?.screenshot(stepId, png);
             },
+            ...(input.progress.frame
+              ? {
+                  onFrame: (png: Uint8Array) => {
+                    input.progress?.frame?.(png);
+                  },
+                }
+              : {}),
+            ...(input.progress.call
+              ? {
+                  onCall: (call: Parameters<NonNullable<NonNullable<typeof input.progress>["call"]>>[0]) => {
+                    input.progress?.call?.(call);
+                  },
+                }
+              : {}),
           }
         : {}),
     });

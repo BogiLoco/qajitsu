@@ -1034,7 +1034,13 @@ mobile cases, with a details panel closed by default. It follows the run over Se
 script (`assets/live.js`, from its own origin; the page allows no other script) and refreshes itself without it.
 Watching reads only; it changes nothing in the run. Everything the console shows of a project is masked with
 credential patterns and with the values of the project's own secrets that live in the environment or `.env.local`;
-the console never calls a secret manager (jobs mask their own output with every secret they resolve). While a run of one case runs, the live view also has step
+the console never calls a secret manager (jobs mask their own output with every secret they resolve). While a web or mobile case runs, its screen is shown live
+(REQ-WEB-05/AC6): masked screenshots of the page about twice a second, with the same masks as the step screenshots
+and none taken while an account secret is typed (a mobile case, whose device screenshots cannot be masked, gets no
+live frame once a secret was typed); without a live frame the latest step screenshot is shown, labelled
+"latest screenshot". Live frames are never evidence and are deleted when the run's cases end. The live view's details list the API calls of each case as
+they return (method, masked URL, status, time; REQ-WEB-05/AC2), and a run's logs page shows QAJitsu's log, the
+services' and the hooks' logs, filtered by level, case and text, with each one downloadable, masked (REQ-WEB-05/AC3). While a run of one case runs, the live view also has step
 controls (REQ-WEB-05/AC7): Pause holds the run before its next step, Next step lets exactly one step through, Resume
 goes on, and a pace waits between steps. They are written to the run's `control/step.json`, which the run reads before
 every step; a hold is not counted against the attempt's time, a cancel ends it, and no control changes a result. A

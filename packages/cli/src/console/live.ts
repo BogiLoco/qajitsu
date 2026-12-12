@@ -10,6 +10,7 @@ import {
   readHolder,
   TicketKeySchema,
 } from "@qajitsu/core";
+import { z } from "zod";
 import { computeWatchProgress, type WatchProgress } from "../commands/watch.js";
 import { readRunVerdict } from "./verdict-view.js";
 
@@ -33,7 +34,7 @@ export async function liveProgress(
   now: number,
   finals: Map<string, ReadonlyMap<string, string>>,
   mask: (text: string) => string = maskCredentials,
-): Promise<WatchProgress | undefined> {
+): Promise<LiveView | undefined> {
   const ticket = TicketKeySchema.safeParse(target.ticket);
   if (!ticket.success) return undefined;
   const ws = await openRunWorkspace(target.root, ticket.data, target.runId).catch(() => undefined);
@@ -56,14 +57,31 @@ export async function liveProgress(
   }
   const holder = await readHolder(ws.path("run.lock"));
   const screenshots = new Set<string>();
+  const frames = new Set<string>();
   for (const c of plan.cases) {
     const info = await lstat(ws.path("live", `${c.id}.png`)).catch(() => undefined);
     if (info?.isFile() === true) screenshots.add(c.id);
+    const frame = await lstat(ws.path("live", `${c.id}.frame.png`)).catch(() => undefined);
+    if (frame?.isFile() === true) frames.add(c.id);
   }
   // Every text masked as a value, before it is rendered or serialized (never the finished document or JSON).
-  return maskStrings(
-    mask,
-    computeWatchProgress({
+  // REQ-WEB-05/AC2: the latest API calls of each case, as the runtime reported them (masked there, masked again).
+  const calls: LiveViewCall[] = [];
+  for (const c of plan.cases) {
+    const file = ws.path("live", `${c.id}.calls.json`);
+    const info = await lstat(file).catch(() => undefined);
+    if (info?.isFile() !== true || info.size > 1024 * 1024) continue;
+    const parsed = LiveCallsSchema.safeParse(
+      await readFile(file, "utf8").then(
+        (t) => JSON.parse(t) as unknown,
+        () => undefined,
+      ),
+    );
+    if (parsed.success)
+      for (const call of parsed.data.slice(-MAX_CALLS_PER_CASE)) calls.push({ caseId: c.id, ...call });
+  }
+  const progress = maskStrings(mask, {
+    ...computeWatchProgress({
       ticket: ws.ticket,
       runId: ws.runId,
       plan,
@@ -73,8 +91,43 @@ export async function liveProgress(
       screenshots,
       now,
     }),
-  );
+    calls,
+  });
+  // REQ-WEB-05/AC6: a case with a live frame shows it; otherwise its latest step screenshot, labelled as such.
+  return { ...progress, cases: progress.cases.map((c) => ({ ...c, live: frames.has(c.id) })) };
 }
+
+/** The most calls of one case the live view shows. */
+const MAX_CALLS_PER_CASE = 10;
+
+const LiveCallsSchema = z.array(
+  z.strictObject({
+    stepId: z.string().max(20),
+    method: z.string().max(10),
+    url: z.string().max(4000),
+    status: z.number().int(),
+    durationMs: z.number().nonnegative(),
+  }),
+);
+
+/** An API call of a case as the live view shows it (REQ-WEB-05/AC2). */
+export interface LiveViewCall {
+  readonly caseId: string;
+  readonly stepId: string;
+  readonly method: string;
+  readonly url: string;
+  readonly status: number;
+  readonly durationMs: number;
+}
+
+/**
+ * What the live view shows: the run's progress with, per case, whether a live frame is there (REQ-WEB-05/AC6), and
+ * the latest API calls of its cases (AC2).
+ */
+export type LiveView = Omit<WatchProgress, "cases"> & {
+  readonly cases: readonly (WatchProgress["cases"][number] & { readonly live: boolean })[];
+  readonly calls: readonly LiveViewCall[];
+};
 
 /** Masks every string in a value, keys left as they are. */
 function maskStrings<T>(mask: (text: string) => string, value: T): T {
@@ -91,13 +144,17 @@ function maskStrings<T>(mask: (text: string) => string, value: T): T {
  * A case's latest live screenshot (`<run>/live/<case>.png`, written masked by the trusted parent, never evidence):
  * only a regular file, never a link.
  */
-export async function liveScreenshot(runDir: string, caseId: string): Promise<Buffer | undefined> {
+export async function liveScreenshot(
+  runDir: string,
+  caseId: string,
+  kind: "screenshot" | "frame" = "screenshot",
+): Promise<Buffer | undefined> {
   if (!/^TC-\d{2,4}$/.test(caseId)) return undefined;
   const folder = await lstat(join(runDir, "live")).catch(() => undefined);
   if (folder?.isDirectory() !== true) return undefined;
   // Opened without following a link and read from that handle: a file swapped in between is never served.
   const handle = await open(
-    join(runDir, "live", `${caseId}.png`),
+    join(runDir, "live", kind === "frame" ? `${caseId}.frame.png` : `${caseId}.png`),
     fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK,
   ).catch(() => undefined);
   if (handle === undefined) return undefined;
@@ -125,6 +182,8 @@ export const LIVE_JS = `"use strict";
   source.addEventListener("progress", (message) => {
     let p;
     try { p = JSON.parse(message.data); } catch { return; }
+    // The script runs and the stream answers: a reader can tell the page follows the run.
+    text("[data-live=link]", "live updates on");
     text("[data-live=state]", p.state);
     text("[data-live=elapsed]", Math.round(p.elapsedMs / 1000) + " s");
     text("[data-live=last]", p.lastEvent ? p.lastEvent.event + " at " + p.lastEvent.at : "–");
@@ -137,7 +196,23 @@ export const LIVE_JS = `"use strict";
       cell("step", c.step ? c.step.id + ": " + c.step.action : "");
       cell("outcome", c.status ? c.status : c.preliminary ? "preliminary: " + c.preliminary : "");
       const img = row.querySelector("img");
-      if (img && c.screenshot) { img.hidden = false; img.src = img.dataset.src + "?t=" + Date.now(); }
+      if (img && (c.live || c.screenshot)) {
+        img.hidden = false;
+        img.src = (c.live ? img.dataset.frame : img.dataset.src) + "?t=" + Date.now();
+      }
+      cell("screen", c.live ? "live" : c.screenshot ? "latest screenshot" : "");
+    }
+    const calls = root.querySelector("tbody[data-live=calls]");
+    if (calls && Array.isArray(p.calls)) {
+      calls.replaceChildren(...p.calls.map((c) => {
+        const tr = document.createElement("tr");
+        for (const v of [c.caseId, c.stepId, c.method, c.url, String(c.status), Math.round(c.durationMs) + " ms"]) {
+          const td = document.createElement("td");
+          td.textContent = v;
+          tr.appendChild(td);
+        }
+        return tr;
+      }));
     }
     if (p.state === "finished" || p.state === "stopped") source.close();
   });

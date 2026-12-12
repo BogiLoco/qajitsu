@@ -291,6 +291,16 @@ export interface CaseRuntimeOptions {
   readonly visual?: VisualCheck | undefined;
   /** Gets a copy of each step screenshot as soon as it is taken, for the live view (REQ-OBS-09); never evidence. */
   readonly onScreenshot?: ((stepId: string, png: Uint8Array) => void) | undefined;
+  /** Gets each API call as it returns, masked, for the live view (REQ-WEB-05/AC2); never evidence. */
+  readonly onCall?: ((call: LiveCall) => void) | undefined;
+  /**
+   * Gets live frames of the main page while the case runs (REQ-WEB-05/AC6, ADR-0020 decision 7 as amended): masked
+   * screenshots like the step screenshots, never evidence. No frame is taken while an account secret or a code is
+   * typed, and one that completes meanwhile is dropped.
+   */
+  readonly onFrame?: ((png: Uint8Array) => void) | undefined;
+  /** How often a live frame is taken (default 500 ms). */
+  readonly frameIntervalMs?: number | undefined;
   /**
    * Paints opaque boxes over a PNG (REQ-EXEC-67/AC4); provided by the trusted runner. A driver that cannot black out
    * the fields itself (a device screenshot) gets them painted over; without a painter no such screenshot is kept.
@@ -325,6 +335,15 @@ export interface CaseRuntimeOptions {
   readonly streams?: StreamTransport | undefined;
   /** REQ-EVD-09/AC3+AC4: the project's traffic budget, and whether the page's JSON bodies are kept (masked). */
   readonly network?: AttemptNetworkOptions | undefined;
+}
+
+/** An API call as the live view shows it (REQ-WEB-05/AC2): no headers and no body, the URL masked. */
+export interface LiveCall {
+  readonly stepId: string;
+  readonly method: string;
+  readonly url: string;
+  readonly status: number;
+  readonly durationMs: number;
 }
 
 /** The recorder of one attempt. Runs in the trusted process; specs only reach it through these operations. */
@@ -576,6 +595,56 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
   /** Browser sessions by name (REQ-EXEC-62); `main` is the case's first one. `driver` is the active session's. */
   const sessions = new Map<string, UiDriver>();
   let activeSession = "main";
+  // REQ-WEB-05/AC6: live frames of the main page, masked like the step screenshots. A frame never starts while a secret
+  // is typed, one in flight is awaited before typing starts, and one that completes while typing is dropped, so no
+  // frame can show a half-typed value before its field is in the mask list (invariant 8).
+  let typingSecret = 0;
+  let frameInFlight: Promise<void> | undefined;
+  let frameTimer: ReturnType<typeof setInterval> | undefined;
+  const takeFrame = (): void => {
+    const main = sessions.get("main");
+    if (
+      options.onFrame === undefined ||
+      typingSecret > 0 ||
+      frameInFlight !== undefined ||
+      main === undefined
+    )
+      return;
+    // A driver that cannot black out a field gets no frame once a secret was typed: the view keeps the last screenshot.
+    if (secretFields.size > 0 && main.masksScreenshots !== true) return;
+    frameInFlight = main
+      .screenshot(false, [...secretFields], { stable: true })
+      .then(
+        (png) => {
+          if (typingSecret === 0) options.onFrame?.(png);
+        },
+        () => undefined,
+      )
+      .finally(() => {
+        frameInFlight = undefined;
+      });
+  };
+  const startFrames = (): void => {
+    if (options.onFrame === undefined || frameTimer !== undefined) return;
+    frameTimer = setInterval(takeFrame, options.frameIntervalMs ?? 500);
+    frameTimer.unref();
+  };
+  const stopFrames = async (): Promise<void> => {
+    if (frameTimer !== undefined) clearInterval(frameTimer);
+    frameTimer = undefined;
+    await frameInFlight;
+  };
+  /** Types a secret with live frames held: no frame starts, the one in flight is done, the field joins the masks. */
+  const typeSecretly = async (selector: string, type: () => Promise<void>): Promise<void> => {
+    typingSecret += 1;
+    try {
+      await frameInFlight;
+      secretFields.add(selector);
+      await type();
+    } finally {
+      typingSecret -= 1;
+    }
+  };
   /**
    * A screenshot with every field that must not show blacked out (REQ-EXEC-67/AC4, invariant 8): the driver masks them
    * itself, or they are painted over from their boxes on the picture. When neither is possible it throws, and the
@@ -607,7 +676,10 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
   };
   const browser = async (): Promise<UiDriver> => {
     if (!options.ui) throw new Error("This run has no browser; UI actions need the web runner");
-    if (activeSession === "main" && !sessions.has("main")) sessions.set("main", await options.ui());
+    if (activeSession === "main" && !sessions.has("main")) {
+      sessions.set("main", await options.ui());
+      startFrames();
+    }
     driver = sessions.get(activeSession);
     if (!driver) throw new Error(`no browser session ${activeSession}`);
     return driver;
@@ -1138,6 +1210,18 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
       retries.push({ status: response.status, waitedMs: limit });
     }
     const durationMs = options.now() - started;
+    // REQ-WEB-05/AC2: the live view gets the call at once; what it does with it cannot change the evidence.
+    try {
+      options.onCall?.({
+        stepId,
+        method,
+        url: masker.maskText(url.toString()),
+        status: response.status,
+        durationMs,
+      });
+    } catch {
+      // A failing live view never affects the attempt.
+    }
     const file = responseFile(url.pathname, response);
     const parsed = file === undefined ? parseJson(response.text) : undefined;
     let responseBody: unknown;
@@ -1327,8 +1411,7 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
         for (const [i, item] of media.entries())
           if (item.stepId === stepId && item.kind === "message" && typeof item.content === "string")
             media[i] = { ...item, content: masker.maskText(item.content) };
-        secretFields.add(selector);
-        await d.fill(selector, code);
+        await typeSecretly(selector, () => d.fill(selector, code));
         return;
       }
       case "fillSecret": {
@@ -1349,8 +1432,7 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
           );
         masker.register(value);
         d.registerSecret?.(value);
-        secretFields.add(selector);
-        await d.fill(selector, value);
+        await typeSecretly(selector, () => d.fill(selector, value));
         return;
       }
       case "select":
@@ -2156,6 +2238,7 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
     inboxAddress,
     inboxWait,
     finish: async (error) => {
+      await stopFrames();
       if (error !== undefined) failure = masker.maskText(describeError(error));
       // REQ-EXEC-11/AC5: a manual step the spec never ran cannot be skipped into a pass.
       for (const id of manualSteps.keys())
