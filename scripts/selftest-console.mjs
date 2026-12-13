@@ -30,6 +30,12 @@ const qj = (home, args, options = {}) =>
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   });
+// On GitHub Actions a failure is also an annotation, readable without the job's log.
+const annotate = (lines) => {
+  if (process.env.GITHUB_ACTIONS !== "true") return;
+  const text = lines.join("\n").replace(/%/g, "%25").replace(/\r/g, "").replace(/\n/g, "%0A");
+  console.log(`::error title=console self-test::${text}`);
+};
 const tryQj = (home, args, options) => {
   try {
     return qj(home, args, options);
@@ -128,10 +134,20 @@ try {
     {
       cwd: selftest,
       env: { ...process.env, QAJITSU_HOME: homeB, CONSOLE_SELFTEST_HOME: homeA },
-      stdio: "inherit",
+      stdio: ["ignore", "pipe", "inherit"],
     },
   );
+  let output = "";
+  regression.stdout.on("data", (chunk) => {
+    output += String(chunk);
+    process.stdout.write(chunk);
+  });
   code = await new Promise((resolve) => regression.on("exit", (c) => resolve(c ?? 3)));
+  if (code !== 0)
+    annotate(output.split("\n").filter((l) => /^\| SELF-|NO REGRESSIONS|REGRESSION|Error/.test(l)));
+} catch (error) {
+  annotate([String(error.message ?? error), String(error.stderr ?? "").slice(-2000)]);
+  throw error;
 } finally {
   console_?.kill("SIGTERM");
   silent.close();

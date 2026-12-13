@@ -63,6 +63,42 @@ describe("job mode of the CLI (REQ-WEB-12, ADR-0020)", () => {
     expect((await state(paths.state)).end).toEqual({ code: 2, at: T0.toISOString() });
   });
 
+  it("REQ-WEB-12/AC4: a job records its start as the system reports it, the reading the console compares with", async () => {
+    // On Linux, ps derives start times from the boot time, which drifts seconds from the wall clock on cloud machines;
+    // a start computed from the wall clock would make the console take a live job for an interrupted one.
+    const { home, paths } = await lab();
+    const drifted = new Date(Date.now() - 7_000);
+    const job = await enterJobMode({
+      jobDir: paths.dir,
+      qjHome: home,
+      masker: createMasker(),
+      stdout: () => undefined,
+      stderr: () => undefined,
+      pid: 4242,
+      processStart: (pid) => Promise.resolve(pid === 4242 ? drifted.getTime() : undefined),
+      heartbeatMs: 60_000,
+    });
+    jobs.push(job);
+    expect((await state(paths.state)).processStartedAt).toBe(drifted.toISOString());
+    await job.finish(0);
+    // When the system cannot tell, the job's own uptime is used.
+    const other = await lab();
+    const fallback = await enterJobMode({
+      jobDir: other.paths.dir,
+      qjHome: other.home,
+      masker: createMasker(),
+      stdout: () => undefined,
+      stderr: () => undefined,
+      pid: 4242,
+      processStart: () => Promise.resolve("unknown"),
+      heartbeatMs: 60_000,
+    });
+    jobs.push(fallback);
+    const recorded = Date.parse((await state(other.paths.state)).processStartedAt);
+    expect(Math.abs(recorded - (Date.now() - process.uptime() * 1000))).toBeLessThan(1_000);
+    await fallback.finish(0);
+  });
+
   it("REQ-WEB-12/AC1: only a private job folder of this QAJitsu home turns job mode on", async () => {
     const { home, paths } = await lab();
     await expect(start(home, join(home, "elsewhere"))).rejects.toThrow(/not a job folder/);
