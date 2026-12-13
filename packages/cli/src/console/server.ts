@@ -11,7 +11,6 @@ import {
   RunIdSchema,
   TicketKeySchema,
   jobPaths,
-  maskCredentials,
   qajitsuHome,
   readHolder,
   readRunIndex,
@@ -49,6 +48,7 @@ import { stagesSection } from "./pages-stages.js";
 import { ticketStages } from "./stages.js";
 import { LIVE_JS, liveProgress, liveScreenshot } from "./live.js";
 import { livePage } from "./pages-live.js";
+import { projectMaskers } from "./project-masker.js";
 import { filterLog, readRunLog, runLogFiles } from "./logs.js";
 import { logsPage } from "./pages-logs.js";
 import { writeControlFile } from "../commands/cancel-request.js";
@@ -249,14 +249,24 @@ export async function startConsole(options: {
         .replaceAll('action="/', `action="${prefix}/`)
         .replaceAll(' src="/', ` src="${prefix}/`)
         .replaceAll('data-src="/', `data-src="${prefix}/`)
+        .replaceAll('data-frame="/', `data-frame="${prefix}/`)
         .replaceAll('data-events="/', `data-events="${prefix}/`),
     );
   };
   // REQ-WEB-05/AC5: live streams only read; they end with the console, and a finished run is computed once.
   const streams = new Set<NodeJS.Timeout>();
   const finals = new Map<string, ReadonlyMap<string, string>>();
-  const liveOf = (root: string, slug: string, ticket: string, runId: string) =>
-    liveProgress(options.env, options.userHome, { root, slug, ticket, runId }, now().getTime(), finals);
+  // REQ-WEB-05/AC4: what the console shows of a project is masked with its own secret values too (env and .env.local).
+  const maskFor = projectMaskers(options.env, options.userHome);
+  const liveOf = async (root: string, slug: string, ticket: string, runId: string) =>
+    liveProgress(
+      options.env,
+      options.userHome,
+      { root, slug, ticket, runId },
+      now().getTime(),
+      finals,
+      await maskFor(slug),
+    );
   let projects: { readonly at: number; readonly list: Promise<ConsoleProject[]> } | undefined;
   const projectRoot = async (slug: string): Promise<string | undefined> => {
     if (projects === undefined || Date.now() - projects.at > PROJECTS_TTL_MS)
@@ -606,6 +616,7 @@ export async function startConsole(options: {
       send(res, 404, notFoundPage("No such job."));
       return;
     }
+    const mask = await maskFor(slug);
     const paths = jobPaths(qjHome, slug, id);
     const finished = job.state?.end !== undefined || job.liveness === "interrupted";
     const scan = finished ? await scanEndedJobLog(paths) : undefined;
@@ -627,15 +638,15 @@ export async function startConsole(options: {
         ? undefined
         : {
             ...asked,
-            prompt: maskCredentials(asked.prompt),
-            context: maskCredentials(asked.context.slice(-100_000)),
+            prompt: mask(asked.prompt),
+            context: mask(asked.context.slice(-100_000)),
           };
     send(
       res,
       200,
       jobPage(
         job,
-        raw === undefined ? undefined : maskCredentials(raw.slice(-200_000)),
+        raw === undefined ? undefined : mask(raw.slice(-200_000)),
         raw === undefined ? "unscanned" : scan,
         options.jobs === undefined ? undefined : (csrfOf(req) ?? ""),
         question,
@@ -943,7 +954,7 @@ export async function startConsole(options: {
               runId,
               run.manual,
               options.actions?.answer === undefined ? undefined : (csrfOf(req) ?? ""),
-              maskCredentials,
+              await maskFor(slug),
             ),
           ),
         );
@@ -982,7 +993,7 @@ export async function startConsole(options: {
     // REQ-WEB-05/AC3: a run's logs, filtered, and the download of one, masked.
     if (kind === "logs" && rest.length <= 1) {
       const runDir = join(root, ticket, runId);
-      const mask = maskCredentials;
+      const mask = await maskFor(slug);
       const files = await runLogFiles(runDir);
       if (rest.length === 1) {
         const text = files.includes(rest[0] ?? "") ? await readRunLog(runDir, rest[0] ?? "") : undefined;
@@ -1100,9 +1111,16 @@ export async function startConsole(options: {
       return;
     }
     if (kind === "live" && rest.length === 1) {
-      const caseId = /^(TC-\d{2,4})\.png$/.exec(rest[0] ?? "")?.[1];
+      const shot = /^(TC-\d{2,4})(\.frame)?\.png$/.exec(rest[0] ?? "");
+      const caseId = shot?.[1];
       const bytes =
-        caseId === undefined ? undefined : await liveScreenshot(join(root, ticket, runId), caseId);
+        caseId === undefined
+          ? undefined
+          : await liveScreenshot(
+              join(root, ticket, runId),
+              caseId,
+              shot?.[2] === undefined ? "screenshot" : "frame",
+            );
       if (bytes !== undefined) {
         res.writeHead(200, {
           "content-type": "image/png",

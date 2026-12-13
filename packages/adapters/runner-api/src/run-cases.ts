@@ -99,6 +99,8 @@ export interface RunCasesOptions {
   readonly pause?: StepPause | undefined;
   /** Live screenshots for a person watching (REQ-OBS-09); never evidence. */
   readonly onScreenshot?: ((caseId: string, stepId: string, png: Uint8Array) => void) | undefined;
+  /** Live frames of a case's main page, masked (REQ-WEB-05/AC6); never evidence. */
+  readonly onFrame?: ((caseId: string, png: Uint8Array) => void) | undefined;
   /** API calls of a case as they return, masked (REQ-WEB-05/AC2); never evidence. */
   readonly onCall?:
     | ((
@@ -457,6 +459,13 @@ export async function runCases(options: RunCasesOptions): Promise<Map<string, Ca
           screenshot: (stepId: string, png: Uint8Array) => {
             options.onScreenshot?.(caseId, stepId, png);
           },
+          ...(options.onFrame
+            ? {
+                frame: (png: Uint8Array) => {
+                  options.onFrame?.(caseId, png);
+                },
+              }
+            : {}),
           ...(options.onCall
             ? {
                 call: (call: {

@@ -35,7 +35,7 @@ export function livePage(
         )}</td><td>${
           c.type === "api"
             ? ""
-            : `<img alt="latest screen of ${esc(c.id)}" width="240" data-src="${base}/live/${seg(c.id)}.png" src="${base}/live/${seg(c.id)}.png"${c.screenshot ? "" : " hidden"}>`
+            : `<img alt="screen of ${esc(c.id)}" width="240" data-src="${base}/live/${seg(c.id)}.png" data-frame="${base}/live/${seg(c.id)}.frame.png" src="${base}/live/${seg(c.id)}${c.live ? ".frame" : ""}.png"${c.live || c.screenshot ? "" : " hidden"}><br><span class="muted" data-col="screen">${c.live ? "live" : c.screenshot ? "latest screenshot" : ""}</span>`
         }</td></tr>`,
     )
     .join("");
