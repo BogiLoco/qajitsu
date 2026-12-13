@@ -75,7 +75,15 @@ export async function buildEvidenceZip(session: RunSession, v: RunVerdict): Prom
   const paths = [
     // Playwright traces stay local: they hold network headers (session tokens) inside compressed data.
     ...v.manifest.filter((m) => m.kind !== "trace").map((m) => `evidence/${m.path}`),
-    "evidence/manifest.json",
+    // A run in which no case ran (all BLOCKED or NOT_RUN) wrote no evidence and has no manifest; its statuses still
+    // publish (found by the console self-test). With evidence the manifest is always there: invariant 7 holds.
+    ...(v.manifest.length > 0 ||
+    (await stat(ws.path("evidence", "manifest.json")).then(
+      () => true,
+      () => false,
+    ))
+      ? ["evidence/manifest.json"]
+      : []),
     "report/report.html",
     "report/matrix.md",
     "report/matrix.csv",
