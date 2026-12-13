@@ -7,13 +7,15 @@
 //
 // Everything lives in a temporary folder, removed at the end unless KEEP=1. Exit code: the regression's.
 import { execFileSync, spawn } from "node:child_process";
-import { appendFile, cp, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { appendFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
+const { startShop } = await import(new URL("../examples/demo-shop/api/server.mjs", import.meta.url).href);
+const SHOP_PASSWORD = "fictional-demo-password";
 const bin = join(repo, "packages/cli/dist/bin.js");
 const PORT = 48123;
 const MODEL_PORT = 48124;
@@ -38,6 +40,8 @@ const tryQj = (home, args, options) => {
 
 // A model that never answers: the console's Plan job waits on it until a person cancels it.
 const silent = createServer(() => undefined).listen(MODEL_PORT, "127.0.0.1");
+// The demo shop the runs of the console under test call (SELF-4..6).
+const shop = await startShop({ env: { DEMO_USER_PASSWORD: SHOP_PASSWORD } });
 
 let console_;
 let code;
@@ -51,11 +55,12 @@ try {
   git(["init", "-q"]);
   git(["add", "-A"]);
   git(["-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid", "commit", "-qm", "init"]);
-  tryQj(homeA, ["init", "demo", "--yes", "--jira-prefix", "DEMO", "--env-url", "http://localhost:3000"], {
-    cwd: app,
-  });
+  tryQj(homeA, ["init", "demo", "--yes", "--jira-prefix", "DEMO", "--env-url", shop.url], { cwd: app });
   await mkdir(join(app, ".qa", "tickets"), { recursive: true });
   await cp(join(app, "tickets", "DEMO-1.json"), join(app, ".qa", "tickets", "DEMO-1.json"));
+  // DEMO-21: DEMO-1 again, for the packs that run, watch and publish a run (SELF-4..6); DEMO-1 is SELF-1..3's.
+  const demo1 = JSON.parse(await readFile(join(app, "tickets", "DEMO-1.json"), "utf8"));
+  await writeFile(join(app, ".qa", "tickets", "DEMO-21.json"), JSON.stringify({ ...demo1, key: "DEMO-21" }));
   const config = join(app, ".qa", "qa.project.yaml");
   const text = await readFile(config, "utf8");
   if (!/^models:/m.test(text))
@@ -63,11 +68,39 @@ try {
       config,
       `models:\n  providers:\n    silent:\n      type: ollama\n      base_url: http://127.0.0.1:${MODEL_PORT}\n      models:\n        never: { tools: true, structured_output: true, vision: true, context_window: 131072 }\n  roles:\n    default: silent/never\n`,
     );
+  // The demo shop's account and login, as the repository's tests define them (fictional password).
+  await writeFile(
+    join(app, ".qa", "envs", "local.yaml"),
+    `base_url: ${shop.url}\nhealth_path: /health\naccounts:\n  user:standard: { username: standard, password: secret://env/DEMO_USER_PASSWORD }\nlogin:\n  path: /auth/login\n  body: { username: "{{username}}", password: "{{password}}" }\n  token_path: token\n`,
+  );
+  // The lab's model never answers: no auditor or failure hints, which would wait on it.
+  if (!/^verification:/m.test(await readFile(config, "utf8")))
+    await appendFile(config, "verification: { auditor: off, triage: off }\n");
+  // DEMO-21 approved and its specs handed over, all without a model (REQ-GEN-07): a run the packs can start.
+  const qjA = (args) => qj(homeA, args, { cwd: app, env: { DEMO_USER_PASSWORD: SHOP_PASSWORD } });
+  qjA(["fetch", "DEMO-21", "--ref", "app=main"]);
+  const analysis = join(lab, "analysis.json");
+  await writeFile(
+    analysis,
+    JSON.stringify({
+      summary: "Cart total rounding in the cart API.",
+      change_type: ["api"],
+      endpoints: [{ method: "GET", path: "/cart", source: [{ kind: "ac", id: "AC1" }] }],
+      screens: [],
+      risks: [],
+      confidence: "high",
+      open_questions: [],
+    }),
+  );
+  qjA(["plan", "DEMO-21", "--draft", join(repo, "fixtures/plans/demo-1-draft.json"), "--analysis", analysis]);
+  qjA(["approve", "DEMO-21", "--version", "1"]);
+  for (const id of ["TC-01", "TC-02"])
+    qjA(["spec", "DEMO-21", "--case", id, "--draft", join(repo, `fixtures/specs/demo-1/${id}.spec.ts`)]);
 
   // The console under test.
   console_ = spawn(process.execPath, [bin, "console", "--port", String(PORT)], {
     cwd: app,
-    env: { ...process.env, QAJITSU_HOME: homeA },
+    env: { ...process.env, QAJITSU_HOME: homeA, DEMO_USER_PASSWORD: SHOP_PASSWORD },
     stdio: "ignore",
   });
   let info;
@@ -102,6 +135,7 @@ try {
 } finally {
   console_?.kill("SIGTERM");
   silent.close();
+  await shop.close();
   if (process.env.KEEP === "1") console.log(`Kept: ${lab}`);
   else await rm(lab, { recursive: true, force: true });
 }
