@@ -101,6 +101,7 @@ export { BundleSchema, importBundle, treeDigest, writeBundleManifest, type Bundl
 export {
   SETUP_TOOLS,
   planToolchain,
+  planHash,
   runSetup,
   runSetupFromBundle,
   setupExitCode,

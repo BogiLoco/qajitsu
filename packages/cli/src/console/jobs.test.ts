@@ -46,6 +46,23 @@ const lab = async () => {
 };
 
 describe("console jobs: starting work (REQ-WEB-12, ADR-0020)", () => {
+  it("REQ-WEB-13/AC2+AC5+AC6: project jobs take no ticket: doctor, its recommendation and online check, and setup", () => {
+    expect(jobArgs("doctor", {})).toEqual([]);
+    expect(jobArgs("doctor", { variant: "recommend" })).toEqual(["--recommend"]);
+    expect(jobArgs("doctor", { variant: "online" })).toEqual(["--online"]);
+    expect(jobArgs("setup", { variant: "check" })).toEqual(["--check"]);
+    expect(jobArgs("setup", { variant: "install", planHash: "c".repeat(64) })).toEqual([
+      "--yes",
+      `--plan-hash=${"c".repeat(64)}`,
+    ]);
+    expect(() => jobArgs("setup", { variant: "install" })).toThrow(/plan a finished check/);
+    expect(() => jobArgs("setup", { variant: "install", planHash: "c".repeat(63) + " --fix" })).toThrow();
+    expect(() => jobArgs("doctor", { variant: "--fix; rm" })).toThrow();
+    expect(() => jobArgs("setup", {})).toThrow();
+    // A ticket's command still needs its ticket.
+    expect(() => jobArgs("fetch", {})).toThrow();
+  });
+
   it("REQ-WEB-12/AC1: form values become --opt=value arguments checked like the CLI checks them", () => {
     expect(jobArgs("fetch", { ticket: "DEMO-1", ref: "shop=main" })).toEqual(["DEMO-1", "--ref=shop=main"]);
     expect(jobArgs("run", { ticket: "DEMO-1", run: "20261209-1500-abcd", env: "staging" })).toEqual([

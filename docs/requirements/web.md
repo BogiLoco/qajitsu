@@ -248,9 +248,9 @@ Several applications are tested side by side; each is a project, set up and chan
       CLI uses, keeps the file's comments and is saved only after the person confirms it.
 - [ ] AC4: Secrets appear only as `secret://` references with whether they resolve; a value can be replaced (in the
       secret provider, or in `.env.local` with mode 0600), never read back or shown.
-- [ ] AC5: "Test connection" for the ticket system and each code host makes the checks of `qj doctor --online`;
+- [x] AC5: "Test connection" for the ticket system and each code host makes the checks of `qj doctor --online`;
       hosts outside the allowlist and production hosts are refused as in the CLI.
-- [ ] AC6: Installing tools (`qj setup`) from the console needs a confirmation that names what will be installed, and
+- [x] AC6: Installing tools (`qj setup`) from the console needs a confirmation that names what will be installed, and
       is offered only by the local console.
 
 ### REQ-WEB-14 · Exploratory sessions from the console

@@ -22,6 +22,7 @@ import {
   userEnv,
   type ExplicitTools,
   type Host,
+  planHash,
   type PlanStep,
   type RunExec,
   type SetupOptions,
@@ -59,6 +60,18 @@ export interface SetupCommandOptions {
   readonly from?: string;
   readonly smoke?: boolean;
   readonly ignoreCheck?: readonly string[];
+  readonly planHash?: string;
+}
+
+/** `--plan-hash <sha256>` → the hash; anything else is an error. */
+function planHashFlag(value: string): string {
+  if (!/^[0-9a-f]{64}$/.test(value))
+    throw new ConfigError(
+      "SETUP_FLAGS",
+      "--plan-hash: expected the 64 hex characters qj setup --check prints",
+      {},
+    );
+  return value;
 }
 
 /** Prechecks `--ignore-check` may name (REQ-GEN-06/AC6). */
@@ -393,6 +406,7 @@ export async function runSetupCommand(
       ...(options.yes === true ? { yes: true } : {}),
       ...(options.smoke === true ? { smoke: true } : {}),
       ignoreChecks: ignoredChecks(options.ignoreCheck),
+      ...(options.planHash === undefined ? {} : { planHash: planHashFlag(options.planHash) }),
     };
     if (options.download !== undefined && options.from !== undefined)
       throw new ConfigError("SETUP_FLAGS", "--download and --from cannot be used together", {});
@@ -412,10 +426,12 @@ export async function runSetupCommand(
       options.from !== undefined
         ? await runSetupFromBundle(input, resolve(io.cwd, options.from))
         : await runSetup(input);
+    // REQ-WEB-13/AC6: the hash binds an installation to the plan read (`--plan-hash`).
+    const hash = options.check === true ? planHash(report.steps) : undefined;
     io.write(
       options.json === true
-        ? `${JSON.stringify(report, null, 2)}\n`
-        : `${formatSetupReport(report, root)}\n${bundle !== undefined && report.stopped === undefined ? `Bundle: ${bundle} (copy it to the offline machine, then: qj setup --from <dir>)\n` : ""}`,
+        ? `${JSON.stringify(hash === undefined ? report : { ...report, planHash: hash }, null, 2)}\n`
+        : `${formatSetupReport(report, root)}\n${hash === undefined ? "" : `Plan hash: ${hash}\n`}${bundle !== undefined && report.stopped === undefined ? `Bundle: ${bundle} (copy it to the offline machine, then: qj setup --from <dir>)\n` : ""}`,
     );
     // REQ-GEN-11/AC3: the plugins the project's settings need are installed with the tools.
     let pluginsFailed = false;
