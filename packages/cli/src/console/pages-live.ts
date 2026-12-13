@@ -46,7 +46,7 @@ export function livePage(
   const stepControls =
     controls === undefined || !moving
       ? ""
-      : `<section class="question"><h2>Steps</h2><p class="muted">For a run of one case: the run holds before its next step, takes one step, or waits between steps. ${
+      : `<section class="question"><h2>Steps</h2><p class="muted">The run holds before its next step (a run of one case) or its next case (several cases), takes one more, or waits between them. ${
           controls.control.paused ? "Paused." : "Running."
         } Pace: ${esc(String(controls.control.paceMs))} ms.</p>${
           controls.control.paused

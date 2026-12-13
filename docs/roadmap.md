@@ -152,7 +152,7 @@ without touching assertions, `qj logs` and the report timeline show what happene
 - [REQ-NFR-11](requirements/non-functional.md#req-nfr-11--stage-timing-budgets-and-profiling) Stage timing, budgets and profiling (should, in-progress, AC 4/5)
 - [REQ-WEB-01](requirements/web.md#req-web-01--local-web-console) Local web console (should, implemented, AC 4/4)
 - [REQ-WEB-04](requirements/web.md#req-web-04--dojo-mode-and-professional-mode) Dojo mode and Professional mode (should, proposed, AC 0/6)
-- [REQ-WEB-05](requirements/web.md#req-web-05--run-details-live-steps-and-logs) Run details: live steps and logs (should, in-progress, AC 5/8)
+- [REQ-WEB-05](requirements/web.md#req-web-05--run-details-live-steps-and-logs) Run details: live steps and logs (should, in-progress, AC 6/8)
 - [REQ-WEB-07](requirements/web.md#req-web-07--plan-review-screen) Plan review screen (should, implemented, AC 3/3)
 - [REQ-WEB-12](requirements/web.md#req-web-12--run-the-pipeline-from-the-console) Run the pipeline from the console (must, in-progress, AC 2/7)
 <!-- /req-stage -->
@@ -182,7 +182,7 @@ the variable schema and secrets, seeds data with the run's marker, and cleans ev
 - [REQ-NFR-12](requirements/non-functional.md#req-nfr-12--pipeline-speed-by-design) Pipeline speed by design (should, proposed, AC 0/7)
 - [REQ-PRJ-07](requirements/projects.md#req-prj-07--start-fresh-and-clean-up) Start fresh and clean up (should, implemented, AC 5/5)
 - [REQ-WEB-06](requirements/web.md#req-web-06--environment-management-screen) Environment management screen (should, accepted, AC 0/5)
-- [REQ-WEB-13](requirements/web.md#req-web-13--projects-and-their-settings-from-the-console) Projects and their settings from the console (should, accepted, AC 0/6)
+- [REQ-WEB-13](requirements/web.md#req-web-13--projects-and-their-settings-from-the-console) Projects and their settings from the console (should, in-progress, AC 1/6)
 <!-- /req-stage -->
 <!-- prettier-ignore-end -->
 
@@ -317,6 +317,7 @@ the evidence bundle as pipeline artifacts.
 - [REQ-CTX-18](requirements/context.md#req-ctx-18--context-metrics-and-context-policy-benchmark) Context metrics and context-policy benchmark (should, implemented, AC 2/2)
 - [REQ-CTX-19](requirements/context.md#req-ctx-19--large-changes-analysed-in-parts) Large changes analysed in parts (should, implemented, AC 4/4)
 - [REQ-CTX-20](requirements/context.md#req-ctx-20--semantic-signals-for-choosing-context) Semantic signals for choosing context (should, implemented, AC 6/6)
+- [REQ-CTX-21](requirements/context.md#req-ctx-21--local-requirements-without-a-ticket-system) Local requirements without a ticket system (should, implemented, AC 3/3)
 - [REQ-PLAN-08](requirements/plan.md#req-plan-08--test-depth-and-budget) Test depth and budget (should, implemented, AC 4/4)
 - [REQ-PLAN-10](requirements/plan.md#req-plan-10--approval-by-a-person-or-by-models-auditable) Approval by a person or by models, auditable (could, implemented, AC 6/6)
 - [REQ-PLAN-11](requirements/plan.md#req-plan-11--exploration-before-planning-accepted-by-a-person) Exploration before planning, accepted by a person (should, implemented, AC 8/8)

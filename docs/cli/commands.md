@@ -1019,7 +1019,9 @@ again for display. A running job's page has a Cancel button: a run, resume or ex
 `control/cancel.json` (its cases end cancelled, nothing is published; see `qajitsu cancel`) and its process group gets
 SIGTERM if it still runs after 60 seconds, SIGKILL 15 seconds later; fetch, plan, publish and bug are stopped with
 SIGTERM at once. Only a job alive by its own pid and start time is signalled; one that does not respond asks first.
-A ticket's page starts with its pipeline: fetch, plan, approve, run, audit and publish, each with its state read from
+The home page lists every project with what waits for a person (a plan to review, results to publish), its
+latest results (the decision each run computed, never raw statuses) and this month's spending against its limit
+(REQ-WEB-13/AC1); every page has a project switcher. A ticket's page starts with its pipeline: fetch, plan, approve, run, audit and publish, each with its state read from
 the latest run's records ("done", "waiting", "running", "interrupted", "cancelled", "not run", "not needed" for a
 regression, "not allowed" for publishing a cancelled run), and one next step: a button that starts the next job, the
 link to the plan review, the job that runs, or Publish. Approving and publishing stay a person's decision on their own
@@ -1040,9 +1042,9 @@ and none taken while an account secret is typed (a mobile case, whose device scr
 live frame once a secret was typed); without a live frame the latest step screenshot is shown, labelled
 "latest screenshot". Live frames are never evidence and are deleted when the run's cases end. The live view's details list the API calls of each case as
 they return (method, masked URL, status, time; REQ-WEB-05/AC2), and a run's logs page shows QAJitsu's log, the
-services' and the hooks' logs, filtered by level, case and text, with each one downloadable, masked (REQ-WEB-05/AC3). While a run of one case runs, the live view also has step
-controls (REQ-WEB-05/AC7): Pause holds the run before its next step, Next step lets exactly one step through, Resume
-goes on, and a pace waits between steps. They are written to the run's `control/step.json`, which the run reads before
+services' and the hooks' logs, filtered by level, case and text, with each one downloadable, masked (REQ-WEB-05/AC3). While a run runs, the live view also has step controls
+(REQ-WEB-05/AC7): Pause holds a run of one case before its next step and a run of several cases before its next case
+(never inside one), Next step lets exactly one step or case through, Resume goes on, and a pace waits between them. They are written to the run's `control/step.json`, which the run reads before
 every step; a hold is not counted against the attempt's time, a cancel ends it, and no control changes a result. A
 run starts unpaused (a pause left from before is removed), a hold longer than 30 minutes stops the case (never PASSED),
 a held case is not healed, and the verdict names each held case with how long it was held. Only a console with
@@ -1091,6 +1093,20 @@ The run journals are the authority: a ledger that does not parse, or whose model
 runs on disk (deleted, cut or edited), stops new runs (`LEDGER_INVALID`, `LEDGER_MISMATCH`) until `--rebuild`.
 
 Exit codes: `0` shown, `2` the ledger does not match the journals, `3` errors.
+
+### `qajitsu ticket new <key>`
+
+Writes a local requirement (REQ-CTX-21) for a project that takes tickets from files (`jira: { type: file,
+tickets_dir: <folder> }`): `<tickets_dir>/<KEY>.md` from a template, ready to edit and fetch. A ticket that exists in
+either format is never overwritten. A Markdown ticket has a front matter between `---` lines (`key`, `summary`,
+optional `status`, `type`, `labels`, `components`) and the sections `## Description` and `## Acceptance criteria`;
+each list item of the criteria is one criterion, AC1, AC2, ... in order. A file without a key, a summary or a
+criterion, a key that is not the file's name, or both a `.json` and a `.md` for one key is an error naming the file.
+The template is an example of the format.
+
+- `--title <summary>`: the requirement's summary, one line (required)
+
+Exit codes: `0` written, `3` errors (an invalid key, a ticket that exists, a project that takes tickets from Jira).
 
 ### `qajitsu note <ticket> <text>`
 

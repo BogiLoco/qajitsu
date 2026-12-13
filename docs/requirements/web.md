@@ -84,8 +84,8 @@ After approval the execute stage plays as an automatic fight that is the progres
 
 The tester can look inside a run when they want to; by default the progress view stays simple.
 
-- Note: 2026-12-12: AC7 is built for a run of one case (`control/step.json` read before every step, buttons in the live
-  view); a run of several cases (pause before the next attempt) and exploratory sessions follow, so AC7 stays open.
+- Note: 2026-12-12: AC7 is built for runs: a run of one case holds before its next step, a run of several cases before
+  its next case (never inside one); exploratory sessions follow, so AC7 stays open.
 
 - Note: 2026-12-12: AC2 in progress: the case, step, screenshot and API calls are shown as they happen; web page requests
   (recorded with the attempt) and the runner output (on the job page) are not in the live view yet. AC3 is built.
@@ -229,7 +229,7 @@ the decisions the CLI asks for.
 
 ### REQ-WEB-13 · Projects and their settings from the console
 
-- Status: accepted
+- Status: in-progress
 - Priority: should
 - Stage: 6
 - Related: REQ-PRJ-02, REQ-PRJ-03, REQ-PRJ-04, REQ-GEN-03, REQ-GEN-13, REQ-CFG-01, REQ-WEB-06, INV-8, INV-10
@@ -239,7 +239,7 @@ Several applications are tested side by side; each is a project, set up and chan
 
 **Acceptance criteria**
 
-- [ ] AC1: The home page lists every registered project with its readiness, work in progress, latest results and
+- [x] AC1: The home page lists every registered project with its readiness, work in progress, latest results and
       spending this month; every page has a project switcher, and an "All projects" view merges the lists.
 - [ ] AC2: Adding a project works as `qj init`: the repository is detected, the questions are a form, then the
       `qj doctor` and `qj doctor --recommend` findings are shown with what to install.

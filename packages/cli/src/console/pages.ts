@@ -1,4 +1,5 @@
-import type { ConsoleProject, ConsoleRun, ConsoleRunEntry } from "./data.js";
+import type { ProjectOverview } from "./overview.js";
+import type { ConsoleRun, ConsoleRunEntry } from "./data.js";
 
 /** Text for HTML: every character that could open markup is escaped. */
 export const esc = (text: string): string =>
@@ -49,21 +50,52 @@ export function page(
 const status = (s: string): string => `<span class="s ${esc(s.replace(/[^A-Z_]/g, ""))}">${esc(s)}</span>`;
 
 /** The projects page. */
-export function projectsPage(projects: readonly ConsoleProject[]): string {
+export function projectsPage(projects: readonly ProjectOverview[]): string {
   if (projects.length === 0)
     return page(
       "Projects",
       [],
       `<p class="muted">No projects yet: create one with <code>qj init &lt;slug&gt;</code>.</p>`,
     );
+  const usd = (n: number): string => `$${n.toFixed(2)}`;
   const rows = projects
-    .map((p) =>
-      p.runsRoot
-        ? `<tr><td><a href="/p/${seg(p.slug)}">${esc(p.slug)}</a></td><td class="muted"><code>${esc(p.qaDir)}</code></td></tr>`
-        : `<tr><td>${esc(p.slug)}</td><td class="muted">${esc(p.problem ?? "")}</td></tr>`,
-    )
+    .map((p) => {
+      if (p.problem !== undefined)
+        return `<tr><td>${esc(p.slug)}</td><td class="muted" colspan="3">not ready: ${esc(p.problem)}</td></tr>`;
+      const waiting =
+        p.waiting.length === 0
+          ? `<span class="muted">nothing</span>`
+          : p.waiting.map((w) => `<a href="${w.href}">${esc(w.ticket)}: ${esc(w.label)}</a>`).join("<br>");
+      const latest =
+        p.latest.length === 0
+          ? `<span class="muted">no run yet</span>`
+          : p.latest
+              .map(
+                (l) =>
+                  `<a href="/p/${seg(p.slug)}/t/${seg(l.ticket)}/r/${seg(l.runId)}">${esc(l.ticket)}</a> ${esc(l.outcome)}`,
+              )
+              .join("<br>");
+      const month = p.month.unreadable
+        ? `<span class="muted">unknown (${esc(p.month.unreadable)})</span>`
+        : `${usd(p.month.costUsd)}${p.month.unknownPrices ? " at least" : ""}${
+            p.month.limitUsd === undefined ? "" : ` of ${usd(p.month.limitUsd)}`
+          }`;
+      return `<tr><td><a href="/p/${seg(p.slug)}">${esc(p.slug)}</a><br><span class="muted">${String(p.tickets)} ticket(s), ${String(p.inProgress)} in progress</span></td><td>${waiting}</td><td>${latest}</td><td>${month}</td></tr>`;
+    })
     .join("");
-  return page("Projects", [], `<table><tr><th>Project</th><th>.qa folder</th></tr>${rows}</table>`);
+  return page(
+    "Projects",
+    [],
+    `<table><tr><th>Project</th><th>Waiting for you</th><th>Latest results</th><th>This month</th></tr>${rows}</table>`,
+  );
+}
+
+/** Links to every project, shown on every page (REQ-WEB-13/AC1). */
+export function projectSwitcher(slugs: readonly string[], current?: string): string {
+  if (slugs.length < 2) return "";
+  return `<nav class="switcher">Projects: ${slugs
+    .map((s) => (s === current ? `<strong>${esc(s)}</strong>` : `<a href="/p/${seg(s)}">${esc(s)}</a>`))
+    .join(" · ")} · <a href="/">all</a></nav>`;
 }
 
 /** A project's tickets. */

@@ -24,6 +24,8 @@ export interface ConsoleProject {
   readonly qaDir: string;
   /** The project's runs root, or why it could not be read. */
   readonly runsRoot?: string | undefined;
+  /** The project's limit of a calendar month in USD (`budget.month.max_cost_usd`), when it has one. */
+  readonly monthLimitUsd?: number | undefined;
   readonly problem?: string | undefined;
 }
 
@@ -130,6 +132,9 @@ export async function consoleProjects(
           home: userHome,
           cwd: project.qaDir,
         }),
+        ...(project.config.budget.month?.max_cost_usd === undefined
+          ? {}
+          : { monthLimitUsd: project.config.budget.month.max_cost_usd }),
       });
     } catch (error) {
       out.push({

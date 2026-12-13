@@ -171,4 +171,34 @@ describe("step controls in the console (REQ-WEB-05/AC7)", () => {
     expect((await s.post(`${s.base}/step`, { csrf, action: "pause" })).status).not.toBe(303);
     await expect(readFile(join(s.p.runDir, "control", "step.json"))).rejects.toThrow();
   }, 240_000);
+
+  it("REQ-WEB-05/AC7: a run of several cases holds before its next case, never inside one; resumed, both cases are their own", async () => {
+    let press: () => Promise<void> = () => Promise.resolve();
+    const s = await setup(false, () => press());
+    for (const id of ["TC-01", "TC-02"])
+      await copyFile(
+        new URL(`../../../../fixtures/specs/demo-1/${id}.spec.ts`, import.meta.url),
+        join(s.p.runDir, "specs", `${id}.spec.ts`),
+      );
+    const csrf = /name="csrf" value="([^"]+)"/.exec(await (await s.get(`${s.base}/live`)).text())?.[1] ?? "";
+    let resume: ReturnType<typeof setTimeout> | undefined;
+    // While TC-01 runs, a person presses Pause: the run holds before TC-02; Resume a moment later.
+    press = async () => {
+      press = () => Promise.resolve();
+      await s.post(`${s.base}/step`, { csrf, action: "pause" });
+      resume = setTimeout(() => {
+        void s.post(`${s.base}/step`, { csrf, action: "resume" });
+      }, 800);
+    };
+    const ran = await s.p.run(["run", "DEMO-1"]);
+    if (resume !== undefined) clearTimeout(resume);
+    const journal = await readFile(join(s.p.runDir, "journal", "events.jsonl"), "utf8");
+    expect(journal).toMatch(/"event":"step.paused"[^\n]*"caseId":"TC-02"[^\n]*"stepId":"start"/);
+    expect(journal).toContain('"event":"step.resumed"');
+    const record = JSON.parse(await readFile(join(s.p.runDir, "run.json"), "utf8")) as {
+      data: { results?: Record<string, string> };
+    };
+    expect(record.data.results).toEqual({ "TC-01": "PASSED", "TC-02": "PASSED" });
+    expect(ran.exitCode).toBe(0);
+  }, 240_000);
 });

@@ -24,7 +24,17 @@ import {
   consoleTickets,
   type ConsoleProject,
 } from "./data.js";
-import { notFoundPage, page, planPage, projectsPage, runPage, runsPage, ticketsPage } from "./pages.js";
+import {
+  notFoundPage,
+  page,
+  planPage,
+  projectSwitcher,
+  projectsPage,
+  runPage,
+  runsPage,
+  ticketsPage,
+} from "./pages.js";
+import { projectOverview } from "./overview.js";
 import { actionPage, reviewPage } from "./pages-review.js";
 import { consolePlanReview } from "./review.js";
 import {
@@ -870,6 +880,13 @@ export async function startConsole(options: {
       .filter((p) => p !== "")
       .map((p) => decodeURIComponent(p));
     tray = jobTray(await jobs());
+    // REQ-WEB-13/AC1: a project switcher on every page.
+    if (projects === undefined || Date.now() - projects.at > PROJECTS_TTL_MS)
+      projects = { at: Date.now(), list: consoleProjects(options.env, options.userHome) };
+    tray += projectSwitcher(
+      (await projects.list).map((p) => p.slug),
+      parts[0] === "p" ? parts[1] : undefined,
+    );
     if (parts.length === 2 && parts[0] === "assets" && parts[1] === "live.js") {
       res.writeHead(200, {
         "content-type": "text/javascript; charset=utf-8",
@@ -885,7 +902,8 @@ export async function startConsole(options: {
       return;
     }
     if (parts.length === 0) {
-      send(res, 200, projectsPage(await consoleProjects(options.env, options.userHome)));
+      const all = await consoleProjects(options.env, options.userHome);
+      send(res, 200, projectsPage(await Promise.all(all.map((p) => projectOverview(p, now())))));
       return;
     }
     const [p, slug = "", t, ticket = "", r, runId = "", kind, ...rest] = parts;

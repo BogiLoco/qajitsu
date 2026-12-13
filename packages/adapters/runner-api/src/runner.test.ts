@@ -203,6 +203,27 @@ describe("API runner (REQ-EXEC-04, REQ-EXEC-08, REQ-EVD-01)", () => {
     expect(changed.get("TC-01")?.attempts[0]?.error).toContain("changed while the attempt ran");
   });
 
+  it("REQ-WEB-05/AC7: a run of several cases holds before each case; a stop leaves the case not run, never passed", async () => {
+    const { options } = await setup();
+    const asked: string[] = [];
+    const results = await runCases({
+      ...options,
+      specs: new Map([
+        ["TC-01", join(specDir, "TC-01.spec.ts")],
+        ["TC-02", join(specDir, "TC-02.spec.ts")],
+      ]),
+      executor: inProcess,
+      beforeCase: (caseId) => {
+        asked.push(caseId);
+        return Promise.resolve(caseId === "TC-02" ? "stop" : "continue");
+      },
+    });
+    expect(asked).toEqual(["TC-01", "TC-02"]);
+    expect(results.get("TC-01")?.attempts.map((a) => a.outcome)).toEqual(["passed"]);
+    expect(results.get("TC-02")?.attempts.map((a) => a.outcome)).toEqual(["skipped"]);
+    expect(results.get("TC-02")?.attempts[0]?.error).toContain("held");
+  });
+
   it("REQ-EXEC-16/AC3+AC4: pauses before every step without counting the wait; stopping errors the case", async () => {
     const { options } = await setup();
     const seen: string[] = [];
