@@ -998,6 +998,8 @@ Exit codes: `0` listed (also when there are none), `3` errors or an unknown run.
 
 ### `qajitsu console`
 
+Options: `--port <n>`, `--signin-url`, `--max-jobs <n>`, `--team <file>` (a team console, below).
+
 The local web console (REQ-WEB-01, ADR-0019): every registered project, its tickets and runs, a run with the statuses
 it computed, its matrix, plan versions, report and evidence (by SHA-256), read from the files the CLI writes; the
 console computes no status of its own. It listens on 127.0.0.1 until Ctrl+C, under a random path, and prints a start
@@ -1009,6 +1011,21 @@ coverage matrix computed by code and the "changed but not tested" list, and has 
 confirmations as `qajitsu approve` and the project's approval flow), revise (an instruction to the planner, as
 `qajitsu plan --revise`) and edit (the plan's YAML, checked like an edit in `qajitsu plan`). They are recorded as the
 person who started the console; a change needs the console's own page and the session's form token.
+
+A team console (REQ-WEB-17, ADR-0023): `qajitsu console --team <file>` starts the same console for a team on a
+server, behind a TLS reverse proxy. The file (example: `templates/team-console.yaml`) names `public_url` (https; http
+only on a loopback address), where it listens, the OIDC provider (`issuer`, `client_id`, `client_secret` as a
+`secret://env/` reference, `scopes`, `groups_claim`) and the roles: rules of a project (or `*`), a user (e-mail or
+subject) or a group, and a role; the highest matching rule wins. Nothing is served without a session: the sign-in goes
+through the provider (authorization code with PKCE, state and nonce; the ID token is verified with the provider's
+keys), the session cookie is HttpOnly, SameSite=Lax and Secure on https and lasts `session_hours` (at most 12).
+A project without a matching rule does not exist for that person. `viewer` reads; `tester` starts and cancels work and
+answers manual steps; `approver` also approves, revises and edits plans, publishes, promotes, accepts baselines,
+answers publish previews and removes knowledge documents; `admin` also changes settings, environments and secret
+values. Code decides the role of each change before it runs, and jobs, approvals and answers are recorded with the
+signed-in person. A team console never installs tools (`qajitsu setup`) or adds projects, never shows a secret value
+and answers only requests that name its public host. With `console_url` in a project's configuration, its Jira comments
+link the run in the console (notifications fall back to it too).
 
 A running console writes `console.json` into the QAJitsu home (its port, path and process id, readable by its owner
 only, no token) and removes it when it stops. `qajitsu console --signin-url` prints a new sign-in address for that
@@ -1121,6 +1138,7 @@ device, six in all by default) is refused with the reason, never queued.
 - `--port <n>`: port to listen on (default: a free one)
 - `--signin-url`: print a one-time sign-in address (60 s) for the console already running
 - `--max-jobs <n>`: jobs this machine runs at once from the console (default 6; at most two drive a browser)
+- `--team <file>`: run a team console with OIDC sign-in and roles per project from this file (REQ-WEB-17); see below
 
 Exit codes: `0` stopped with Ctrl+C (or the address printed), `3` errors or no console running.
 

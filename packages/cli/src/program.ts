@@ -1253,7 +1253,8 @@ export function createProgram(version: string, io: ProgramIO): Command {
       "--max-jobs <n>",
       "jobs this machine runs at once from the console (default 6; two drive a browser)",
     )
-    .action(async (options: { port?: string; signinUrl?: boolean; maxJobs?: string }) => {
+    .option("--team <file>", "a team console: OIDC sign-in and roles per project from this file (REQ-WEB-17)")
+    .action(async (options: { port?: string; signinUrl?: boolean; maxJobs?: string; team?: string }) => {
       io.setExitCode(io.ports ? await runConsole(options, commandIO, io.ports, io.user ?? "unknown") : 3);
     });
 

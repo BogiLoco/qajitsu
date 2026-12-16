@@ -61,7 +61,7 @@ export async function queueNotification(
   try {
     const slug = target.project.project?.slug ?? config.project;
     const path = notificationPath(slug, item);
-    const base = config.notifications.console_url?.replace(/\/+$/, "");
+    const base = (config.notifications.console_url ?? config.console_url)?.replace(/\/+$/, "");
     const at = target.now();
     return await enqueueNotification(
       target.root,

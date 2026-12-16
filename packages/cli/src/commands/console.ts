@@ -1,4 +1,5 @@
 import { dirname } from "node:path";
+import { createOidcClient, loadTeamConfig, type OidcClient, type TeamConfig } from "../console/team.js";
 import { startConsoleNotifications } from "../console/notify-loop.js";
 import { listProjects, projectPaths, QajitsuError, qajitsuHome, type ResolvedProject } from "@qajitsu/core";
 import type { RuntimePorts } from "../adapters.js";
@@ -47,7 +48,6 @@ export function consoleActions(ports: RuntimePorts & ModelPorts, user: string): 
     const code = await run(io, { ...ports, project });
     return { ok: code === 0, output };
   };
-  const review = { user };
   // One action at a time per run: an edit and an approval never race on the same plan.
   const queues = new Map<string, Promise<unknown>>();
   const serial = (target: ActionTarget, work: () => Promise<ActionResult>): Promise<ActionResult> => {
@@ -74,19 +74,23 @@ export function consoleActions(ports: RuntimePorts & ModelPorts, user: string): 
             },
             io,
             p,
-            review,
+            { user: target.user ?? user },
           ),
         ),
       ),
     revise: (target, instruction) =>
       serial(target, () =>
         on(target, (io, p) =>
-          runPlan(target.ticket, { run: target.runId, revise: instruction }, io, p, review),
+          runPlan(target.ticket, { run: target.runId, revise: instruction }, io, p, {
+            user: target.user ?? user,
+          }),
         ),
       ),
     edit: (target, text) =>
       serial(target, () =>
-        on(target, (io, p) => applyPlanEdit(target.ticket, { run: target.runId, text }, io, p, review)),
+        on(target, (io, p) =>
+          applyPlanEdit(target.ticket, { run: target.runId, text }, io, p, { user: target.user ?? user }),
+        ),
       ),
     answer: (target, step) =>
       on(target, (io, p) =>
@@ -102,7 +106,7 @@ export function consoleActions(ports: RuntimePorts & ModelPorts, user: string): 
           },
           io,
           p,
-          user,
+          target.user ?? user,
         ),
       ),
   };
@@ -148,6 +152,8 @@ export async function runConsole(
     readonly port?: string | undefined;
     readonly signinUrl?: boolean | undefined;
     readonly maxJobs?: string | undefined;
+    /** A team configuration (REQ-WEB-17, ADR-0023). */
+    readonly team?: string | undefined;
   },
   io: CommandIO,
   ports: RuntimePorts & ModelPorts & Pick<RunPorts, "signals">,
@@ -170,16 +176,19 @@ export async function runConsole(
       io.writeError("--max-jobs must be a number from 1 to 50.\n");
       return 3;
     }
+    const team = options.team === undefined ? undefined : await teamOf(options.team, io, ports);
+    if (team === null) return 3;
     const stopped = new Promise<void>((resolve) => (stop = resolve));
     signals.on("SIGINT", onSignal);
     signals.on("SIGTERM", onSignal);
     const server = await startConsole({
       env: ports.env,
       userHome: ports.home,
-      port,
+      ...(options.port === undefined && team !== undefined ? {} : { port }),
       actions: consoleActions(ports, user),
       // REQ-WEB-12: the console starts work as jobs, as the person who started it (ADR-0020).
       jobs: { user, ...(maxJobs === undefined ? {} : { maxJobs }) },
+      ...(team === undefined ? {} : { team }),
     });
     // REQ-PUB-12/AC4: what waits in the projects' outboxes goes out while the console runs.
     const stopNotifications = startConsoleNotifications(ports, (level, message, fields) => {
@@ -190,9 +199,14 @@ export async function runConsole(
             .join(", ")})\n`,
         );
     });
-    io.write(
-      `QAJitsu console: ${server.url}\nOpen it in your browser (the address signs you in once; keep it to yourself). Approvals are recorded as ${user}. Press Ctrl+C to stop.\n`,
-    );
+    if (team !== undefined)
+      io.write(
+        `QAJitsu team console: ${server.url}\nListening on ${team.config.listen.host}:${String(server.port)} behind ${team.config.public_url}; people sign in through ${team.config.oidc.issuer}. Press Ctrl+C to stop.\n`,
+      );
+    else
+      io.write(
+        `QAJitsu console: ${server.url}\nOpen it in your browser (the address signs you in once; keep it to yourself). Approvals are recorded as ${user}. Press Ctrl+C to stop.\n`,
+      );
     await stopped;
     stopNotifications();
     await server.close();
@@ -205,4 +219,32 @@ export async function runConsole(
     signals.off("SIGINT", onSignal);
     signals.off("SIGTERM", onSignal);
   }
+}
+
+/**
+ * The team configuration and its OIDC client (REQ-WEB-17/AC1): the client secret is read from the environment only;
+ * null after the reason was printed.
+ */
+async function teamOf(
+  file: string,
+  io: CommandIO,
+  ports: RuntimePorts,
+): Promise<{ readonly config: TeamConfig; readonly oidc: OidcClient } | null> {
+  const config = await loadTeamConfig(file);
+  const name = config.oidc.client_secret.slice("secret://env/".length);
+  const secret = ports.env[name];
+  if (secret === undefined || secret === "") {
+    io.writeError(`The team console's client secret is not set: export ${name}.\n`);
+    return null;
+  }
+  const base = config.public_url.replace(/\/+$/, "");
+  return {
+    config,
+    oidc: createOidcClient(config.oidc, {
+      redirectUri: `${base}/oidc/callback`,
+      clientSecret: secret,
+      fetch: ports.fetch,
+      now: ports.now,
+    }),
+  };
 }

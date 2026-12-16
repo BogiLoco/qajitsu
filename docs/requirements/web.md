@@ -314,17 +314,18 @@ promote` as a job); reporting a bug from an observation needs `qj bug` to take o
 
 ### REQ-WEB-17 · Team console with accounts and roles
 
-- Status: proposed
+- Status: implemented
 - Priority: should
 - Stage: later
-- Related: REQ-SCALE-01, REQ-CI-07, REQ-WEB-12, REQ-WEB-13, INV-8, ADR-0019
+- Related: REQ-SCALE-01, REQ-CI-07, REQ-WEB-12, REQ-WEB-13, INV-8, ADR-0019, ADR-0023
+- Note: accepted by the owner on 2026-12-16 with the console plan (part B: team console).
 
 The local console is for one person on one machine (ADR-0019); a team shares one console on a server.
 
 **Acceptance criteria**
 
-- [ ] AC1: A server mode where everyone signs in through OIDC; nothing is served without a session.
-- [ ] AC2: Roles per project: viewer, tester (starts work), approver (approves plans, publishes), admin (settings and
+- [x] AC1: A server mode where everyone signs in through OIDC; nothing is served without a session.
+- [x] AC2: Roles per project: viewer, tester (starts work), approver (approves plans, publishes), admin (settings and
       secret references); every action is recorded with the person who took it.
-- [ ] AC3: Links in Jira comments open the ticket or run in the team console.
-- [ ] AC4: The server mode never installs tools and never shows a secret value.
+- [x] AC3: Links in Jira comments open the ticket or run in the team console.
+- [x] AC4: The server mode never installs tools and never shows a secret value.

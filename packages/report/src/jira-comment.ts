@@ -72,7 +72,22 @@ export interface CommentModel {
   readonly fixCheck?: readonly string[] | undefined;
   /** What a ticket or month budget stopped (REQ-FLOW-06/AC8), computed by code; numbers never come from a model. */
   readonly budget?: readonly string[] | undefined;
+  /** The run in the project's console (REQ-WEB-17/AC3): `console_url` and the run's path, http(s) only. */
+  readonly consoleLink?: string | undefined;
 }
+
+/** A console link that may go into a comment: http(s) without credentials, else nothing. */
+const consoleHref = (m: CommentModel): string | undefined => {
+  if (m.consoleLink === undefined) return undefined;
+  try {
+    const u = new URL(m.consoleLink);
+    return (u.protocol === "https:" || u.protocol === "http:") && u.username === "" && u.password === ""
+      ? u.toString()
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 /** The budget section (REQ-FLOW-06/AC8). */
 const BUDGET_TITLE = "Budget";
@@ -236,6 +251,15 @@ export function renderJiraAdf(m: CommentModel): { version: 1; type: "doc"; conte
     content.push(heading(4, OBSERVATIONS_TITLE));
     content.push(bullets(observed.map((o) => [text(o)])));
   }
+  const href = consoleHref(m);
+  if (href !== undefined)
+    content.push(
+      para({
+        type: "text",
+        text: "Open this run in the QAJitsu console",
+        marks: [{ type: "link", attrs: { href } }],
+      }),
+    );
   content.push(heading(4, "Reproduce locally"));
   content.push({ type: "codeBlock", attrs: { language: "shell" }, content: [text(m.reproduce)] });
   if (m.stored && m.stored.length > 0) {
@@ -312,6 +336,9 @@ export function renderJiraWiki(m: CommentModel): string {
   const observed = observationLines(m);
   if (observed.length > 0)
     lines.push("", `h4. ${OBSERVATIONS_TITLE}`, ...observed.map((o) => `* ${wikiEscape(o)}`));
+  const href = consoleHref(m);
+  if (href !== undefined)
+    lines.push("", `[Open this run in the QAJitsu console|${href.replace(/[|\]]/g, encodeURIComponent)}]`);
   lines.push("", "h4. Reproduce locally", `{code:shell}${m.reproduce}{code}`);
   if (m.stored && m.stored.length > 0)
     lines.push(
@@ -351,6 +378,7 @@ export function renderCommentPreview(m: CommentModel): string {
   if (observed.length > 0) lines.push("", `${OBSERVATIONS_TITLE}:`, ...observed.map((o) => `  ${o}`));
   lines.push(
     "",
+    ...(consoleHref(m) === undefined ? [] : [`Console: ${consoleHref(m) ?? ""}`]),
     `Reproduce: ${m.reproduce}`,
     `Attachments: ${m.attachments.join(", ") || "none"}`,
     ...(m.stored ?? []).map((l) => `Stored: ${l.name}${storedTail(l)}`),

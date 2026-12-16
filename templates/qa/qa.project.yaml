@@ -137,6 +137,8 @@ test_types: [api, web]
 # Message capture (REQ-ENV-08): an inbox per case for e-mails, SMS gateways and outgoing webhooks. The host must be
 # on environments.allowlist.
 # messages: { base_url: https://webhook.site, email_domain: email.webhook.site, api_key: secret://env/WEBHOOKSITE_KEY, timeout_s: 120 }
+# The project's console (REQ-WEB-17/AC3): Jira comments and notifications link the run there, e.g. a team console.
+# console_url: https://qa.example.com
 # Notifications (REQ-PUB-12): Slack, Microsoft Teams or a webhook hear when something waits for a person and when a
 # run ends. Messages are written by code, masked, and retried from an outbox; the webhook URL is a secret.
 # notifications:

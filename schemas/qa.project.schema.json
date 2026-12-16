@@ -2739,6 +2739,10 @@
       },
       "additionalProperties": false
     },
+    "console_url": {
+      "type": "string",
+      "format": "uri"
+    },
     "notifications": {
       "default": {
         "channels": []
