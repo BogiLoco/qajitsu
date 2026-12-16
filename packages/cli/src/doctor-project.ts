@@ -73,6 +73,16 @@ export async function projectChecks(
         : `cannot resolve ${missing.join(", ")}`,
   });
 
+  // REQ-LLM-16/AC2: a provider allowed plain http to another machine is said, every time.
+  for (const [name, provider] of Object.entries(project.config.models.providers))
+    if (provider.insecure_http === true && provider.base_url?.startsWith("http://") === true)
+      checks.push({
+        name: `model provider ${name}`,
+        ok: true,
+        warning: true,
+        detail: `plain http to ${provider.base_url} (insecure_http: true): its key, tickets and code travel unencrypted`,
+      });
+
   // REQ-GEN-08/AC3: the file the env secret provider reads must not be readable by others.
   const envFile = join(project.projectDir, ".env.local");
   const envStat = await stat(envFile).catch(() => undefined);

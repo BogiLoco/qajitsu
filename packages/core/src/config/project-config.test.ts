@@ -322,3 +322,44 @@ describe("web matrix (REQ-EXEC-13)", () => {
     );
   });
 });
+
+describe("model providers over https (REQ-LLM-16)", () => {
+  const withProvider = (provider: Record<string, unknown>) => ({
+    ...valid,
+    models: { providers: { box: { type: "ollama", ...provider } } },
+  });
+  const problem = (provider: Record<string, unknown>): string => {
+    try {
+      parseProjectConfig(withProvider(provider));
+      return "";
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  };
+
+  it("REQ-LLM-16/AC1: https anywhere and http to this machine load; http to another machine names the provider and the opt-in", () => {
+    for (const base_url of [
+      "https://models.example.com/v1",
+      "http://localhost:11434",
+      "http://127.0.0.1:4000/v1",
+      "http://[::1]:11434",
+    ])
+      expect(problem({ base_url })).toBe("");
+    for (const base_url of [
+      "http://gpu-box.lan:11434",
+      "http://192.168.1.20:11434",
+      "http://localhost.example.com",
+      "http://127.0.0.1.example.com",
+      "ftp://models.example.com",
+    ]) {
+      const message = problem({ base_url });
+      expect(message).toContain("models.providers.box.base_url");
+      expect(message).toContain("insecure_http: true");
+    }
+  });
+
+  it("REQ-LLM-16/AC2: insecure_http: true allows plain http to another machine, and only http", () => {
+    expect(problem({ base_url: "http://gpu-box.lan:11434", insecure_http: true })).toBe("");
+    expect(problem({ base_url: "ftp://gpu-box.lan", insecure_http: true })).toContain("base_url");
+  });
+});

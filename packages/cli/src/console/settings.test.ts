@@ -31,10 +31,12 @@ describe("console settings (REQ-WEB-13/AC3)", () => {
       wideningNotes([
         { op: "+", text: "      base_url: http://elsewhere.example" },
         { op: "+", text: "    command: [sh, run.sh]" },
+        { op: "+", text: "      insecure_http: true" },
         { op: "-", text: "      token: secret://env/OLD" },
       ]),
     ).toEqual([
       "Sends requests (with credentials, ticket text or code) to a new or changed host.",
+      "Allows plain http to another machine (insecure_http): its key, tickets and code travel unencrypted.",
       "Runs a new or changed command.",
     ]);
   });

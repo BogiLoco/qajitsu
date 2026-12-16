@@ -1,5 +1,6 @@
 import { chmod, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { parseDocument } from "yaml";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBuildProject } from "../../../tests/support/cli-build.js";
 import type { Turn } from "../../../tests/support/mock-model.js";
@@ -163,6 +164,30 @@ describe("consistent doctor output and exit codes (REQ-GEN-08)", () => {
     expect(open.exitCode).toBe(0);
     await chmod(file, 0o600);
     expect((await p.run(["doctor"])).out).not.toContain("secrets file");
+  }, 120_000);
+});
+
+describe("doctor and plain-http model providers (REQ-LLM-16)", () => {
+  it("REQ-LLM-16/AC2: a provider with insecure_http is a warning naming it and its address", async () => {
+    const p = await createBuildProject();
+    cleanups.push(p.cleanup);
+    const file = join(p.project, ".qa", "qa.project.yaml");
+    const doc = parseDocument(await readFile(file, "utf8"));
+    doc.setIn(
+      ["models", "providers", "box"],
+      doc.createNode({ type: "ollama", base_url: "http://gpu-box.lan:11434", insecure_http: true }),
+    );
+    // Once providers are declared, every role names one of them.
+    doc.setIn(["models", "roles", "default"], "box/qwen3:4b");
+    await writeFile(file, doc.toString());
+    const r = await p.run(["doctor"]);
+    expect(r.out).toContain(
+      "! model provider box: plain http to http://gpu-box.lan:11434 (insecure_http: true): its key, tickets and code travel unencrypted",
+    );
+    doc.deleteIn(["models", "providers", "box"]);
+    doc.setIn(["models", "roles", "default"], "mock/scripted");
+    await writeFile(file, doc.toString());
+    expect((await p.run(["doctor"])).out).not.toContain("plain http");
   }, 120_000);
 });
 
