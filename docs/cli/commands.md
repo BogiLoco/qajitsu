@@ -1069,7 +1069,13 @@ writes exactly the previewed change, only if the file is unchanged since, leavin
 the file as it was. The preview names a change that reaches a new host, runs a new command or uses another credential
 reference. A
 change holding a value that looks like a secret is refused (write it as a `secret://` reference), and a section that
-already holds one is shown read-only. Plugins follow from the settings; Check tools installs the missing ones. A job's state describes its process; results and statuses stay on the run's pages. Starting the
+already holds one is shown read-only. Plugins follow from the settings; Check tools installs the missing ones. Add a project on the home page
+(REQ-WEB-13/AC2) works as `qj init`: a name and the repository folder on this machine, then what init finds there
+(code host, test types, Compose services, OpenAPI) with its questions as a form (Jira address and key, test
+environment; none when the folder has a `.qa/` already), then `qj init <name> --yes` runs in that folder as a job. Its
+page then offers the new project's checks: doctor, its recommendations with what to install, and the tools. A taken
+name, a folder that does not exist, lies in QAJitsu's home or is `/` or the home folder starts nothing; the job runs
+with `--no-use`, so the terminal's active project stays as it is. A job's state describes its process; results and statuses stay on the run's pages. Starting the
 same work twice, a run another process holds, or more jobs than the machine allows (two that drive a browser or a
 device, six in all by default) is refused with the reason, never queued.
 

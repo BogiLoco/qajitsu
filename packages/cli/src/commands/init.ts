@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { access, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { access, lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { ConfigError, QajitsuError, parseProjectConfig } from "@qajitsu/core";
 import { parse, stringify } from "yaml";
@@ -23,6 +23,16 @@ const exists = (path: string) =>
     () => true,
     () => false,
   );
+
+/**
+ * A small file of the repository, or undefined: only a regular file (not a link, pipe or device) under 1 MB is read,
+ * so a hostile repository cannot hang or exhaust the process that looks at it.
+ */
+const readSmall = async (path: string): Promise<string | undefined> => {
+  const info = await lstat(path).catch(() => undefined);
+  if (info === undefined || !info.isFile() || info.size > 1024 * 1024) return undefined;
+  return readFile(path, "utf8").catch(() => undefined);
+};
 
 const gitRemote = (cwd: string): Promise<string | undefined> =>
   new Promise((resolve) => {
@@ -69,11 +79,19 @@ export async function detectProject(cwd: string): Promise<DetectedProject> {
   );
   const composeServices: { name: string; port?: number }[] = [];
   if (composeFile) {
-    const doc = parse(await readFile(join(cwd, composeFile), "utf8")) as {
-      services?: Record<string, { ports?: unknown[]; expose?: unknown[] }>;
-    } | null;
+    type Compose = { services?: Record<string, { ports?: unknown; expose?: unknown } | null> } | null;
+    const doc = await readSmall(join(cwd, composeFile)).then((text): Compose => {
+      try {
+        return parse(text ?? "") as Compose;
+      } catch {
+        return null;
+      }
+    });
     for (const [name, svc] of Object.entries(doc?.services ?? {})) {
-      const raw: unknown = [...(svc.ports ?? []), ...(svc.expose ?? [])][0];
+      const raw: unknown = [
+        ...(Array.isArray(svc?.ports) ? (svc.ports as unknown[]) : []),
+        ...(Array.isArray(svc?.expose) ? (svc.expose as unknown[]) : []),
+      ][0];
       const spec =
         typeof raw === "object" && raw !== null && "target" in raw
           ? JSON.stringify(raw.target)
@@ -95,7 +113,7 @@ export async function detectProject(cwd: string): Promise<DetectedProject> {
   ];
   let openapi: string | undefined;
   for (const c of openapiCandidates) if (openapi === undefined && (await exists(join(cwd, c)))) openapi = c;
-  const pkg = JSON.parse(await readFile(join(cwd, "package.json"), "utf8").catch(() => "{}")) as {
+  const pkg = JSON.parse((await readSmall(join(cwd, "package.json"))) ?? "{}") as {
     dependencies?: Record<string, string>;
     devDependencies?: Record<string, string>;
   };

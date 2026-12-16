@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseProjectConfig } from "@qajitsu/core";
@@ -244,6 +244,30 @@ describe("qajitsu init (REQ-GEN-03/AC3)", () => {
     expect((await run(bank, ["--project", "shop", "logs", "BANK-1"])).out.split("\n")[0]).toBe(
       "Project: shop (flag)",
     );
+  });
+});
+
+describe("looking at a repository nobody reviewed yet (REQ-WEB-13/AC2)", () => {
+  it("REQ-WEB-13/AC2: links, huge files and odd Compose entries are skipped, never read whole or fatal", async () => {
+    const home = await mkdtemp(join(tmpdir(), "qj-init-hostile-"));
+    dirs.push(home);
+    const app = join(home, "app");
+    await mkdir(app, { recursive: true });
+    await writeFile(join(home, "elsewhere.yml"), "services:\n  secret-db: { ports: ['5432:5432'] }\n");
+    await symlink(join(home, "elsewhere.yml"), join(app, "compose.yml"));
+    await writeFile(
+      join(app, "package.json"),
+      `{"dependencies":{"react":"19.0.0"},"x":"${"a".repeat(1024 * 1024)}"}`,
+    );
+    const linked = await detectProject(app);
+    expect(linked.composeServices).toEqual([]);
+    expect(linked.testTypes).toEqual(["api"]);
+    await rm(join(app, "compose.yml"));
+    await writeFile(join(app, "compose.yml"), "services:\n  empty: null\n  web: { ports: ['8080:80'] }\n");
+    expect((await detectProject(app)).composeServices).toEqual([
+      { name: "empty" },
+      { name: "web", port: 80 },
+    ]);
   });
 });
 

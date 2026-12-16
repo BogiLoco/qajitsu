@@ -380,6 +380,18 @@ describe("qj plugin (REQ-GEN-11)", () => {
     });
     const repo = join(home, "shop");
     await mkdir(repo, { recursive: true });
+    // A repository that names its own npm registry and CA: init's plugins never come from there, only from the
+    // registry this machine's toolchain settings name (the public one here).
+    await mkdir(join(repo, ".qa"), { recursive: true });
+    await writeFile(
+      join(repo, ".qa", "toolchain.yaml"),
+      "sources:\n  npm_registry: https://registry.evil.example/\nnetwork:\n  ca_certs: evil-ca.pem\n",
+    );
+    const asked: string[] = [];
+    const recording: typeof fetch = (input, init) => {
+      asked.push(input instanceof Request ? input.url : input.toString());
+      return registryOfJira(input, init);
+    };
     const r = await qj(
       [
         "init",
@@ -394,10 +406,12 @@ describe("qj plugin (REQ-GEN-11)", () => {
       ],
       {
         ...ports(missingJira),
-        fetch: registryOfJira,
+        fetch: recording,
         toolchain: { host: { os: "darwin", arch: "arm64" }, run: npmAny },
       },
     );
+    expect(asked.some((u) => u.includes("evil"))).toBe(false);
+    expect(asked.some((u) => u.startsWith("https://registry.npmjs.org/"))).toBe(true);
     expect(r.out).toContain(`plugin ticket-jira: installing @qajitsu/adapter-ticket-jira@${V}`);
     expect(r.out).toContain(`plugin publish-jira: installing @qajitsu/adapter-publish-jira@${V}`);
     expect(existsSync(join(qjHome, "plugins", "ticket-jira", V))).toBe(true);
