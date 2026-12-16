@@ -163,7 +163,7 @@ const printable = (line: string): string =>
 const MAX_OUTPUT_LINES = 40;
 
 /** Masks every string in a value, keys left as they are. */
-function maskStrings<T>(mask: (text: string) => string, value: T): T {
+export function maskStrings<T>(mask: (text: string) => string, value: T): T {
   if (typeof value === "string") return mask(value) as T;
   if (Array.isArray(value)) return value.map((v: unknown) => maskStrings(mask, v)) as T;
   if (value !== null && typeof value === "object")

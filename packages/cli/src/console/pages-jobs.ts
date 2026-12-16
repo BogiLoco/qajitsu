@@ -68,6 +68,7 @@ ${form("fetch", "Fetch", `<label>Ref <input name="ref" placeholder="repo=branch"
 ${form("plan", "Plan", runSelect)}
 ${form("run", "Run", `${runSelect}<label>Environment <input name="env" placeholder="profile or URL" size="18"></label> `)}
 ${runs.length === 0 ? "" : form("resume", "Resume", runSelect)}
+${form("explore", "Explore", `<label>Goal <input name="goal" required minlength="3" maxlength="1000" placeholder="checkout around the terms change" size="36"></label> ${runSelect}<label>Environment <input name="env" placeholder="profile or URL" size="14"></label> <label>Minutes <input name="timeBox" type="number" min="1" max="240" placeholder="10" size="4"></label> `)}
 ${runs.length === 0 ? "" : form("publish", "Publish…", runSelect)}
 ${runs.length === 0 ? "" : form("bug", "File bugs…", `${runSelect}<label>Cases <input name="cases" placeholder="all FAILED, or TC-01,TC-03" size="22" pattern="TC-[0-9]{2,4}(,TC-[0-9]{2,4})*"></label> `)}
 <p class="muted">Each runs in the background as the matching qj command; you can leave the page. Publish and bugs show what they would send and ask first.</p></section>`;

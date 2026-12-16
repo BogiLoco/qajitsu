@@ -156,7 +156,7 @@ describe("console jobs: starting work (REQ-WEB-12, ADR-0020)", () => {
     const l = await lab();
     expect((await l.start("shop", "run", { ticket: "DEMO-1" })).ok).toBe(true);
     expect((await l.start("bank", "run", { ticket: "BANK-1" })).ok).toBe(true);
-    const third = await l.start("app", "explore", { ticket: "APP-1" });
+    const third = await l.start("app", "explore", { ticket: "APP-1", goal: "checkout" });
     expect(third).toMatchObject({ ok: false });
     if (!third.ok) expect(third.reason).toMatch(/2 jobs .*browser or device/);
     expect((await l.start("app", "fetch", { ticket: "APP-1" }, { maxJobs: 3 })).ok).toBe(true);

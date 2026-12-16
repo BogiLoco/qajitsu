@@ -1046,7 +1046,12 @@ live frame once a secret was typed); without a live frame the latest step screen
 they return (method, masked URL, status, time; REQ-WEB-05/AC2), the requests of each case's page (documents, XHR and
 fetch, marked page, with the step they happened in; a request that failed says failed), and the spec output: the
 latest whole lines each case's test code printed, masked line by line, per case and labelled untrusted (terminal escapes,
-control characters and direction overrides removed), at most 1 MB per attempt; never part of the record. A run's Agent activity page (REQ-WEB-16) lists the agents' tool calls in order from its journal: stage, agent role,
+control characters and direction overrides removed), at most 1 MB per attempt; never part of the record. A ticket's Explore form (REQ-WEB-14) starts `qj explore` as a job with its goal (one line), environment, run and time
+box (1 to 240 minutes). A session's page shows, while it runs, the latest screenshot (labelled as such), the agent's
+current action and each observation as it is recorded, refreshed every 3 s; Cancel on its job's page stops it with its
+report. Once it ended, each observation shows its details and the screenshots of its steps, and Propose as a case runs
+`qj explore promote` as a job. A project's Exploratory sessions page lists every session with its goal, ticket, start,
+duration, how it ended and its number of observations; observations never carry a status. A run's Agent activity page (REQ-WEB-16) lists the agents' tool calls in order from its journal: stage, agent role,
 tool, arguments, outcome (the result summary, or the rule that denied the call) and duration, with a filter that shows
 only denials; every string is masked before it becomes text, and nothing there is a result. The run's
 `live/` folder holds these previews (0600); it is never evidence and is not published. A run's logs page shows QAJitsu's log, the

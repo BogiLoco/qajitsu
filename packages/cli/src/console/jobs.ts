@@ -115,6 +115,12 @@ export interface JobForm {
   readonly jiraUrl?: string | undefined;
   readonly projectKey?: string | undefined;
   readonly envUrl?: string | undefined;
+  /** `qj explore` (REQ-WEB-14/AC1): what to explore and the time box in minutes. */
+  readonly goal?: string | undefined;
+  readonly timeBox?: string | undefined;
+  /** `qj explore promote` (REQ-WEB-14/AC3): the session and the observation to propose as a case. */
+  readonly session?: string | undefined;
+  readonly observation?: string | undefined;
 }
 
 const invalid = (message: string): never => {
@@ -192,7 +198,51 @@ export function jobArgs(command: JobCommand, form: JobForm): string[] {
   }
   const ticket = TicketKeySchema.safeParse(form.ticket);
   if (!ticket.success) return invalid("The ticket is a Jira key like SHOP-482.");
+  // REQ-WEB-14: explore takes its own fields only, never a free option.
+  if (command === "explore") {
+    if (form.variant !== undefined && form.variant !== "" && form.variant !== "promote")
+      return invalid("Explore starts a session, or proposes an observation (promote).");
+    const foreign =
+      form.variant === "promote"
+        ? [form.goal, form.timeBox, form.env, form.ref, form.pr, form.cases]
+        : [form.ref, form.pr, form.cases, form.session, form.observation];
+    if (foreign.some((v) => v !== undefined && v !== ""))
+      return invalid(
+        "Explore takes a goal, an environment, a run and a time box; promote a session and an observation.",
+      );
+  }
+  // REQ-WEB-14/AC3: an observation proposed as a draft case of the ticket's next plan version.
+  if (command === "explore" && form.variant === "promote") {
+    if (!/^S\d{2,3}$/.test(form.session ?? "") || !/^O\d{1,3}$/.test(form.observation ?? ""))
+      return invalid("Propose an observation of a session, e.g. O1 of S01.");
+    const run = RunIdSchema.safeParse(form.run);
+    if (!run.success) return invalid("The run is an id like 20261209-1500-k7f3.");
+    return [
+      "promote",
+      ticket.data,
+      `--session=${form.session ?? ""}`,
+      `--observation=${form.observation ?? ""}`,
+      `--run=${run.data}`,
+    ];
+  }
   const args: string[] = [ticket.data];
+  // REQ-WEB-14/AC1: an exploratory session's goal and time box.
+  if (command === "explore") {
+    const goal = (form.goal ?? "").trim();
+    // eslint-disable-next-line no-control-regex
+    if (
+      goal.length < 3 ||
+      goal.length > 1000 ||
+      /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(goal)
+    )
+      return invalid("Say what to explore in one line, e.g. checkout around the terms change.");
+    args.push(`--goal=${goal}`);
+    if (form.timeBox !== undefined && form.timeBox !== "") {
+      if (!/^\d{1,3}$/.test(form.timeBox) || Number(form.timeBox) < 1 || Number(form.timeBox) > 240)
+        return invalid("The time box is 1 to 240 minutes.");
+      args.push(`--time-box=${form.timeBox}`);
+    }
+  }
   if (form.run !== undefined && form.run !== "") {
     const run = RunIdSchema.safeParse(form.run);
     if (!run.success) invalid("The run is an id like 20261209-1500-k7f3.");

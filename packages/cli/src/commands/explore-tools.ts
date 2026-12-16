@@ -132,6 +132,8 @@ export function createExploreTools(ctx: {
       ok: record.ok,
       ...(record.error !== undefined ? { error: record.error } : {}),
       url: record.url,
+      // REQ-WEB-14/AC2: the console shows the latest screenshot while the session runs.
+      ...(record.screenshot !== undefined ? { screenshot: record.screenshot } : {}),
     });
     return `${id} ${error === undefined ? "done" : `failed: ${error}`}. Page: ${path()}`;
   };

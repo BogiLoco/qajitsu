@@ -69,6 +69,9 @@ import { settingsPage, settingsPreviewPage } from "./pages-settings.js";
 import { environmentsPage } from "./pages-environments.js";
 import { agentActivity, readRunEvents } from "./agent-activity.js";
 import { agentActivityPage } from "./pages-agent-activity.js";
+import { exploreLive, exploreSessions, sessionScreenshot } from "./explore.js";
+import { exploreSessionPage, exploreSessionsPage } from "./pages-explore.js";
+import { maskStrings } from "./live.js";
 import {
   checkEnvironment,
   originOf,
@@ -395,8 +398,15 @@ export async function startConsole(options: {
       send(res, 404, notFoundPage("Not found."));
       return;
     }
-    if (!command.success || !["fetch", "plan", "run", "resume", "publish", "bug"].includes(command.data)) {
-      send(res, 400, actionPage("Start", back, false, "Choose fetch, plan, run, resume, publish or bug."));
+    if (
+      !command.success ||
+      !["fetch", "plan", "run", "resume", "publish", "bug", "explore"].includes(command.data)
+    ) {
+      send(
+        res,
+        400,
+        actionPage("Start", back, false, "Choose fetch, plan, run, resume, publish, bug or explore."),
+      );
       return;
     }
     const value = (name: string): string | undefined => {
@@ -408,7 +418,19 @@ export async function startConsole(options: {
       qjHome,
       slug,
       command: command.data,
-      form: { ticket, run, env: value("env"), ref: value("ref"), pr: value("pr"), cases: value("cases") },
+      form: {
+        ticket,
+        run,
+        env: value("env"),
+        ref: value("ref"),
+        pr: value("pr"),
+        cases: value("cases"),
+        goal: value("goal"),
+        timeBox: value("timeBox"),
+        variant: value("variant"),
+        session: value("session"),
+        observation: value("observation"),
+      },
       ...(run !== undefined && RunIdSchema.safeParse(run).success ? { runDir: join(root, ticket, run) } : {}),
       user: options.jobs.user,
       env: options.env,
@@ -1418,7 +1440,7 @@ export async function startConsole(options: {
         200,
         ticketsPage(slug, await consoleTickets(root)).replace(
           "</body>",
-          `<p><a href="/p/${encodeURIComponent(slug)}/settings">Settings</a> · <a href="/p/${encodeURIComponent(slug)}/envs">Environments</a> · <a href="/p/${encodeURIComponent(slug)}/secrets">Secrets</a></p>${options.jobs === undefined ? "" : healthForms(slug, csrfOf(req) ?? "")}</body>`,
+          `<p><a href="/p/${encodeURIComponent(slug)}/settings">Settings</a> · <a href="/p/${encodeURIComponent(slug)}/envs">Environments</a> · <a href="/p/${encodeURIComponent(slug)}/explore">Exploratory sessions</a> · <a href="/p/${encodeURIComponent(slug)}/secrets">Secrets</a></p>${options.jobs === undefined ? "" : healthForms(slug, csrfOf(req) ?? "")}</body>`,
         ),
       );
       return;
@@ -1445,6 +1467,12 @@ export async function startConsole(options: {
           }),
         ),
       );
+      return;
+    }
+    // REQ-WEB-14/AC4: the project's exploratory sessions.
+    if (t === "explore" && parts.length === 3) {
+      const mask = await maskFor(slug);
+      send(res, 200, mask(exploreSessionsPage(slug, maskStrings(mask, await exploreSessions(root)))));
       return;
     }
     // REQ-WEB-06: the project's environments, their last check, their profiles.
@@ -1583,6 +1611,47 @@ export async function startConsole(options: {
     }
     if (kind === "files" && (await serveFile(res, req.method === "HEAD", join(root, ticket, runId), rest)))
       return;
+    // REQ-WEB-14/AC2+AC3: an exploratory session as it runs or ran, and the screenshots of its actions.
+    if (kind === "explore" && (rest.length === 1 || rest.length === 3)) {
+      const runDir = join(root, ticket, runId);
+      const id = rest[0] ?? "";
+      if (rest.length === 3) {
+        const png = rest[1] === "shot" ? await sessionScreenshot(runDir, id, rest[2] ?? "") : undefined;
+        if (png === undefined) {
+          send(res, 404, notFoundPage("No such screenshot."));
+          return;
+        }
+        res.writeHead(200, {
+          "content-type": "image/png",
+          "content-length": String(png.length),
+          "content-security-policy": FILE_POLICY,
+          "x-content-type-options": "nosniff",
+          "cache-control": "no-store",
+        });
+        res.end(png);
+        return;
+      }
+      const live = await exploreLive(runDir, id);
+      if (live === undefined) {
+        send(res, 404, notFoundPage("No such exploratory session."));
+        return;
+      }
+      const mask = await maskFor(slug);
+      send(
+        res,
+        200,
+        mask(
+          exploreSessionPage(
+            slug,
+            ticket,
+            runId,
+            maskStrings(mask, live),
+            options.jobs === undefined ? undefined : (csrfOf(req) ?? ""),
+          ),
+        ),
+      );
+      return;
+    }
     // REQ-WEB-16: the agents' tool calls of a run, a masked projection of its journal (ADR-0019).
     if (kind === "agents" && rest.length === 0) {
       const mask = await maskFor(slug);
