@@ -55,7 +55,7 @@ export const createBuildProject = async (
   options: {
     readonly buildExec?: CommandExec;
     readonly now?: () => Date;
-    readonly ports?: Partial<RunPorts & Pick<RuntimePorts, "fetch" | "dockerExec">>;
+    readonly ports?: Partial<RunPorts & Pick<RuntimePorts, "fetch" | "dockerExec" | "env">>;
   } = {},
 ) => {
   const { home, project } = await createCliProject(

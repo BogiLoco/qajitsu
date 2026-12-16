@@ -28,6 +28,7 @@ export const PLUGIN_TYPES = [
   "knowledge store",
   "document source",
   "message capture",
+  "notifier",
   "test data",
   "mock server",
   "tool",

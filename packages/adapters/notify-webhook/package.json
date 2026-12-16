@@ -1,0 +1,64 @@
+{
+  "name": "@qajitsu/adapter-notify-webhook",
+  "version": "0.3.0",
+  "description": "QAJitsu notifier: core-written messages to Slack, Microsoft Teams or a webhook (REQ-PUB-12).",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BogiLoco/qajitsu.git",
+    "directory": "packages/adapters/notify-webhook"
+  },
+  "homepage": "https://github.com/BogiLoco/qajitsu/tree/main/packages/adapters/notify-webhook#readme",
+  "bugs": {
+    "url": "https://github.com/BogiLoco/qajitsu/issues"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "exports": {
+    ".": {
+      "qajitsu-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.test.ts",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepublishOnly": "node ../../../scripts/publish-guard.mjs"
+  },
+  "dependencies": {},
+  "peerDependencies": {
+    "@qajitsu/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@qajitsu/core": "workspace:*"
+  },
+  "qajitsu": {
+    "plugin": {
+      "types": [
+        "notifier"
+      ],
+      "core_api": "^1.0.0",
+      "secrets": [
+        "webhook URL"
+      ],
+      "hosts": [
+        "config"
+      ],
+      "permissions": [
+        "network"
+      ]
+    }
+  }
+}

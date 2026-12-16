@@ -108,6 +108,7 @@ import {
 } from "./progress.js";
 import { checkRunReadiness, commentEnvReadiness, formatEnvReadiness } from "../env-readiness.js";
 import { publisherFor } from "./publish.js";
+import { notifyNow, runEndedLines } from "./notify.js";
 
 /**
  * The environment readiness gate of a run (REQ-ENV-13): checks, waits as configured, records the report in
@@ -964,6 +965,17 @@ export async function runRun(
             .join("")}`,
         );
     }
+    // REQ-PUB-12/AC1+AC3: the people who wait are told the run ended, with counts computed from the verdict; a channel
+    // that fails is retried from the outbox and never changes the run's result or exit code.
+    if (ws.record.data["bench"] === undefined) {
+      await notifyNow(session, ports, "run-ended", {
+        title: `${ws.ticket}: run ${ws.runId} ended`,
+        lines: runEndedLines(
+          verdict.cases.map((c) => c.status),
+          verdict.ok,
+        ),
+      });
+    }
     // REQ-OBS-03: export what this command added to the journal; telemetry never changes the result.
     // REQ-NFR-11/AC3: a stage over its time budget is a warning, never a status.
     await warnStageBudgets(session, io, ["run", "audit", "triage"]);
@@ -1382,6 +1394,13 @@ async function executeCases(
       user: run.user ?? "unknown",
       timeoutMs: project.config.manual.timeout_s * 1000,
       ...(run.cancel ? { signal: run.cancel.signal } : {}),
+      // REQ-PUB-12/AC1: a step that waits for a person outside the terminal is announced on the project's channels.
+      onWaiting: (request) =>
+        notifyNow(session, ports, "manual-step", {
+          title: `${session.ws.ticket}: manual step ${request.caseId} ${request.stepId} waits for a person`,
+          // Code-built only: the step's wording is the planner's text, never sent to a channel (ADR-0022).
+          lines: ["The step's instructions are in the console."],
+        }),
     }),
     manualTimeoutMs: project.config.manual.timeout_s * 1000,
     stopReason: timeStop,

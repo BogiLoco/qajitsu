@@ -2739,6 +2739,72 @@
       },
       "additionalProperties": false
     },
+    "notifications": {
+      "default": {
+        "channels": []
+      },
+      "type": "object",
+      "properties": {
+        "console_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "channels": {
+          "default": [],
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "slack",
+                  "teams",
+                  "webhook"
+                ]
+              },
+              "url": {
+                "type": "string",
+                "pattern": "^secret:\\/\\/[a-z0-9-]+\\/.+$"
+              },
+              "on": {
+                "default": [
+                  "plan-approval",
+                  "manual-step",
+                  "publish-preview",
+                  "author-question",
+                  "run-ended"
+                ],
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "plan-approval",
+                    "manual-step",
+                    "publish-preview",
+                    "author-question",
+                    "run-ended"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "name",
+              "type",
+              "url"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "test_cases": {
       "default": [],
       "maxItems": 10,

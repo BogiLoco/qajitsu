@@ -13,6 +13,7 @@ export const PLUGIN_TYPES = [
   "ticket source",
   "test-case source",
   "publisher",
+  "notifier",
   "ticket workflow",
   "bug tracker",
   "code host",

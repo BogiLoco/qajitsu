@@ -57,3 +57,4 @@ export type { TicketComment, TicketTransition, TicketWorkflow } from "./ticket-w
 export type { ArchivedObject, EvidenceArchive, RetentionMode } from "./evidence-archive.js";
 export type { AttachmentStore, StoredAttachment } from "./attachment-store.js";
 export type { TestDataProvider, TestDataRecord } from "./test-data.js";
+export type { Notification, NotificationEvent, Notifier } from "./notifier.js";

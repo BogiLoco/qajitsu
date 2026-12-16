@@ -394,7 +394,7 @@ the evidence bundle as pipeline artifacts.
 - [REQ-PUB-08](requirements/publishing.md#req-pub-08--promote-ticket-cases-to-the-regression-suite) Promote ticket cases to the regression suite (should, implemented, AC 4/4)
 - [REQ-PUB-09](requirements/publishing.md#req-pub-09--release-readiness-report) Release readiness report (could, implemented, AC 4/4)
 - [REQ-PUB-11](requirements/publishing.md#req-pub-11--oversized-attachments-on-azure-blob-storage) Oversized attachments on Azure Blob Storage (could, proposed, AC 0/3)
-- [REQ-PUB-12](requirements/publishing.md#req-pub-12--notifications) Notifications (should, accepted, AC 0/5)
+- [REQ-PUB-12](requirements/publishing.md#req-pub-12--notifications) Notifications (should, in-progress, AC 4/5)
 - [REQ-LLM-09](requirements/models.md#req-llm-09--start-with-an-api-key-only) Start with an API key only (should, implemented, AC 6/6)
 - [REQ-LLM-10](requirements/models.md#req-llm-10--model-profiles-from-gateways-litellm-openrouter) Model profiles from gateways (LiteLLM, OpenRouter) (could, implemented, AC 4/4)
 - [REQ-LLM-15](requirements/models.md#req-llm-15--context-profiles-and-provider-renderers) Context profiles and provider renderers (must, implemented, AC 5/5)
