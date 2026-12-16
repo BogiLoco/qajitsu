@@ -219,7 +219,7 @@ and `qj bench` reports detection and false-FAILED rates per model.
 - [REQ-KNOW-11](requirements/knowledge.md#req-know-11--measured-benefit) Measured benefit (should, implemented, AC 1/1)
 - [REQ-WEB-08](requirements/web.md#req-web-08--contextual-chat) Contextual chat (could, proposed, AC 0/5)
 - [REQ-WEB-09](requirements/web.md#req-web-09--chat-actions-are-proposals) Chat actions are proposals (must, proposed, AC 0/3)
-- [REQ-WEB-14](requirements/web.md#req-web-14--exploratory-sessions-from-the-console) Exploratory sessions from the console (should, in-progress, AC 3/4)
+- [REQ-WEB-14](requirements/web.md#req-web-14--exploratory-sessions-from-the-console) Exploratory sessions from the console (should, implemented, AC 4/4)
 - [REQ-WEB-16](requirements/web.md#req-web-16--agent-activity-view) Agent activity view (should, implemented, AC 3/3)
 - [REQ-SKILL-01](requirements/skills.md#req-skill-01--skill-format-and-progressive-loading) Skill format and progressive loading (should, proposed, AC 0/4)
 - [REQ-SKILL-02](requirements/skills.md#req-skill-02--general-and-project-skill-libraries) General and project skill libraries (should, proposed, AC 0/6)

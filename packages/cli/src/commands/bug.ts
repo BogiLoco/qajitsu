@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createFileBugTracker } from "@qajitsu/adapter-files";
 import type * as JiraPublishPlugin from "@qajitsu/adapter-publish-jira";
@@ -7,13 +8,15 @@ import {
   ConfigError,
   GateFailedError,
   QajitsuError,
+  RunRecordSchema,
   keywords,
   maskCredentials,
   readTicketSnapshot,
   type BugMatch,
   type BugTracker,
+  type RunWorkspace,
 } from "@qajitsu/core";
-import { renderBugReport, type BugReportModel } from "@qajitsu/report";
+import { renderBugReport, type BugReportModel, type RenderedBugReport } from "@qajitsu/report";
 import { createMasker } from "@qajitsu/steps";
 import type { RuntimePorts } from "../adapters.js";
 import { openSession, type ModelPorts, type RunSession } from "../session.js";
@@ -138,6 +141,150 @@ function reportModel(
 }
 
 /**
+ * Records a filed bug in `run.json` from the record as it is now, not as it was when the command opened the run: a
+ * person may answer late, and other commands may have written the run meanwhile.
+ *
+ * @param ws - The run.
+ * @param key - The list in `data`, e.g. `bugs`.
+ * @param entry - The bug to add.
+ */
+export async function recordFiledBug(ws: RunWorkspace, key: string, entry: object): Promise<void> {
+  const fresh = RunRecordSchema.parse(JSON.parse(await readFile(ws.path("run.json"), "utf8")));
+  const list = Array.isArray(fresh.data[key]) ? (fresh.data[key] as unknown[]) : [];
+  await ws.update({ ...fresh, data: { ...fresh.data, [key]: [...list, entry] } });
+}
+
+/** Whether `run.json` as it is now already lists a bug for this item. */
+export async function filedAlready(
+  ws: RunWorkspace,
+  key: string,
+  matches: (entry: Record<string, unknown>) => boolean,
+): Promise<boolean> {
+  const fresh = RunRecordSchema.parse(JSON.parse(await readFile(ws.path("run.json"), "utf8")));
+  const list = Array.isArray(fresh.data[key]) ? (fresh.data[key] as Record<string, unknown>[]) : [];
+  return list.some(matches);
+}
+
+/** Applies `mask` to every string inside a JSON value. */
+const maskStringsDeep = <T>(value: T, mask: (t: string) => string): T => {
+  const walk = (v: unknown): unknown =>
+    typeof v === "string"
+      ? mask(v)
+      : Array.isArray(v)
+        ? v.map(walk)
+        : v !== null && typeof v === "object"
+          ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]))
+          : v;
+  return walk(value) as T;
+};
+
+/** A bug filed or linked: its key, and whether it was created. */
+export interface FiledBug {
+  readonly key: string;
+  readonly url?: string | undefined;
+  readonly created: boolean;
+}
+
+/**
+ * Files one rendered bug report after the person's decision (REQ-PUB-07/AC1+AC4+AC5): masked and refused if anything
+ * secret-shaped is left, similar open bugs shown first, then create, link or skip; without a terminal only `--yes`
+ * (and no similar bug, unless `--force-new`) or `--link` act. A created bug is linked to the tested ticket.
+ *
+ * @returns the bug, or undefined when the person skipped it
+ * @throws {GateFailedError} `BUG_CONTAINS_SECRET`
+ */
+export async function fileBug(input: {
+  /** What is reported, e.g. `TC-01` or `S01/O1`. */
+  readonly label: string;
+  readonly report: RenderedBugReport;
+  /** Text whose keywords find similar open bugs. */
+  readonly words: string;
+  readonly components: readonly string[];
+  readonly options: Pick<BugOptions, "link" | "yes" | "forceNew">;
+  readonly session: RunSession;
+  readonly tracker: BugTracker;
+  readonly io: CommandIO;
+  /** Checked right before anything is filed (the person may take long to answer): false when it was filed meanwhile. */
+  readonly stillOpen?: () => Promise<boolean>;
+}): Promise<FiledBug | undefined> {
+  const { label, report, options, session, tracker, io } = input;
+  const { masker, project, ws } = session;
+  // REQ-PUB-07/AC5: masked, then refused if anything secret-shaped is left.
+  const mask = (t: string): string => maskCredentials(masker.maskText(t));
+  const draft = {
+    project: project.config.jira.project_key,
+    summary: mask(report.summary),
+    description: {
+      // Every text node too: a credential pattern the masker has never seen is still masked (REQ-PUB-07/AC5).
+      adf: maskStringsDeep(masker.maskJson(report.adf), (t) => maskCredentials(t)),
+      wiki: mask(report.wiki),
+      text: mask(report.text),
+    },
+    components: [...input.components],
+    labels: ["qajitsu"],
+  };
+  if (masker.containsSecret(JSON.stringify(draft)))
+    throw new GateFailedError(
+      "BUG_CONTAINS_SECRET",
+      `${label}: the bug report would contain a secret value.`,
+      {},
+    );
+  io.write(`\n${label}: ${draft.summary}\n${draft.description.text}\n`);
+  let matches: readonly BugMatch[] = [];
+  if (options.link === undefined) {
+    // Masked before the words leave for the tracker's search, which runs before anyone confirmed anything.
+    const words = keywords(mask(input.words)).filter(
+      (w) => w.length >= 3 && !STOP.has(w) && !masker.containsSecret(w) && maskCredentials(w) === w,
+    );
+    matches = await tracker.findSimilar({ project: draft.project, components: draft.components, words });
+    if (matches.length > 0)
+      io.write(
+        `Similar open bugs:\n${matches.map((m) => `  ${m.key} ${m.summary} (${m.status})${m.url ? ` ${m.url}` : ""}`).join("\n")}\n`,
+      );
+  }
+  let action: { kind: "create" } | { kind: "link"; key: string } | { kind: "skip" };
+  if (options.link !== undefined) action = { kind: "link", key: options.link };
+  else if (io.ask) {
+    const answer = (
+      await io.ask(
+        matches.length > 0
+          ? `Create a new bug, or link to an existing one? [c]reate, [l]ink <KEY>, [s]kip: `
+          : "Create this bug? [c]reate, [s]kip: ",
+      )
+    ).trim();
+    const link = /^l(?:ink)?\s+([A-Z][A-Z0-9_]+-\d+)$/.exec(answer);
+    action = /^c(reate)?$/i.test(answer)
+      ? { kind: "create" }
+      : link?.[1]
+        ? { kind: "link", key: link[1] }
+        : { kind: "skip" };
+  } else if (options.yes === true && (matches.length === 0 || options.forceNew === true))
+    action = { kind: "create" };
+  else {
+    io.writeError(
+      matches.length > 0
+        ? `${label}: similar open bugs exist; link one with --link <KEY> or create anyway with --yes --force-new.\n`
+        : `${label}: not interactive; create with --yes.\n`,
+    );
+    action = { kind: "skip" };
+  }
+  if (action.kind === "skip") return undefined;
+  if (input.stillOpen !== undefined && !(await input.stillOpen())) {
+    io.write(`${label}: reported meanwhile; nothing filed.\n`);
+    return undefined;
+  }
+  if (action.kind === "link") {
+    await tracker.link(ws.ticket, action.key);
+    io.write(`${label}: linked ${ws.ticket} to ${action.key}.\n`);
+    return { key: action.key, created: false };
+  }
+  const bug = await tracker.createBug(draft);
+  await tracker.link(bug.key, ws.ticket);
+  io.write(`${label}: created ${bug.key}${bug.url ? ` ${bug.url}` : ""}, linked to ${ws.ticket}.\n`);
+  return { key: bug.key, url: bug.url, created: true };
+}
+
+/**
  * `qajitsu bug <TICKET> [--cases TC-01]`: reports FAILED cases as bugs (REQ-PUB-07). For each case it first searches
  * the tracker for similar open bugs and shows them; the user creates a new bug, links the failure to an existing one,
  * or skips (AC1). The report is rendered by code from the run, masked and scanned for secrets (AC2, AC3, AC5); a new
@@ -156,7 +303,7 @@ export async function runBug(
   const masker = ports.masker ?? createMasker();
   try {
     const session = await openSession(rawKey, options.run, io.cwd, ports, masker);
-    const { ws, project, events } = session;
+    const { ws, events } = session;
     if (ws.record.data["results"] === undefined)
       throw new ConfigError("RUN_NOT_EXECUTED", "This run has no results yet; run 'qajitsu run' first.", {});
     if (ws.record.data["bench"] !== undefined)
@@ -203,97 +350,29 @@ export async function runBug(
         io.write(`${caseId}: already reported as ${already.key}.\n`);
         continue;
       }
-      const report = renderBugReport(reportModel(session, verdict, caseId, hints.get(caseId)));
-      // REQ-PUB-07/AC5: masked, then refused if anything secret-shaped is left.
-      const mask = (t: string): string => maskCredentials(masker.maskText(t));
-      const draft = {
-        project: project.config.jira.project_key,
-        summary: mask(report.summary),
-        description: {
-          adf: masker.maskJson(report.adf),
-          wiki: mask(report.wiki),
-          text: mask(report.text),
-        },
+      const report = renderBugReport(reportModel(session, verdict, caseId, hints.get(caseId)), (t) =>
+        maskCredentials(session.masker.maskText(t)),
+      );
+      const planCase = verdict.plan.cases.find((c) => c.id === caseId);
+      const filed = await fileBug({
+        label: caseId,
+        report,
+        words: `${planCase?.title ?? ""} ${(verdict.cases.find((c) => c.caseId === caseId)?.failures ?? []).map((f) => f.field.split(".").at(-1) ?? "").join(" ")}`,
         components: ticket.components,
-        labels: ["qajitsu"],
-      };
-      if (masker.containsSecret(JSON.stringify(draft)))
-        throw new GateFailedError(
-          "BUG_CONTAINS_SECRET",
-          `${caseId}: the bug report would contain a secret value.`,
-          {},
-        );
-      io.write(`\n${caseId}: ${draft.summary}\n${draft.description.text}\n`);
-      let matches: readonly BugMatch[] = [];
-      if (options.link === undefined) {
-        const planCase = verdict.plan.cases.find((c) => c.id === caseId);
-        const words = keywords(
-          `${planCase?.title ?? ""} ${(verdict.cases.find((c) => c.caseId === caseId)?.failures ?? []).map((f) => f.field.split(".").at(-1) ?? "").join(" ")}`,
-        ).filter((w) => w.length >= 3 && !STOP.has(w));
-        matches = await tracker.findSimilar({ project: draft.project, components: ticket.components, words });
-        if (matches.length > 0)
-          io.write(
-            `Similar open bugs:\n${matches.map((m) => `  ${m.key} ${m.summary} (${m.status})${m.url ? ` ${m.url}` : ""}`).join("\n")}\n`,
-          );
-      }
-      let action: { kind: "create" } | { kind: "link"; key: string } | { kind: "skip" };
-      if (options.link !== undefined) action = { kind: "link", key: options.link };
-      else if (io.ask) {
-        const answer = (
-          await io.ask(
-            matches.length > 0
-              ? `Create a new bug, or link to an existing one? [c]reate, [l]ink <KEY>, [s]kip: `
-              : "Create this bug? [c]reate, [s]kip: ",
-          )
-        ).trim();
-        const link = /^l(?:ink)?\s+([A-Z][A-Z0-9_]+-\d+)$/.exec(answer);
-        action = /^c(reate)?$/i.test(answer)
-          ? { kind: "create" }
-          : link?.[1]
-            ? { kind: "link", key: link[1] }
-            : { kind: "skip" };
-      } else if (options.yes === true && (matches.length === 0 || options.forceNew === true))
-        action = { kind: "create" };
-      else {
-        io.writeError(
-          matches.length > 0
-            ? `${caseId}: similar open bugs exist; link one with --link <KEY> or create anyway with --yes --force-new.\n`
-            : `${caseId}: not interactive; create with --yes.\n`,
-        );
-        action = { kind: "skip" };
-      }
-      if (action.kind === "skip") {
+        options,
+        session,
+        tracker,
+        io,
+        stillOpen: async () => !(await filedAlready(ws, "bugs", (b) => b["caseId"] === caseId)),
+      });
+      if (filed === undefined) {
         declined += 1;
         continue;
       }
-      let record: {
-        caseId: string;
-        key: string;
-        url?: string | undefined;
-        created: boolean;
-        at: string;
-        by: string;
-      };
-      if (action.kind === "link") {
-        await tracker.link(ws.ticket, action.key);
-        record = { caseId, key: action.key, created: false, at: ports.now().toISOString(), by: user };
-        io.write(`${caseId}: linked ${ws.ticket} to ${action.key}.\n`);
-      } else {
-        const bug = await tracker.createBug(draft);
-        await tracker.link(bug.key, ws.ticket);
-        record = {
-          caseId,
-          key: bug.key,
-          url: bug.url,
-          created: true,
-          at: ports.now().toISOString(),
-          by: user,
-        };
-        io.write(`${caseId}: created ${bug.key}${bug.url ? ` ${bug.url}` : ""}, linked to ${ws.ticket}.\n`);
-      }
+      const record = { caseId, ...filed, at: ports.now().toISOString(), by: user };
       created += 1;
       previous.push(record);
-      await ws.update({ data: { ...ws.record.data, bugs: [...previous] } });
+      await recordFiledBug(ws, "bugs", record);
       events.emit(
         "publish",
         { kind: "user", name: user },

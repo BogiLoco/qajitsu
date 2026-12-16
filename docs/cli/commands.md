@@ -792,6 +792,25 @@ was expected and the steps as JSON; nothing runs until someone adds it to a test
 
 Exit codes: `0` plan version written, `3` unknown session or observation, approved plan, or other errors.
 
+### `qajitsu explore bug <ticket>`
+
+Reports an observation of a browser exploratory session as a bug (REQ-WEB-14/AC3), with the confirmation of
+`qajitsu bug`: similar open bugs first, then create, link or skip. The report is rendered by code from the session:
+what the exploring agent described, labelled as its words and not a test result, the actions it cites as the session
+recorded them, the tested version and their screenshots by SHA-256; it is masked and refused if a secret is left. A
+created bug is linked to the ticket. Reporting an observation changes no status. A command-line session's observation
+becomes a regression test proposal with `explore promote` instead.
+
+- `--session <id>`: exploratory session, e.g. `S01` (required)
+- `--observation <id>`: observation, e.g. `O1` (required)
+- `--run <id>`: run id (default: latest run of the ticket)
+- `--link <key>`: link the ticket to this existing bug instead of creating one
+- `--yes`: create without asking when no similar open bug is found
+- `--force-new`: with `--yes`, create even when similar open bugs exist
+
+Exit codes: `0` filed or already reported, `2` nothing filed (skipped, or similar bugs exist without a terminal), `3`
+unknown session or observation, a secret in the report, or other errors.
+
 ## Results and evidence
 
 ### `qajitsu evidence <ticket>`
@@ -1081,8 +1100,9 @@ latest whole lines each case's test code printed, masked line by line, per case 
 control characters and direction overrides removed), at most 1 MB per attempt; never part of the record. A ticket's Explore form (REQ-WEB-14) starts `qj explore` as a job with its goal (one line), environment, run and time
 box (1 to 240 minutes). A session's page shows, while it runs, the latest screenshot (labelled as such), the agent's
 current action and each observation as it is recorded, refreshed every 3 s; Cancel on its job's page stops it with its
-report. Once it ended, each observation shows its details and the screenshots of its steps, and Propose as a case runs
-`qj explore promote` as a job. A project's Exploratory sessions page lists every session with its goal, ticket, start,
+report. Once it ended, each observation shows its details and the screenshots of its steps; Propose as a case runs
+`qj explore promote` as a job, and Report as a bug runs `qj explore bug` as a job that shows the report and similar
+open bugs and waits for the person's create, link or skip on its page. A project's Exploratory sessions page lists every session with its goal, ticket, start,
 duration, how it ended and its number of observations; observations never carry a status. A project's Cost page (REQ-WEB-11) computes everything from the project's spend ledger (`qj budget`): this month
 against `budget.month.max_cost_usd`, the period's totals (the last 7 days, this month or all time, optionally one
 model), the tickets and test cases from the most to the least expensive and the cost per model, role and stage, each

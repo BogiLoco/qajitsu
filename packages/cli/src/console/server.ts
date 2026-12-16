@@ -64,7 +64,7 @@ import {
 import { healthForms, jobForms, jobPage, jobTray, manualSection } from "./pages-jobs.js";
 import { baselineImage, runBaselines } from "./baselines.js";
 import {
-  APPROVER_JOBS,
+  approverJob,
   atLeast,
   requiredRole,
   roleFor,
@@ -1304,7 +1304,7 @@ export async function startConsole(options: {
     // Answering or cancelling a job that publishes, promotes or accepts baselines is that job's decision.
     if (parts[0] === "jobs" && needed.project !== undefined) {
       const job = (await jobs()).find((j) => j.project === needed.project && j.id === parts[2]);
-      if (job?.job !== undefined && APPROVER_JOBS.has(job.job.command)) role = "approver";
+      if (job?.job !== undefined && approverJob(job.job.command, job.job.args[0])) role = "approver";
     }
     if (needed.project === undefined || !atLeast(roleIn(needed.project), role)) {
       send(

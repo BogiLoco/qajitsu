@@ -401,10 +401,15 @@ export function jobArgs(command: JobCommand, form: JobForm): string[] {
   if (!ticket.success) return invalid("The ticket is a Jira key like SHOP-482.");
   // REQ-WEB-14: explore takes its own fields only, never a free option.
   if (command === "explore") {
-    if (form.variant !== undefined && form.variant !== "" && form.variant !== "promote")
-      return invalid("Explore starts a session, or proposes an observation (promote).");
+    if (
+      form.variant !== undefined &&
+      form.variant !== "" &&
+      form.variant !== "promote" &&
+      form.variant !== "bug"
+    )
+      return invalid("Explore starts a session, proposes an observation (promote) or reports it as a bug.");
     const foreign =
-      form.variant === "promote"
+      form.variant === "promote" || form.variant === "bug"
         ? [form.goal, form.timeBox, form.env, form.ref, form.pr, form.cases]
         : [form.ref, form.pr, form.cases, form.session, form.observation];
     if (foreign.some((v) => v !== undefined && v !== ""))
@@ -413,13 +418,14 @@ export function jobArgs(command: JobCommand, form: JobForm): string[] {
       );
   }
   // REQ-WEB-14/AC3: an observation proposed as a draft case of the ticket's next plan version.
-  if (command === "explore" && form.variant === "promote") {
+  // REQ-WEB-14/AC3: or reported as a bug, after the person's create, link or skip on the job's page (never --yes).
+  if (command === "explore" && (form.variant === "promote" || form.variant === "bug")) {
     if (!/^S\d{2,3}$/.test(form.session ?? "") || !/^O\d{1,3}$/.test(form.observation ?? ""))
       return invalid("Propose an observation of a session, e.g. O1 of S01.");
     const run = RunIdSchema.safeParse(form.run);
     if (!run.success) return invalid("The run is an id like 20261209-1500-k7f3.");
     return [
-      "promote",
+      form.variant,
       ticket.data,
       `--session=${form.session ?? ""}`,
       `--observation=${form.observation ?? ""}`,
@@ -649,8 +655,17 @@ async function startNow(input: Parameters<typeof startJob>[0]): Promise<StartRes
       ok: false,
       reason: `This machine runs ${String(live.length)} jobs, its limit: ${live.map(describe).join(", ")}.`,
     };
-  const browsers = live.filter((j) => j.job !== undefined && BROWSER_COMMANDS.has(j.job.command));
-  if (BROWSER_COMMANDS.has(input.command) && browsers.length >= MAX_BROWSER_JOBS)
+  const browsers = live.filter(
+    (j) =>
+      j.job !== undefined &&
+      BROWSER_COMMANDS.has(j.job.command) &&
+      !(j.job.command === "explore" && ["promote", "bug"].includes(j.job.args[0] ?? "")),
+  );
+  // Proposing or reporting an observation drives no browser: it only waits for the person.
+  const drivesBrowser =
+    BROWSER_COMMANDS.has(input.command) &&
+    !(input.command === "explore" && ["promote", "bug"].includes(args[0] ?? ""));
+  if (drivesBrowser && browsers.length >= MAX_BROWSER_JOBS)
     return {
       ok: false,
       reason: `${String(MAX_BROWSER_JOBS)} jobs already drive a browser or device: ${browsers.map(describe).join(", ")}.`,
