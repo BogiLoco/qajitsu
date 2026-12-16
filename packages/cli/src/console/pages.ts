@@ -17,7 +17,7 @@ body{font:14px/1.5 system-ui,sans-serif;margin:0;padding:0 16px 48px;color:var(-
 header{display:flex;gap:12px;align-items:baseline;border-bottom:1px solid var(--line);padding:12px 0;margin-bottom:16px}
 header a{color:inherit;text-decoration:none;font-weight:600}nav{color:var(--muted)}nav a{color:inherit}
 table{border-collapse:collapse;width:100%;max-width:1100px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--muted);font-weight:500}code,pre{font:12px/1.45 ui-monospace,monospace}pre{background:var(--chip);padding:12px;overflow:auto;border-radius:6px}
+th{color:var(--muted);font-weight:500}code,pre{font:12px/1.45 ui-monospace,monospace}pre{background:var(--chip);padding:12px;overflow:auto;border-radius:6px}.diff .da{color:#1a7f37}.diff .dr{color:#cf222e}.diff .dk{color:var(--muted)}
 .s{display:inline-block;padding:0 6px;border-radius:4px;background:var(--chip);font-size:12px}
 .PASSED{color:#1a7f37}.FAILED{color:#cf222e}.FLAKY,.NEEDS_REVIEW{color:#9a6700}.BLOCKED,.NOT_RUN{color:var(--muted)}
 .muted{color:var(--muted)}section{margin:20px 0}h1{font-size:20px}h2{font-size:16px;margin-top:24px}

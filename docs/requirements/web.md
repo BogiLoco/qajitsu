@@ -243,7 +243,7 @@ Several applications are tested side by side; each is a project, set up and chan
       spending this month; every page has a project switcher, and an "All projects" view merges the lists.
 - [ ] AC2: Adding a project works as `qj init`: the repository is detected, the questions are a form, then the
       `qj doctor` and `qj doctor --recommend` findings are shown with what to install.
-- [ ] AC3: Project settings (ticket system, code hosts, models and roles, budget, test types, browsers, mobile,
+- [x] AC3: Project settings (ticket system, code hosts, models and roles, budget, test types, browsers, mobile,
       plugins) are forms; a change is shown as a diff of the configuration file, validated with the same schema the
       CLI uses, keeps the file's comments and is saved only after the person confirms it.
 - [x] AC4: Secrets appear only as `secret://` references with whether they resolve; a value can be replaced (in the

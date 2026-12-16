@@ -1061,7 +1061,15 @@ installed if the plan changed since. Steps that need sudo cannot ask for a passw
 secret not set in the console's environment can be replaced: the value goes into the project's `.env.local`
 (atomically, mode 0600, its other lines kept), only when git ignores that file and it is not a link. A value is one line
 without a single quote (Compose, which also reads the file, would end it there), and variables that change how
-programs run (`PATH`, `NODE_*`, `LD_*`, `QAJITSU_*` and similar) are never written from the console. A job's state describes its process; results and statuses stay on the run's pages. Starting the
+programs run (`PATH`, `NODE_*`, `LD_*`, `QAJITSU_*` and similar) are never written from the console. A project's Settings
+page (REQ-WEB-13/AC3) edits `.qa/qa.project.yaml` by section: the ticket system, code hosts and repositories, models
+and roles, and mobile as their YAML block (written as typed, comments included), the budget, test types and browsers
+as fields. A change is shown as a diff first and checked with the schema `qj` uses; Save asks for a confirmation and
+writes exactly the previewed change, only if the file is unchanged since, leaving every other key, line and comment of
+the file as it was. The preview names a change that reaches a new host, runs a new command or uses another credential
+reference. A
+change holding a value that looks like a secret is refused (write it as a `secret://` reference), and a section that
+already holds one is shown read-only. Plugins follow from the settings; Check tools installs the missing ones. A job's state describes its process; results and statuses stay on the run's pages. Starting the
 same work twice, a run another process holds, or more jobs than the machine allows (two that drive a browser or a
 device, six in all by default) is refused with the reason, never queued.
 
