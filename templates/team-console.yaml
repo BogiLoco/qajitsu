@@ -1,0 +1,18 @@
+# QAJitsu team console (REQ-WEB-17, ADR-0023): `qj console --team team-console.yaml`.
+# Put it behind a TLS reverse proxy; people sign in through your OIDC provider and get a role per project.
+
+public_url: https://qa.example.com # the address people open; https (http only on a loopback address)
+listen: { host: 127.0.0.1, port: 4173 } # where the proxy forwards to
+oidc:
+  issuer: https://login.example.com # its /.well-known/openid-configuration is read
+  client_id: qajitsu
+  client_secret: secret://env/QJ_OIDC_CLIENT_SECRET # environment only
+  # scopes: [openid, email, profile]
+  # groups_claim: groups # the ID token claim with the person's groups
+# viewer reads; tester starts work; approver approves plans, publishes, promotes, accepts baselines; admin changes
+# settings, environments and secret values. The highest matching rule wins; no rule: the project is not shown.
+roles:
+  - { project: "*", group: qa-team, role: tester }
+  - { project: shop, user: lead@example.com, role: approver }
+  - { project: "*", user: qa-admin@example.com, role: admin }
+# session_hours: 12

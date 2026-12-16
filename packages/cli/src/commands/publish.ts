@@ -32,7 +32,7 @@ import { exportRunTelemetry } from "./telemetry.js";
 import { certificateForPublish, certifiedVerdict } from "./certificate.js";
 import { applyVerdictPolicy, runWorkflow } from "./workflow.js";
 import { collectAndReport } from "./audit-collect.js";
-import { notifyNow, runEndedLines } from "./notify.js";
+import { notificationPath, notifyNow, runEndedLines } from "./notify.js";
 import { attachmentLimitOf, attachmentStoreOf, storableOversized, storedKey } from "../attachment-store.js";
 import { anchorJournal, codeAccessNote, computeVerdict, writeReports, type RunVerdict } from "./verdict.js";
 
@@ -155,6 +155,7 @@ function commentModel(
     summary: v.summary,
     failures,
     reproduce: `qajitsu evidence ${ws.ticket} --run ${ws.runId} --failed`,
+    ...consoleLinkOf(session),
     attachments: attachments.map((a) => a.name),
     notes,
     ...(stored.length > 0 ? { stored } : {}),
@@ -506,4 +507,15 @@ export async function runPublish(
     );
     return 3;
   }
+}
+
+/** The run's page in the project's console for the comment (REQ-WEB-17/AC3), when `console_url` is set. */
+function consoleLinkOf(session: RunSession): { consoleLink?: string } {
+  const { config } = session.project;
+  const base = (config.console_url ?? config.notifications.console_url)?.replace(/\/+$/, "");
+  if (base === undefined) return {};
+  const slug = session.project.project?.slug ?? config.project;
+  return {
+    consoleLink: `${base}${notificationPath(slug, { ticket: session.ws.ticket, runId: session.ws.runId })}`,
+  };
 }

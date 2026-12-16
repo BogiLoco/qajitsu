@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import { lstat, open, readFile, realpath } from "node:fs/promises";
@@ -5,6 +6,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { dirname, extname, isAbsolute, join, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import {
+  ConfigError,
   fileSpendLedger,
   SPEND_LEDGER_FILE,
   type SpendEntry,
@@ -61,6 +63,17 @@ import {
 } from "./jobs.js";
 import { healthForms, jobForms, jobPage, jobTray, manualSection } from "./pages-jobs.js";
 import { baselineImage, runBaselines } from "./baselines.js";
+import {
+  APPROVER_JOBS,
+  atLeast,
+  requiredRole,
+  roleFor,
+  type OidcClient,
+  type PendingSignin,
+  type TeamConfig,
+  type TeamRole,
+  type TeamUser,
+} from "./team.js";
 import { baselinesPage } from "./pages-baselines.js";
 import { stagesSection } from "./pages-stages.js";
 import { ticketStages } from "./stages.js";
@@ -175,6 +188,9 @@ async function insideFolder(folder: string, relative: string): Promise<boolean> 
   return root !== undefined && real?.startsWith(`${root}${sep}`) === true;
 }
 
+/** Where a team sign-in may return: the home page or a page of a project, never another site or a scheme. */
+const TEAM_NEXT = /^\/(p\/[\w%.~-]+(\/[\w%.~-]+)*)?$/;
+
 /** The commands a ticket's page starts as jobs (REQ-WEB-12, REQ-WEB-14, REQ-WEB-15). */
 const TICKET_COMMANDS: readonly string[] = [
   "fetch",
@@ -199,6 +215,8 @@ export interface ActionTarget {
   readonly slug: string;
   readonly ticket: string;
   readonly runId: string;
+  /** The person who takes the action in a team console (REQ-WEB-17/AC2); else the one who started the console. */
+  readonly user?: string;
 }
 
 /** What an action did, as the matching CLI command printed it. */
@@ -239,6 +257,8 @@ const MAX_FORM_BYTES = 512 * 1024;
 export interface ConsoleServer {
   /** The address to open, with the one-time token that signs the browser in. */
   readonly url: string;
+  /** The port it listens on. */
+  readonly port: number;
   readonly close: () => Promise<void>;
 }
 
@@ -285,6 +305,11 @@ export async function startConsole(options: {
   readonly secretsGitIgnored?: (projectDir: string) => Promise<boolean | undefined>;
   /** The fetch "Check now" uses for an environment's health and version paths (replaced in tests). */
   readonly envFetch?: typeof globalThis.fetch;
+  /**
+   * A team console (REQ-WEB-17, ADR-0023): sign-in through OIDC, roles per project, the base path and host of
+   * `public_url`. Without it the console is the local one of ADR-0019.
+   */
+  readonly team?: { readonly config: TeamConfig; readonly oidc: OidcClient };
 }): Promise<ConsoleServer> {
   const qjHome = qajitsuHome(options.env, options.userHome);
   const now = options.now ?? (() => new Date());
@@ -293,7 +318,27 @@ export async function startConsole(options: {
   let signinToken: string | undefined = options.token ?? randomBytes(24).toString("base64url");
   /** Session id → the form token of that session (REQ-WEB-01/AC3: changing actions need it). */
   const sessions = new Map<string, string>();
-  const prefix = `/${randomBytes(12).toString("base64url")}`;
+  /** Team console: session id → the person and when the session ends (REQ-WEB-17/AC1). */
+  const people = new Map<string, { readonly user: TeamUser; readonly until: number }>();
+  /** Team console: sign-ins waiting for the provider, by state; ten minutes each. */
+  const pendingSignins = new Map<string, PendingSignin>();
+  const team = options.team;
+  const publicUrl = team === undefined ? undefined : new URL(team.config.public_url);
+  const prefix =
+    publicUrl === undefined
+      ? `/${randomBytes(12).toString("base64url")}`
+      : publicUrl.pathname.replace(/\/+$/, "");
+  /** The person of the request being served, in a team console. */
+  const current = new AsyncLocalStorage<TeamUser>();
+  /** Who an action is recorded as: the signed-in person, else the person who started the console. */
+  const who = (): string => {
+    const person = current.getStore();
+    if (person !== undefined) return person.name;
+    // A team console records actions only for a signed-in person: code outside a request acts for nobody.
+    if (team !== undefined)
+      throw new ConfigError("TEAM_NO_PERSON", "No signed-in person for this action.", {});
+    return options.jobs?.user ?? "unknown";
+  };
   let hosts: readonly string[] = [];
   let cookieName = "qj_console";
   const signedIn = (req: IncomingMessage): boolean => {
@@ -302,7 +347,34 @@ export async function startConsole(options: {
       .map((c) => c.trim())
       .find((c) => c.startsWith(`${cookieName}=`))
       ?.slice(cookieName.length + 1);
-    return id !== undefined && [...sessions.keys()].some((s) => same(s, id));
+    if (id === undefined) return false;
+    const found = [...sessions.keys()].find((s) => same(s, id));
+    if (found === undefined) return false;
+    if (team === undefined) return true;
+    const person = people.get(found);
+    if (person === undefined || person.until < Date.now()) {
+      sessions.delete(found);
+      people.delete(found);
+      return false;
+    }
+    return true;
+  };
+  /** The person of a request's session in a team console. */
+  const personOf = (req: IncomingMessage): TeamUser | undefined => {
+    const id = (req.headers.cookie ?? "")
+      .split(";")
+      .map((c) => c.trim())
+      .find((c) => c.startsWith(`${cookieName}=`))
+      ?.slice(cookieName.length + 1);
+    const found = id === undefined ? undefined : [...sessions.keys()].find((s) => same(s, id));
+    return found === undefined ? undefined : people.get(found)?.user;
+  };
+  /** A person's role in a project; everyone is admin in the local console. */
+  const roleIn = (slug: string): TeamRole | undefined => {
+    if (team === undefined) return "admin";
+    // Outside a signed-in request (a timer, a loop) a team console grants nothing.
+    const person = current.getStore();
+    return person === undefined ? undefined : roleFor(team.config, person, slug);
   };
   const csrfOf = (req: IncomingMessage): string | undefined => {
     const id = (req.headers.cookie ?? "")
@@ -324,13 +396,17 @@ export async function startConsole(options: {
       };
     return jobsCache.list;
   };
-  /** The tray shown under every page's header, set per request (REQ-WEB-12/AC2). */
-  let tray = "";
+  /** The tray shown under every page's header, kept per request (REQ-WEB-12/AC2): people see only their projects. */
+  const trayStore = new AsyncLocalStorage<{ value: string }>();
+  const setTray = (value: string): void => {
+    const store = trayStore.getStore();
+    if (store !== undefined) store.value = value;
+  };
   const send = (res: ServerResponse, status: number, html: string, headers = PAGE_HEADERS): void => {
     res.writeHead(status, headers);
     res.end(
       html
-        .replace("</header>", `</header>${tray}`)
+        .replace("</header>", `</header>${trayStore.getStore()?.value ?? ""}`)
         .replaceAll('href="/', `href="${prefix}/`)
         .replaceAll('action="/', `action="${prefix}/`)
         .replaceAll(' src="/', ` src="${prefix}/`)
@@ -474,7 +550,7 @@ export async function startConsole(options: {
         baselineKey: value("baselineKey"),
       },
       ...(run !== undefined && RunIdSchema.safeParse(run).success ? { runDir: join(root, ticket, run) } : {}),
-      user: options.jobs.user,
+      user: who(),
       env: options.env,
       cwd: options.userHome,
       now,
@@ -571,7 +647,7 @@ export async function startConsole(options: {
             projectKey: form.get("projectKey") ?? "",
             envUrl: form.get("envUrl") ?? "",
           },
-      user: options.jobs.user,
+      user: who(),
       env: options.env,
       cwd: checked.folder,
       now,
@@ -927,7 +1003,7 @@ export async function startConsole(options: {
         tag: value("tag"),
         limit: value("limit"),
       },
-      user: options.jobs.user,
+      user: who(),
       env: options.env,
       cwd: options.userHome,
       now,
@@ -1006,10 +1082,7 @@ export async function startConsole(options: {
     };
     const key = `${slug}/${id}`;
     const runDir = await heldRunDir(slug, record);
-    if (
-      runDir === undefined ||
-      !(await writeCancelRequest(runDir, { by: options.jobs.user, at: now().toISOString() }))
-    ) {
+    if (runDir === undefined || !(await writeCancelRequest(runDir, { by: who(), at: now().toISOString() }))) {
       signal("SIGTERM");
     } else if (!cancelTimers.has(key)) {
       const grace = options.jobs.cancelGraceMs ?? 60_000;
@@ -1061,7 +1134,7 @@ export async function startConsole(options: {
       send(res, 400, actionPage("Answer", back, false, "That is not an answer this question takes."));
       return;
     }
-    const written = await writeReply(paths.ask, { n, answer, by: options.jobs.user });
+    const written = await writeReply(paths.ask, { n, answer, by: who() });
     if (written !== true) {
       send(
         res,
@@ -1212,9 +1285,48 @@ export async function startConsole(options: {
    * A changing action (REQ-WEB-01/AC3, REQ-WEB-07/AC3): only from the console's own page (its Origin), with the form
    * token of the signed-in session, as a small form; it runs the same code as the matching CLI command.
    */
+  /** Whether the signed-in person may make this change; answers the refusal itself when not. */
+  const allowedPost = async (
+    res: ServerResponse,
+    parts: readonly string[],
+    form: URLSearchParams,
+  ): Promise<boolean> => {
+    const needed = requiredRole("POST", parts, form);
+    if (needed === "refused" || needed === undefined) {
+      send(
+        res,
+        403,
+        actionPage("Not allowed", "/", false, "A team console does not do this: the server's operator does."),
+      );
+      return false;
+    }
+    let role = needed.role;
+    // Answering or cancelling a job that publishes, promotes or accepts baselines is that job's decision.
+    if (parts[0] === "jobs" && needed.project !== undefined) {
+      const job = (await jobs()).find((j) => j.project === needed.project && j.id === parts[2]);
+      if (job?.job !== undefined && APPROVER_JOBS.has(job.job.command)) role = "approver";
+    }
+    if (needed.project === undefined || !atLeast(roleIn(needed.project), role)) {
+      send(
+        res,
+        403,
+        actionPage(
+          "Not allowed",
+          "/",
+          false,
+          `This needs the ${role} role in ${needed.project ?? "the project"}.`,
+        ),
+      );
+      return false;
+    }
+    return true;
+  };
+
   const post = async (req: IncomingMessage, res: ServerResponse, path: string): Promise<void> => {
     const origin = req.headers.origin ?? "";
-    if (!hosts.some((h) => origin === `http://${h}`)) {
+    if (
+      publicUrl !== undefined ? origin !== publicUrl.origin : !hosts.some((h) => origin === `http://${h}`)
+    ) {
       res.writeHead(403, { "content-type": "text/plain" });
       res.end("forbidden: not from the console\n");
       return;
@@ -1248,6 +1360,8 @@ export async function startConsole(options: {
       .split("/")
       .filter((x) => x !== "")
       .map((x) => decodeURIComponent(x));
+    // REQ-WEB-17/AC2+AC4: in a team console code decides the role each change needs before anything runs.
+    if (team !== undefined && !(await allowedPost(res, parts, form))) return;
     // REQ-WEB-05/AC7 (ADR-0020 decision 8): /p/<slug>/t/<ticket>/r/<run>/step sets the run's step controls.
     if (
       parts.length === 7 &&
@@ -1338,7 +1452,8 @@ export async function startConsole(options: {
       send(res, 404, notFoundPage("Not found."));
       return;
     }
-    const target = { slug, ticket, runId };
+    // A team console acts as the signed-in person; the local console as the user its actions were set up with.
+    const target = { slug, ticket, runId, ...(team === undefined ? {} : { user: who() }) };
     const back = `/p/${encodeURIComponent(slug)}/t/${encodeURIComponent(ticket)}/r/${encodeURIComponent(runId)}/review`;
     let result: ActionResult;
     if (action === "approve") {
@@ -1400,6 +1515,93 @@ export async function startConsole(options: {
     send(res, result.ok ? 200 : 422, actionPage(title, back, result.ok, result.output));
   };
 
+  /** The provider's side of a team sign-in (REQ-WEB-17/AC1, ADR-0023): start it, or finish it on the way back. */
+  const teamSignin = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    path: string,
+    url: URL,
+    t: NonNullable<typeof team>,
+    base: URL,
+  ): Promise<void> => {
+    const nowMs = now().getTime();
+    for (const [state, p] of pendingSignins) if (nowMs - p.at > 600_000) pendingSignins.delete(state);
+    for (const [session, p] of people)
+      if (p.until < nowMs) {
+        people.delete(session);
+        sessions.delete(session);
+      }
+    const secure = base.protocol === "https:" ? "; Secure" : "";
+    const signinCookie = `${cookieName}_signin`;
+    const stateHash = (state: string): string => createHash("sha256").update(state).digest("base64url");
+    if (path === "/signin") {
+      // A flood of started sign-ins pushes out the oldest, never everyone's next one.
+      while (pendingSignins.size >= 1000) {
+        const oldest = pendingSignins.keys().next().value;
+        if (oldest === undefined) break;
+        pendingSignins.delete(oldest);
+      }
+      const wanted = url.searchParams.get("next") ?? "/";
+      const next = SIGNIN_NEXT.test(wanted) || TEAM_NEXT.test(wanted) ? wanted : "/";
+      try {
+        const started = await t.oidc.start(next);
+        pendingSignins.set(started.pending.state, started.pending);
+        res.writeHead(303, {
+          // The sign-in finishes only in the browser that started it (no login CSRF with someone else's code).
+          "set-cookie": `${signinCookie}=${stateHash(started.pending.state)}; HttpOnly; SameSite=Lax; Path=${prefix}/oidc/callback; Max-Age=600${secure}`,
+          location: started.url,
+          "cache-control": "no-store",
+          "referrer-policy": "no-referrer",
+        });
+        res.end();
+      } catch {
+        notSignedIn(res, "The sign-in provider cannot be reached; try again later.");
+      }
+      return;
+    }
+    const state = url.searchParams.get("state") ?? "";
+    const code = url.searchParams.get("code") ?? "";
+    const pending = [...pendingSignins.entries()].find(([s]) => same(s, state))?.[1];
+    const bound = (req.headers.cookie ?? "")
+      .split(";")
+      .map((c) => c.trim())
+      .find((c) => c.startsWith(`${signinCookie}=`))
+      ?.slice(signinCookie.length + 1);
+    if (
+      pending === undefined ||
+      bound === undefined ||
+      !same(bound, stateHash(pending.state)) ||
+      code === "" ||
+      code.length > 4096
+    ) {
+      notSignedIn(res, "This sign-in is not known or has expired; sign in again.");
+      return;
+    }
+    pendingSignins.delete(pending.state);
+    let user: TeamUser;
+    try {
+      user = await t.oidc.finish(pending, code);
+    } catch {
+      notSignedIn(res, "The sign-in could not be verified; sign in again.");
+      return;
+    }
+    const session = randomBytes(24).toString("base64url");
+    sessions.set(session, randomBytes(24).toString("base64url"));
+    const hours = t.config.session_hours;
+    people.set(session, { user, until: nowMs + hours * 3600_000 });
+    res.writeHead(303, {
+      // Lax: the provider's redirect back is a navigation from another site; changes still need the form token.
+      "set-cookie": [
+        `${cookieName}=${session}; HttpOnly; SameSite=Lax; Path=${prefix || "/"}${prefix ? "/" : ""}; Max-Age=${String(Math.round(hours * 3600))}${secure}`,
+        `${signinCookie}=; HttpOnly; SameSite=Lax; Path=${prefix}/oidc/callback; Max-Age=0${secure}`,
+      ],
+      location: `${prefix}${pending.next}`,
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
+    });
+    res.end();
+  };
+
   const route = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     // DNS rebinding: a request must name this address, never another host that resolves to it.
     if (!hosts.includes(req.headers.host ?? "")) {
@@ -1422,6 +1624,25 @@ export async function startConsole(options: {
     if (path === "/health" && (req.method === "GET" || req.method === "HEAD")) {
       res.writeHead(200, { "content-type": "text/plain", "cache-control": "no-store" });
       res.end(req.method === "HEAD" ? undefined : "ok\n");
+      return;
+    }
+    // REQ-WEB-17/AC1: a team console signs people in through the provider only; there is no one-time address.
+    if (team !== undefined && publicUrl !== undefined) {
+      if (path === "/signin" || path === "/oidc/callback") {
+        await teamSignin(req, res, path, url, team, publicUrl);
+        return;
+      }
+      const person = signedIn(req) ? personOf(req) : undefined;
+      if (person === undefined) {
+        const next = SIGNIN_NEXT.test(path) || TEAM_NEXT.test(path) ? path : "/";
+        res.writeHead(303, {
+          location: `${prefix}/signin?next=${encodeURIComponent(next)}`,
+          "cache-control": "no-store",
+        });
+        res.end();
+        return;
+      }
+      await current.run(person, () => serve(req, res, url, path));
       return;
     }
     if (path === "/signin") {
@@ -1453,6 +1674,11 @@ export async function startConsole(options: {
       notSignedIn(res, "Open the address qj console printed.");
       return;
     }
+    await serve(req, res, url, path);
+  };
+
+  /** Serves a request of a signed-in session (in a team console, inside the person's context). */
+  const serve = async (req: IncomingMessage, res: ServerResponse, url: URL, path: string): Promise<void> => {
     if (req.method === "POST") {
       await post(req, res, path);
       return;
@@ -1466,14 +1692,27 @@ export async function startConsole(options: {
       .split("/")
       .filter((p) => p !== "")
       .map((p) => decodeURIComponent(p));
-    tray = jobTray(await jobs());
+    // REQ-WEB-17/AC2: a project a person has no role in does not exist for them; adding projects is the operator's.
+    if (team !== undefined) {
+      const slug = parts[0] === "p" || parts[0] === "jobs" ? parts[1] : undefined;
+      if (
+        (slug !== undefined && !atLeast(roleIn(slug), "viewer")) ||
+        parts[0] === "projects" ||
+        (parts[0] === "jobs" && slug === undefined)
+      ) {
+        send(res, 404, notFoundPage("Not found."));
+        return;
+      }
+    }
+    let tray = jobTray((await jobs()).filter((j) => atLeast(roleIn(j.project), "viewer")));
     // REQ-WEB-13/AC1: a project switcher on every page.
     if (projects === undefined || Date.now() - projects.at > PROJECTS_TTL_MS)
       projects = { at: Date.now(), list: consoleProjects(options.env, options.userHome) };
     tray += projectSwitcher(
-      (await projects.list).map((p) => p.slug),
+      (await projects.list).map((p) => p.slug).filter((slug) => atLeast(roleIn(slug), "viewer")),
       parts[0] === "p" ? parts[1] : undefined,
     );
+    setTray(tray);
     if (parts.length === 2 && parts[0] === "assets" && parts[1] === "live.js") {
       res.writeHead(200, {
         "content-type": "text/javascript; charset=utf-8",
@@ -1489,8 +1728,13 @@ export async function startConsole(options: {
       return;
     }
     if (parts.length === 0) {
-      const all = await consoleProjects(options.env, options.userHome);
-      const add = options.jobs === undefined ? "" : `<p><a href="/projects/new">Add a project</a></p>`;
+      const all = (await consoleProjects(options.env, options.userHome)).filter((p) =>
+        atLeast(roleIn(p.slug), "viewer"),
+      );
+      const add =
+        options.jobs === undefined || team !== undefined
+          ? ""
+          : `<p><a href="/projects/new">Add a project</a></p>`;
       send(
         res,
         200,
@@ -1929,6 +2173,11 @@ export async function startConsole(options: {
       let busy = false;
       const push = async (): Promise<void> => {
         if (busy) return;
+        // A team sign-in that ended ends its live views too.
+        if (team !== undefined && !signedIn(req)) {
+          stopStream();
+          return;
+        }
         busy = true;
         try {
           const progress = await liveOf(root, slug, ticket, runId);
@@ -1989,33 +2238,48 @@ export async function startConsole(options: {
   };
 
   const server: Server = createServer((req, res) => {
-    route(req, res).catch(() => {
-      if (!res.headersSent)
-        send(res, 500, page("Error", [], `<p class="muted">The page could not be read.</p>`));
-      else res.destroy();
-    });
+    trayStore
+      .run({ value: "" }, () => route(req, res))
+      .catch(() => {
+        if (!res.headersSent)
+          send(res, 500, page("Error", [], `<p class="muted">The page could not be read.</p>`));
+        else res.destroy();
+      });
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(options.port ?? 0, "127.0.0.1", () => {
-      resolve();
-    });
+    server.listen(
+      team === undefined ? (options.port ?? 0) : (options.port ?? team.config.listen.port),
+      team === undefined ? "127.0.0.1" : team.config.listen.host,
+      () => {
+        resolve();
+      },
+    );
   });
   const port = (server.address() as { port: number }).port;
-  hosts = [`127.0.0.1:${String(port)}`, `localhost:${String(port)}`];
+  // A team console answers only to its public address (behind the TLS proxy); the local one to 127.0.0.1.
+  hosts =
+    publicUrl === undefined ? [`127.0.0.1:${String(port)}`, `localhost:${String(port)}`] : [publicUrl.host];
   // Two consoles on one machine never overwrite each other's sign-in.
   cookieName = `qj_console_${String(port)}`;
-  // Where it listens, for qj watch and qj console --signin-url; no token (ADR-0020).
-  self.info = { schema: 1, port, prefix, pid: process.pid, startedAt: now().toISOString() };
-  await writeConsoleInfo(qjHome, self.info);
+  // Where it listens, for qj watch and qj console --signin-url; no token (ADR-0020). A team console has no
+  // one-time addresses: people sign in through the provider.
+  if (team === undefined) {
+    self.info = { schema: 1, port, prefix, pid: process.pid, startedAt: now().toISOString() };
+    await writeConsoleInfo(qjHome, self.info);
+  } else signinToken = undefined;
   return {
-    url: `http://127.0.0.1:${String(port)}${prefix}/signin?token=${signinToken}`,
+    url:
+      publicUrl === undefined
+        ? `http://127.0.0.1:${String(port)}${prefix}/signin?token=${signinToken ?? ""}`
+        : `${publicUrl.origin}${prefix}/`,
+    port,
     close: async () => {
       for (const timer of cancelTimers.values()) clearTimeout(timer);
       for (const timer of streams) clearInterval(timer);
       streams.clear();
       cancelTimers.clear();
-      await removeConsoleInfo(qjHome, process.pid, port);
+      if (team === undefined) await removeConsoleInfo(qjHome, process.pid, port);
       await new Promise<void>((resolve) => {
         server.closeAllConnections();
         server.close(() => {

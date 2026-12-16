@@ -139,3 +139,23 @@ describe("budget section (REQ-FLOW-06/AC8)", () => {
     expect(renderJiraWiki(model)).not.toContain("h4. Budget");
   });
 });
+
+describe("console link in the comment (REQ-WEB-17/AC3)", () => {
+  it("REQ-WEB-17/AC3: the comment links the run in the project's console; a link that is not plain http(s) is left out", () => {
+    const link = "https://qa.example.test/p/demo/t/DEMO-1/r/20261003-1046-aaaa";
+    const adf = JSON.stringify(renderJiraAdf({ ...model, consoleLink: link }));
+    expect(adf).toContain(`"href":"${link}"`);
+    expect(adf).toContain("Open this run in the QAJitsu console");
+    expect(renderJiraWiki({ ...model, consoleLink: link })).toContain(
+      `[Open this run in the QAJitsu console|${link}]`,
+    );
+    expect(renderCommentPreview({ ...model, consoleLink: link })).toContain(`Console: ${link}`);
+    for (const bad of ["javascript:alert(1)", "https://user:pass@qa.example.test/p", "not a url"]) {
+      expect(JSON.stringify(renderJiraAdf({ ...model, consoleLink: bad })), bad).not.toContain(
+        "QAJitsu console",
+      );
+      expect(renderJiraWiki({ ...model, consoleLink: bad }), bad).not.toContain("QAJitsu console");
+    }
+    expect(JSON.stringify(renderJiraAdf(model))).not.toContain("QAJitsu console");
+  });
+});

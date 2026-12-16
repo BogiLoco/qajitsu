@@ -855,6 +855,11 @@ export const ProjectConfigSchema = z.strictObject({
     })
     .optional(),
   /**
+   * The project's console for links in Jira comments and notifications (REQ-WEB-17/AC3), e.g. a team console's
+   * `https://qa.example.com`; without it comments carry no console link.
+   */
+  console_url: z.url({ protocol: /^https?$/ }).optional(),
+  /**
    * Notifications (REQ-PUB-12, ADR-0022): channels told when something waits for a person or a run ends. A channel's
    * URL is a credential and always a `secret://` reference; its plugin (a notifier) formats and sends core-written
    * messages from an outbox, so a run never waits for one.
