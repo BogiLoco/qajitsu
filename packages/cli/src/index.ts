@@ -11,3 +11,4 @@ export * from "./console/data.js";
 export * from "./console/stages.js";
 export * from "./console/verdict-view.js";
 export * from "./console/draft-submit.js";
+export * from "./console/agent-work.js";

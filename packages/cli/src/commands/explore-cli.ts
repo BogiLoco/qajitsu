@@ -295,6 +295,8 @@ export async function runCliExplore(
               },
               maxSteps: maxSteps * 2 + 10,
               signal: timeBox.signal,
+              // REQ-GEN-16: a goal an external agent set (a job it started through MCP) is data, not instructions.
+              goalFrom: ports.env["QAJITSU_JOB_VIA"] === "mcp" ? "agent" : "person",
             },
           );
           report = result;

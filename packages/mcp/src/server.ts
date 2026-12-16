@@ -2,18 +2,24 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
+  AGENT_WORK_COMMANDS,
+  approvalRequest,
+  cancelAgentWork,
   consolePlan,
   consoleProjects,
   consoleRun,
   consoleRuns,
   consoleTickets,
+  agentJobs,
   readRunVerdict,
+  startAgentWork,
+  type AgentWorkDeps,
   submitDrafts,
   submitHeal,
   submitSpec,
   ticketStages,
 } from "@qajitsu/cli";
-import { maskCredentials, ProjectSlugSchema, RunIdSchema, TicketKeySchema } from "@qajitsu/core";
+import { JobIdSchema, maskCredentials, ProjectSlugSchema, RunIdSchema, TicketKeySchema } from "@qajitsu/core";
 import { z } from "zod";
 
 /** Where the server reads: the user's QAJitsu home, as the console does. */
@@ -22,6 +28,8 @@ export interface McpContext {
   readonly env: Readonly<Record<string, string | undefined>>;
   /** The user's home directory. */
   readonly userHome: string;
+  /** The process seams of the jobs the work tools start (tests); by default the console's. */
+  readonly jobs?: Omit<AgentWorkDeps, "env" | "userHome">;
 }
 
 const UNTRUSTED_NOTE =
@@ -244,6 +252,78 @@ const TOOLS: Readonly<Record<string, Tool<z.ZodType>>> = {
       };
     },
   }),
+  start_work: tool({
+    description:
+      "Start fetch, plan, run, resume or explore for a ticket as a console job, with the console's checks and limits. An environment (a profile name or a URL) must pass the project's allowlist; production is refused. A run or resume needs a plan a person approved whose hash still matches. You get the job id and its console page: the job ending is not a result. Read the verdict the run computed with run_status or verdict.",
+    input: Ticket.extend({
+      command: z.enum(AGENT_WORK_COMMANDS),
+      env: z.string().min(1).max(2000).optional(),
+      goal: z.string().min(3).max(1000).optional(),
+      time_box: z.number().int().min(1).max(240).optional(),
+    }),
+    run: async (
+      ctx,
+      input: z.infer<typeof Ticket> & {
+        command: (typeof AGENT_WORK_COMMANDS)[number];
+        env?: string | undefined;
+        goal?: string | undefined;
+        time_box?: number | undefined;
+      },
+      client,
+    ) => {
+      const result = await startAgentWork(
+        { env: ctx.env, userHome: ctx.userHome, ...ctx.jobs },
+        {
+          slug: input.project,
+          command: input.command,
+          ticket: input.ticket,
+          run: input.run,
+          env: input.env,
+          goal: input.goal,
+          timeBox: input.time_box,
+        },
+        client,
+      );
+      if (!result.started) throw new ToolError(result.reason);
+      return result;
+    },
+  }),
+  cancel_job: tool({
+    description:
+      "Cancel a job you started through this server (start_work), in the project named. A run stops at its next step and its unfinished cases end cancelled, never passed; jobs a person started are theirs to cancel.",
+    input: Project.extend({ job: JobIdSchema }),
+    run: async (ctx, input: { project: string; job: string }, client) => {
+      const result = await cancelAgentWork(
+        { env: ctx.env, userHome: ctx.userHome, ...ctx.jobs },
+        input.project,
+        input.job,
+        client,
+      );
+      if (!result.cancelled) throw new ToolError(result.reason);
+      return result;
+    },
+  }),
+  jobs: tool({
+    description:
+      "A project's console jobs, newest first: command, ticket, run, who started them and whether they still run. A job's state is not a test status.",
+    input: Project,
+    run: async (ctx, input: z.infer<typeof Project>) => {
+      await runsRoot(ctx, input.project);
+      return agentJobs({ env: ctx.env, userHome: ctx.userHome, ...ctx.jobs }, input.project);
+    },
+  }),
+  request_approval: tool({
+    description:
+      "Where a person approves the newest plan version of a run: the console's review page (when a console runs) and the `qj approve` command for their own terminal. It changes nothing; you cannot approve.",
+    input: Ticket,
+    run: async (ctx, input: z.infer<typeof Ticket>) => {
+      const { root, runId } = await runOf(ctx, input);
+      const run = await consoleRun(root, input.ticket, runId);
+      const version = run?.planVersions.at(-1);
+      if (version === undefined) throw new ToolError(`Run ${runId} has no plan yet.`);
+      return approvalRequest(ctx, { slug: input.project, ticket: input.ticket, run: runId, version });
+    },
+  }),
   journal_tail: tool({
     description: "The last events of a run's journal (at most 200), as recorded.",
     input: Ticket.extend({ lines: z.number().int().min(1).max(200).default(50) }),
@@ -268,14 +348,20 @@ const TOOLS: Readonly<Record<string, Tool<z.ZodType>>> = {
   }),
 };
 
-/** The tools that only read (REQ-GEN-16/AC2). */
-export const READ_TOOLS: readonly string[] = Object.keys(TOOLS).filter((t) => !t.startsWith("submit_"));
+/** The tools that start and cancel work (REQ-GEN-16/AC4); none of them returns a status. */
+export const WORK_TOOLS: readonly string[] = ["start_work", "cancel_job"];
+
+/** The tools that only read (REQ-GEN-16/AC2, AC5). */
+export const READ_TOOLS: readonly string[] = Object.keys(TOOLS).filter(
+  (t) => !t.startsWith("submit_") && !WORK_TOOLS.includes(t),
+);
 
 /** The tools that hand over drafts for QAJitsu's checks (REQ-GEN-16/AC3); none of them approves anything. */
 export const DRAFT_TOOLS: readonly string[] = Object.keys(TOOLS).filter((t) => t.startsWith("submit_"));
 
 /**
- * The QAJitsu MCP server (REQ-GEN-16, ADR-0021): read tools over the user's QAJitsu home. Every input is checked with
+ * The QAJitsu MCP server (REQ-GEN-16, ADR-0021): read, draft and work tools over the user's QAJitsu home. No tool
+ * approves, answers, publishes or sets a status. Every input is checked with
  * its schema; an unknown tool or a bad input is a tool error and changes nothing. Every answer is masked before it
  * leaves the server.
  *

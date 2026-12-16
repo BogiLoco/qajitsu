@@ -54,7 +54,11 @@ export const JobRecordSchema = z.strictObject({
   args: z.array(z.string().max(2000)).max(64),
   ticket: TicketKeySchema.optional(),
   runId: RunIdSchema.optional(),
-  startedBy: z.strictObject({ via: z.literal("console"), user: z.string().min(1).max(200) }),
+  startedBy: z.strictObject({
+    /** `console`: a person in the console; `mcp`: an external agent through the MCP server (REQ-GEN-16/AC4). */
+    via: z.enum(["console", "mcp"]),
+    user: z.string().min(1).max(200),
+  }),
   startedAt: z.iso.datetime(),
   pid: z.number().int().positive(),
 });

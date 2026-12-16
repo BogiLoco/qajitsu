@@ -118,7 +118,10 @@ export function jobPage(
   const rows = [
     ["State", jobStateText(job)],
     ["Command", `qj ${job.job?.command ?? ""} ${(job.job?.args ?? []).join(" ")}`],
-    ["Started", `${job.job?.startedAt ?? ""} by ${job.job?.startedBy.user ?? "?"} (console)`],
+    [
+      "Started",
+      `${job.job?.startedAt ?? ""} by ${job.job?.startedBy.user ?? "?"} (${job.job?.startedBy.via === "mcp" ? "an external agent through MCP" : "console"})`,
+    ],
     ["Job", job.id],
   ]
     .map(([k, v]) => `<tr><th>${esc(k ?? "")}</th><td>${esc(v ?? "")}</td></tr>`)
