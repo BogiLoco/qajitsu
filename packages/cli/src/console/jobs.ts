@@ -229,12 +229,10 @@ export function jobArgs(command: JobCommand, form: JobForm): string[] {
   // REQ-WEB-14/AC1: an exploratory session's goal and time box.
   if (command === "explore") {
     const goal = (form.goal ?? "").trim();
+    // One line: no control characters, line separators or direction overrides.
     // eslint-disable-next-line no-control-regex
-    if (
-      goal.length < 3 ||
-      goal.length > 1000 ||
-      /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(goal)
-    )
+    const unprintable = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+    if (goal.length < 3 || goal.length > 1000 || unprintable.test(goal))
       return invalid("Say what to explore in one line, e.g. checkout around the terms change.");
     args.push(`--goal=${goal}`);
     if (form.timeBox !== undefined && form.timeBox !== "") {
