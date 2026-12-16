@@ -49,8 +49,19 @@ const CREDENTIALS: readonly RegExp[] = [
 // References name a secret without containing it and are left alone: `secret://`, `{{template}}`, `${VAR}`, `$VAR`,
 // `process.env.X`.
 // The key may carry a prefix (`DB_PASSWORD`, `access_token`) and be a quoted JSON key (`"password": "..."`).
-const ASSIGNED =
-  /\b([A-Za-z0-9_]*?(?:password|passwd|pwd|secret|api[_-]?key|token|client[_-]?secret|secret[_-]?access[_-]?key))(?!:\/\/)(["']?\s*[:=]\s*)(["']?)(?!secret:\/\/|\{\{|\$\{|\$[A-Z_]|process\.env|env\.)([^\s"']{6,})\3/gi;
+// In escaped HTML (console pages) `&quot;` and `&#39;` are quotes too. A reference is exempt only when it is the whole
+// value: `{{x}}RealSecret` is masked.
+/** A reference that names a secret without holding it (`$VAR` is checked case-sensitively in `maskCredentials`). */
+const REFERENCE = String.raw`(?:secret:\/\/[^\s"'&<]+|\{\{[\w.-]+\}\}|\$\{\w+\}|process\.env\.\w+|env\.\w+)`;
+/** What may follow a whole value. */
+const END = String.raw`(?=[\s,;})\]<]|$)`;
+const ASSIGNED = new RegExp(
+  String.raw`\b([A-Za-z0-9_]*?(?:password|passwd|pwd|secret|api[_-]?key|token|client[_-]?secret|secret[_-]?access[_-]?key))(?!:\/\/)((?:["']|&quot;|&#39;)?\s*[:=]\s*)(["']|&quot;|&#39;|)` +
+    // Exempt only a whole reference, closed by the quote it opened with (an escaped one too when none was taken).
+    String.raw`(?!${REFERENCE}\3${END}|&quot;${REFERENCE}&quot;${END}|&#39;${REFERENCE}&#39;${END})` +
+    String.raw`([^\s"']{6,})\3`,
+  "gim",
+);
 /** A password in a URL: `https://user:pass@host`. */
 const URL_USERINFO = /\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:)([^\s@/]+)(@)/gi;
 /** Cookies a request carried or a response set. */
@@ -69,7 +80,10 @@ export function maskCredentials(text: string): string {
       /^(Bearer|Basic|Token)\s/.test(m) ? `${m.split(/\s+/)[0] ?? ""} ***` : "***",
     );
   out = out.replace(URL_USERINFO, "$1***$3").replace(COOKIE, "$1***");
-  return out.replace(ASSIGNED, (_m, key: string, sep: string, q: string) => `${key}${sep}${q}***${q}`);
+  // `$VAR` names a variable only in capitals (the pattern ignores case): `$Ecret2026x` is a value.
+  return out.replace(ASSIGNED, (m: string, key: string, sep: string, q: string, value: string) =>
+    /^\$[A-Z_][A-Z0-9_]*$/.test(value) ? m : `${key}${sep}${q}***${q}`,
+  );
 }
 
 const ENTITIES: Readonly<Record<string, string>> = {

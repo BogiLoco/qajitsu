@@ -108,7 +108,7 @@ The tester can look inside a run when they want to; by default the progress view
 
 ### REQ-WEB-06 · Environment management screen
 
-- Status: accepted
+- Status: in-progress
 - Priority: should
 - Stage: 6
 - Related: REQ-ENV-01, REQ-ENV-02, REQ-ENV-04, REQ-ENV-10, REQ-CFG-07, REQ-WEB-13
@@ -116,11 +116,11 @@ The tester can look inside a run when they want to; by default the progress view
 
 **Acceptance criteria**
 
-- [ ] AC1: Lists the project's environment profiles with mode, URLs, test account aliases and seed hooks; an edit produces a config change the person confirms before it is saved.
+- [x] AC1: Lists the project's environment profiles with mode, URLs, test account aliases and seed hooks; an edit produces a config change the person confirms before it is saved.
 - [ ] AC2: Shows live health per service, the deployed version and whether it matches the change (REQ-ENV-02), and the time of the last check.
 - [ ] AC3: Start, stop and restart for environments built locally (REQ-ENV-03); provided and preview environments offer only "check now".
 - [ ] AC4: Shows start-up logs and the reason of a BLOCKED start (REQ-ENV-04).
-- [ ] AC5: Secrets are shown as references only (`secret://...`) and can be replaced, never read back.
+- [x] AC5: Secrets are shown as references only (`secret://...`) and can be replaced, never read back.
 
 ### REQ-WEB-07 · Plan review screen
 

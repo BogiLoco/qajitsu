@@ -1075,7 +1075,14 @@ already holds one is shown read-only. Plugins follow from the settings; Check to
 environment; none when the folder has a `.qa/` already), then `qj init <name> --yes` runs in that folder as a job. Its
 page then offers the new project's checks: doctor, its recommendations with what to install, and the tools. A taken
 name, a folder that does not exist, lies in QAJitsu's home or is `/` or the home folder starts nothing; the job runs
-with `--no-use`, so the terminal's active project stays as it is. A job's state describes its process; results and statuses stay on the run's pages. Starting the
+with `--no-use`, so the terminal's active project stays as it is. A project's Environments page (REQ-WEB-06) lists
+the profiles of `.qa/envs/` with their mode (built locally or provided), address, whether runs may reach them (the
+allowlist and the production ban, with the reason when not), test account aliases, login and the setup and teardown
+hooks; credentials appear only as `secret://` references, replaced on the Secrets page. Check now asks an environment's
+health path and version path, only when runs may reach it, and shows the outcome, the deployed version and the time of
+the check. A profile is edited as its YAML with a diff, the schema check and a confirmation, like a settings section; a
+profile holding a value that looks like a secret is read-only, a new secret-like value is refused, and a production
+profile stays production from the console. A job's state describes its process; results and statuses stay on the run's pages. Starting the
 same work twice, a run another process holds, or more jobs than the machine allows (two that drive a browser or a
 device, six in all by default) is refused with the reason, never queued.
 

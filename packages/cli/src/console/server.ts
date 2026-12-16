@@ -66,6 +66,15 @@ import { checkNewProject, detectNewProject } from "./add-project.js";
 import { detectedProjectPage, newProjectPage } from "./pages-add-project.js";
 import { secretsPage } from "./pages-secrets.js";
 import { settingsPage, settingsPreviewPage } from "./pages-settings.js";
+import { environmentsPage } from "./pages-environments.js";
+import {
+  checkEnvironment,
+  originOf,
+  profileFile,
+  profileProblems,
+  projectEnvironments,
+  type EnvironmentCheck,
+} from "./environments.js";
 import {
   applySection,
   lineDiff,
@@ -231,6 +240,8 @@ export async function startConsole(options: {
   };
   /** Whether git ignores a project's `.env.local` before a secret is written to it (replaced in tests). */
   readonly secretsGitIgnored?: (projectDir: string) => Promise<boolean | undefined>;
+  /** The fetch "Check now" uses for an environment's health and version paths (replaced in tests). */
+  readonly envFetch?: typeof globalThis.fetch;
 }): Promise<ConsoleServer> {
   const qjHome = qajitsuHome(options.env, options.userHome);
   const now = options.now ?? (() => new Date());
@@ -512,6 +523,143 @@ export async function startConsole(options: {
     }
     res.writeHead(303, {
       location: `${prefix}/jobs/${encodeURIComponent(checked.slug)}/${encodeURIComponent(result.job.id)}`,
+      "cache-control": "no-store",
+    });
+    res.end();
+  };
+
+  /** REQ-WEB-06/AC2: the last "Check now" of each environment, by `<slug>/<profile>`; kept while the console runs. */
+  const envChecks = new Map<string, EnvironmentCheck>();
+
+  /**
+   * REQ-WEB-06/AC1+AC2: "Check now" of an environment, and a profile's edit previewed as a diff checked with the
+   * schema, then saved only with a confirmation and only if the file is still the one previewed. A profile holding a
+   * value the console masks is edited in the file only; a production profile stays production.
+   */
+  const envFromForm = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    slug: string,
+    name: string,
+    step: string,
+    form: URLSearchParams,
+  ): Promise<void> => {
+    const back = `/p/${encodeURIComponent(slug)}/envs`;
+    const envs =
+      options.jobs === undefined ? undefined : await projectEnvironments(options.env, options.userHome, slug);
+    const file = envs === undefined ? undefined : profileFile(envs.qaDir, name);
+    const current = file === undefined ? undefined : await readSettings(file);
+    if (file === undefined || current === undefined || !["check", "preview", "save"].includes(step)) {
+      send(res, 404, notFoundPage("Not found."));
+      return;
+    }
+    if (step === "check") {
+      const check = await checkEnvironment({
+        env: options.env,
+        userHome: options.userHome,
+        slug,
+        name,
+        fetch: options.envFetch ?? globalThis.fetch,
+        now,
+      });
+      if (check !== undefined) envChecks.set(`${slug}/${name}`, check);
+      res.writeHead(303, {
+        location: `${prefix}${back}#${encodeURIComponent(name)}`,
+        "cache-control": "no-store",
+      });
+      res.end();
+      return;
+    }
+    if (step === "save" && form.get("base") !== textHash(current.text)) {
+      send(
+        res,
+        409,
+        actionPage(
+          "Environments",
+          back,
+          false,
+          "The file changed since the preview; preview the change again.",
+        ),
+      );
+      return;
+    }
+    const mask = await maskFor(slug);
+    if (mask(current.text) !== current.text) {
+      send(
+        res,
+        400,
+        actionPage(
+          "Environments",
+          back,
+          false,
+          "This profile holds a value that looks like a secret; edit it in the file.",
+        ),
+      );
+      return;
+    }
+    // A textarea sends CRLF line ends; the file keeps LF and ends with a newline.
+    const typed = (form.get("f0") ?? "").replace(/\r\n?/g, "\n");
+    const next = typed.endsWith("\n") ? typed : `${typed}\n`;
+    const diff = lineDiff(current.text, next);
+    const productionOrigins = (envs?.environments ?? []).flatMap((e) => {
+      const origin = e.production && e.name !== name ? originOf(e.baseUrl) : undefined;
+      return origin === undefined ? [] : [origin];
+    });
+    const problems = profileProblems(current.text, next, mask, productionOrigins);
+    if (step === "preview") {
+      send(
+        res,
+        200,
+        mask(
+          settingsPreviewPage(slug, {
+            section: name,
+            fields: [["f0", next]],
+            diff,
+            problems,
+            base: textHash(current.text),
+            next: textHash(next),
+            notes: wideningNotes(diff),
+            csrf: csrfOf(req) ?? "",
+            place: { path: `envs/${encodeURIComponent(name)}`, title: name, file: `.qa/envs/${name}.yaml` },
+          }),
+        ),
+      );
+      return;
+    }
+    if (form.get("confirm") !== "1") {
+      send(res, 400, actionPage("Environments", back, false, "Confirm the change after its preview."));
+      return;
+    }
+    if (form.get("next") !== textHash(next)) {
+      send(
+        res,
+        409,
+        actionPage("Environments", back, false, "This is not the change previewed; preview it again."),
+      );
+      return;
+    }
+    if (problems.length > 0) {
+      send(res, 400, actionPage("Environments", back, false, problems.join(" ")));
+      return;
+    }
+    if ((await readSettings(file))?.text !== current.text) {
+      send(
+        res,
+        409,
+        actionPage(
+          "Environments",
+          back,
+          false,
+          "The file changed since the preview; preview the change again.",
+        ),
+      );
+      return;
+    }
+    await writeSettings(file, next, current.mode);
+    maskFor.forget(slug);
+    envChecks.delete(`${slug}/${name}`);
+    res.writeHead(303, {
+      location: `${prefix}${back}#${encodeURIComponent(name)}`,
       "cache-control": "no-store",
     });
     res.end();
@@ -1025,6 +1173,11 @@ export async function startConsole(options: {
       await addProjectFromForm(req, res, parts[1], form);
       return;
     }
+    // REQ-WEB-06: /p/<slug>/envs/<profile>/check|preview|save.
+    if (parts.length === 5 && parts[0] === "p" && parts[2] === "envs") {
+      await envFromForm(req, res, parts[1] ?? "", parts[3] ?? "", parts[4] ?? "", form);
+      return;
+    }
     // REQ-WEB-13/AC3: /p/<slug>/settings/preview shows a section's change; /save writes it after a confirmation.
     if (parts.length === 4 && parts[0] === "p" && parts[2] === "settings") {
       await settingsFromForm(req, res, parts[1] ?? "", parts[3] ?? "", form);
@@ -1263,7 +1416,7 @@ export async function startConsole(options: {
         200,
         ticketsPage(slug, await consoleTickets(root)).replace(
           "</body>",
-          `<p><a href="/p/${encodeURIComponent(slug)}/settings">Settings</a> · <a href="/p/${encodeURIComponent(slug)}/secrets">Secrets</a></p>${options.jobs === undefined ? "" : healthForms(slug, csrfOf(req) ?? "")}</body>`,
+          `<p><a href="/p/${encodeURIComponent(slug)}/settings">Settings</a> · <a href="/p/${encodeURIComponent(slug)}/envs">Environments</a> · <a href="/p/${encodeURIComponent(slug)}/secrets">Secrets</a></p>${options.jobs === undefined ? "" : healthForms(slug, csrfOf(req) ?? "")}</body>`,
         ),
       );
       return;
@@ -1287,6 +1440,33 @@ export async function startConsole(options: {
             csrf: options.jobs === undefined ? undefined : (csrfOf(req) ?? ""),
             mask,
             ...(/^[a-z-]{1,40}$/.test(saved) ? { saved } : {}),
+          }),
+        ),
+      );
+      return;
+    }
+    // REQ-WEB-06: the project's environments, their last check, their profiles.
+    if (t === "envs" && parts.length === 3) {
+      const envs = await projectEnvironments(options.env, options.userHome, slug);
+      if (envs === undefined) {
+        send(res, 404, notFoundPage("The project's configuration does not load."));
+        return;
+      }
+      const mask = await maskFor(slug);
+      const checks = new Map(
+        envs.environments.flatMap((e) => {
+          const c = envChecks.get(`${slug}/${e.name}`);
+          return c === undefined ? [] : [[e.name, c] as const];
+        }),
+      );
+      send(
+        res,
+        200,
+        mask(
+          environmentsPage(slug, envs, {
+            csrf: options.jobs === undefined ? undefined : (csrfOf(req) ?? ""),
+            mask,
+            checks,
           }),
         ),
       );
