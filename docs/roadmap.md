@@ -423,7 +423,7 @@ the evidence bundle as pipeline artifacts.
 - [REQ-WEB-03](requirements/web.md#req-web-03--outcome-reactions-during-execution) Outcome reactions during execution (could, proposed, AC 0/9)
 - [REQ-WEB-10](requirements/web.md#req-web-10--shareable-run-summary) Shareable run summary (could, proposed, AC 0/2)
 - [REQ-WEB-11](requirements/web.md#req-web-11--cost-view) Cost view (should, in-progress, AC 4/5)
-- [REQ-WEB-15](requirements/web.md#req-web-15--other-project-workflows-from-the-console) Other project workflows from the console (should, in-progress, AC 2/4)
+- [REQ-WEB-15](requirements/web.md#req-web-15--other-project-workflows-from-the-console) Other project workflows from the console (should, implemented, AC 4/4)
 - [REQ-WEB-17](requirements/web.md#req-web-17--team-console-with-accounts-and-roles) Team console with accounts and roles (should, proposed, AC 0/4)
 - [REQ-AUTO-03](requirements/automation.md#req-auto-03--suite-maintenance) Suite maintenance (could, proposed, AC 0/3)
 - [REQ-PERF-01](requirements/performance.md#req-perf-01--performance-plan-with-frozen-thresholds) Performance plan with frozen thresholds (should, proposed, AC 0/3)

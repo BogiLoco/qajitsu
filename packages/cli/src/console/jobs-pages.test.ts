@@ -443,4 +443,51 @@ describe("console jobs: pages (REQ-WEB-12)", () => {
     const forged = await s.post("/p/demo/t/DEMO-1/jobs", { csrf, command: "reproduce", run: "../../x" });
     expect(forged.status).toBe(409);
   }, 240_000);
+
+  it("REQ-WEB-15/AC1: a project's page starts regression, release, map and knowledge jobs as the CLI commands", async () => {
+    const s = await setup();
+    const page = await (await s.get("/p/demo")).text();
+    for (const command of ["regression", "release", "map", "knowledge"])
+      expect(page).toContain(`name="command" value="${command}"`);
+    const csrf = await s.csrfFrom("/p/demo");
+    const release = await s.post("/p/demo/jobs", {
+      csrf,
+      command: "release",
+      name: "Sprint 12",
+      variant: "sprint",
+    });
+    expect(release.status).toBe(303);
+    expect(s.spawned.at(-1)?.args.slice(1)).toEqual([
+      "--project",
+      "demo",
+      "release",
+      "--sprint",
+      "--",
+      "Sprint 12",
+    ]);
+    const search = await s.post("/p/demo/jobs", {
+      csrf,
+      command: "knowledge",
+      variant: "search",
+      query: "refunds",
+    });
+    expect(search.status).toBe(303);
+    expect(s.spawned.at(-1)?.args.slice(3)).toEqual(["knowledge", "search", "--", "refunds"]);
+    const refused = await s.post("/p/demo/jobs", { csrf, command: "plan" });
+    expect(refused.status).toBe(400);
+    // Removing documents needs its own confirmation; adding reads only inside the project.
+    const remove = { csrf, command: "knowledge", variant: "remove", query: "docs" };
+    expect((await s.post("/p/demo/jobs", remove)).status).toBe(400);
+    expect((await s.post("/p/demo/jobs", { ...remove, confirm: "1" })).status).toBe(303);
+    expect(s.spawned.at(-1)?.args.slice(3)).toEqual(["knowledge", "remove", "--", "docs"]);
+    const add = { csrf, command: "knowledge", variant: "add" };
+    expect((await s.post("/p/demo/jobs", { ...add, query: "/etc" })).status).toBe(400);
+    expect((await s.post("/p/demo/jobs", { ...add, query: "../.." })).status).toBe(400);
+    const ok = await s.post("/p/demo/jobs", { ...add, query: "tickets" });
+    expect(ok.status).toBe(303);
+    expect(s.spawned.at(-1)?.args.at(-1)).toBe(join(s.p.project, "tickets"));
+    // The CLI reads the name after -- as the release name.
+    const cli = await s.p.run(["release", "--sprint", "--", "Sprint 12"]);
+    expect(cli.err).not.toMatch(/unknown option|too many arguments/);
+  }, 240_000);
 });

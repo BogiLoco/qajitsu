@@ -93,6 +93,7 @@ ${form("feedback", "Record feedback", `${runSelect}<input type="hidden" name="va
 ${form("feedback", "Record an escaped defect", `${runSelect}<input type="hidden" name="variant" value="escaped"><label>Defect <input name="escaped" required pattern="[A-Z][A-Z0-9_]+-[0-9]+" size="10" placeholder="SHOP-512"></label> <label>Note <input name="note" maxlength="2000" size="24"></label> `)}
 <h3>Certificate</h3>
 ${form("verify-report", "Verify the certificate", oneRun)}
+${form("export", "Export the run's files", runSelect)}
 ${form("reproduce", "Reproduce without agents", `${oneRun}<label>Environment <input name="env" placeholder="profile or URL" size="14"></label> `)}`;
 }
 
@@ -223,5 +224,25 @@ export function healthForms(slug: string, csrf: string): string {
   const action = `/p/${seg(slug)}/jobs`;
   const form = (command: string, variant: string, label: string) =>
     `<form method="post" action="${action}"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="command" value="${command}"><input type="hidden" name="variant" value="${variant}"><button type="submit">${esc(label)}</button></form>`;
-  return `<section><h2>Health</h2>${form("doctor", "", "Check the project")}${form("doctor", "recommend", "Recommendations")}${form("doctor", "online", "Test connections")}${form("setup", "check", "Check tools")}<p class="muted">Each runs as the matching qj command. Installing tools is offered on the page of a tools check, after its plan.</p></section>`;
+  return `${workflowSection(action, csrf)}<section><h2>Health</h2>${form("doctor", "", "Check the project")}${form("doctor", "recommend", "Recommendations")}${form("doctor", "online", "Test connections")}${form("setup", "check", "Check tools")}<p class="muted">Each runs as the matching qj command. Installing tools is offered on the page of a tools check, after its plan.</p></section>`;
+}
+
+/**
+ * A project's workflows (REQ-WEB-15/AC1): regression packs, release readiness, the application map and the knowledge
+ * base, each started as the matching qj command; publishing a report still shows it and asks first.
+ */
+function workflowSection(action: string, csrf: string): string {
+  const form = (command: string, title: string, fields: string) =>
+    `<form method="post" action="${action}"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="command" value="${command}">${fields}<button type="submit">${esc(title)}</button></form>`;
+  const publish = `<label>Publish to <input name="publishTo" placeholder="SHOP-500 (asks first)" size="16" pattern="[A-Z][A-Z0-9_]+-[0-9]+"></label> `;
+  return `<section><h2>Workflows</h2>
+${form("regression", "Run the regression packs", `<label>Environment <input name="env" placeholder="profile or URL" size="14"></label> <label>Packs <input name="packs" placeholder="all, or SHOP-482,SHOP-490" size="20"></label> <label>Ref <input name="ref" placeholder="default branch" size="12"></label> ${publish}`)}
+${form("release", "Release readiness", `<label>Fix version or sprint <input name="name" required maxlength="80" placeholder="2.4.0" size="14"></label> <label><input type="checkbox" name="variant" value="sprint"> it is a sprint</label> ${publish}`)}
+${form("map", "Build the application map", "")}
+<h3>Knowledge base</h3>
+${form("knowledge", "Search", `<input type="hidden" name="variant" value="search"><label>Text <input name="query" required maxlength="1000" size="30"></label> <label>Tag <input name="tag" size="10"></label> <label>Results <input name="limit" type="number" min="1" max="99" placeholder="5" size="3"></label> `)}
+${form("knowledge", "Add documents", `<input type="hidden" name="variant" value="add"><label>File or folder in the project <input name="query" required maxlength="1000" size="30" placeholder="docs/payments"></label> <label>Tag <input name="tag" size="10"></label> `)}
+${form("knowledge", "Add .qa/knowledge", `<input type="hidden" name="variant" value="qa-knowledge">`)}
+${form("knowledge", "Remove", `<input type="hidden" name="variant" value="remove"><label>Source or file <input name="query" required maxlength="1000" size="30"></label> <label><input type="checkbox" name="confirm" value="1" required> remove these documents</label> `)}
+<p class="muted">Each runs in the background as the matching qj command and shows its output on the job's page. Sending documents to a cloud embedding model and publishing a report ask first.</p></section>`;
 }
