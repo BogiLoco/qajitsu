@@ -291,7 +291,7 @@ Several applications are tested side by side; each is a project, set up and chan
 
 ### REQ-WEB-16 · Agent activity view
 
-- Status: accepted
+- Status: implemented
 - Priority: should
 - Stage: 7
 - Related: REQ-VER-03, REQ-OBS-02, REQ-CFG-06, INV-2, INV-8, ADR-0019
@@ -300,10 +300,10 @@ Several applications are tested side by side; each is a project, set up and chan
 
 **Acceptance criteria**
 
-- [ ] AC1: For a run, the console lists the agents' tool calls in order: agent role, tool, arguments, outcome and
+- [x] AC1: For a run, the console lists the agents' tool calls in order: agent role, tool, arguments, outcome and
       duration.
-- [ ] AC2: Calls the guard denied are marked with the rule that denied them, and a filter shows only denials.
-- [ ] AC3: Arguments and outputs pass the masking layer and are shown as text; ticket, page and tool text never runs
+- [x] AC2: Calls the guard denied are marked with the rule that denied them, and a filter shows only denials.
+- [x] AC3: Arguments and outputs pass the masking layer and are shown as text; ticket, page and tool text never runs
       as markup.
 
 ### REQ-WEB-17 · Team console with accounts and roles

@@ -1046,7 +1046,9 @@ live frame once a secret was typed); without a live frame the latest step screen
 they return (method, masked URL, status, time; REQ-WEB-05/AC2), the requests of each case's page (documents, XHR and
 fetch, marked page, with the step they happened in; a request that failed says failed), and the spec output: the
 latest whole lines each case's test code printed, masked line by line, per case and labelled untrusted (terminal escapes,
-control characters and direction overrides removed), at most 1 MB per attempt; never part of the record. The run's
+control characters and direction overrides removed), at most 1 MB per attempt; never part of the record. A run's Agent activity page (REQ-WEB-16) lists the agents' tool calls in order from its journal: stage, agent role,
+tool, arguments, outcome (the result summary, or the rule that denied the call) and duration, with a filter that shows
+only denials; every string is masked before it becomes text, and nothing there is a result. The run's
 `live/` folder holds these previews (0600); it is never evidence and is not published. A run's logs page shows QAJitsu's log, the
 services' and the hooks' logs, filtered by level, case and text, with each one downloadable, masked (REQ-WEB-05/AC3). While a run runs, the live view also has step controls
 (REQ-WEB-05/AC7): Pause holds a run of one case before its next step and a run of several cases before its next case

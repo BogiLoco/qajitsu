@@ -196,7 +196,7 @@ export function runPage(slug: string, ticket: string, run: ConsoleRun, waiting =
       [ticket, `/p/${seg(slug)}/t/${seg(ticket)}`],
       [run.record.runId, base],
     ],
-    `<section><table>${facts}</table><p><a href="${base}/live">Live view</a></p></section>${waiting}` +
+    `<section><table>${facts}</table><p><a href="${base}/live">Live view</a> · <a href="${base}/logs">Logs</a> · <a href="${base}/agents">Agent activity</a></p></section>${waiting}` +
       `<section><h2>Results (computed by the run)</h2>${
         results.length === 0
           ? `<p class="muted">No results yet.</p>`

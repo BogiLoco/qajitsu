@@ -67,6 +67,8 @@ import { detectedProjectPage, newProjectPage } from "./pages-add-project.js";
 import { secretsPage } from "./pages-secrets.js";
 import { settingsPage, settingsPreviewPage } from "./pages-settings.js";
 import { environmentsPage } from "./pages-environments.js";
+import { agentActivity, readRunEvents } from "./agent-activity.js";
+import { agentActivityPage } from "./pages-agent-activity.js";
 import {
   checkEnvironment,
   originOf,
@@ -1581,6 +1583,18 @@ export async function startConsole(options: {
     }
     if (kind === "files" && (await serveFile(res, req.method === "HEAD", join(root, ticket, runId), rest)))
       return;
+    // REQ-WEB-16: the agents' tool calls of a run, a masked projection of its journal (ADR-0019).
+    if (kind === "agents" && rest.length === 0) {
+      const mask = await maskFor(slug);
+      // Each string masked before it becomes JSON or HTML, so escaping never hides a secret from the masker.
+      const calls = agentActivity(await readRunEvents(join(root, ticket, runId)), mask);
+      send(
+        res,
+        200,
+        mask(agentActivityPage(slug, ticket, runId, calls, url.searchParams.get("denied") === "1")),
+      );
+      return;
+    }
     // REQ-WEB-05/AC3: a run's logs, filtered, and the download of one, masked.
     if (kind === "logs" && rest.length <= 1) {
       const runDir = join(root, ticket, runId);
