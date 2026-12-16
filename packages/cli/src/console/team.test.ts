@@ -115,6 +115,12 @@ describe("team console configuration and roles (REQ-WEB-17/AC2, ADR-0023)", () =
       project: "shop",
       role: "tester",
     });
+    // Starting, stopping and restarting a run's local environment is a tester's work, as a run is.
+    expect(requiredRole("POST", ["p", "shop", "local-env"])).toEqual({ project: "shop", role: "tester" });
+    expect(requiredRole("POST", ["jobs", "shop", "20261216-100000-abcd", "restart"])).toEqual({
+      project: "shop",
+      role: "tester",
+    });
     // Anything unknown that changes something needs the highest role.
     expect(requiredRole("POST", ["p", "shop", "something-new"])).toEqual({ project: "shop", role: "admin" });
   });

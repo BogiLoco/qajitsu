@@ -399,6 +399,32 @@ export function jobArgs(command: JobCommand, form: JobForm): string[] {
   if (project !== undefined) return project;
   const ticket = TicketKeySchema.safeParse(form.ticket);
   if (!ticket.success) return invalid("The ticket is a Jira key like SHOP-482.");
+  // REQ-WEB-06/AC3: a run's environment built locally, held up while the job runs; stopping the job stops it. Never
+  // --detach (containers nobody watches) and never --set.
+  if (command === "env") {
+    if (form.variant !== "up") return invalid("A local environment is started with up.");
+    const foreign = [
+      form.goal,
+      form.timeBox,
+      form.env,
+      form.ref,
+      form.pr,
+      form.cases,
+      form.session,
+      form.observation,
+      form.caseId,
+      form.kind,
+      form.escaped,
+      form.note,
+      form.baselineKey,
+    ];
+    if (foreign.some((v) => v !== undefined && v !== ""))
+      return invalid("A local environment takes a run only.");
+    if (form.run === undefined || form.run === "") return ["up", ticket.data];
+    const run = RunIdSchema.safeParse(form.run);
+    if (!run.success) return invalid("The run is an id like 20261209-1500-k7f3.");
+    return ["up", ticket.data, `--run=${run.data}`];
+  }
   // REQ-WEB-14: explore takes its own fields only, never a free option.
   if (command === "explore") {
     if (

@@ -32,6 +32,8 @@ export const JobCommandSchema = z.enum([
   "release",
   "map",
   "knowledge",
+  // A run's environment built locally, held up while the job runs (REQ-WEB-06/AC3).
+  "env",
   // Project jobs, without a ticket (REQ-WEB-13/AC2+AC5+AC6).
   "doctor",
   "init",

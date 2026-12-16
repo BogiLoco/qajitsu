@@ -1,8 +1,10 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDemoPipeline } from "../../../../tests/support/cli-pipeline.js";
+import { jobPaths, qajitsuHome, readJobs } from "@qajitsu/core";
 import { profileProblems } from "./environments.js";
+import { parseEnvUpOutput } from "./local-env.js";
 import { startConsole } from "./server.js";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -30,19 +32,38 @@ const setup = async (
     readonly jobs?: boolean;
     readonly env?: Record<string, string>;
     readonly fetch?: typeof globalThis.fetch;
+    /** Extra project configuration, e.g. a local build. */
+    readonly config?: readonly string[];
+    /** Lines of the project's `.env.local`, written before the console starts. */
+    readonly envLocal?: string;
   } = {},
 ) => {
-  const p = await createDemoPipeline();
+  const p = await createDemoPipeline({ config: options.config ?? [] });
+  const spawned: (readonly string[])[] = [];
   cleanups.push(p.cleanup);
   const qaDir = join(p.project, ".qa");
   const file = join(qaDir, "envs", "local.yaml");
+  if (options.envLocal !== undefined)
+    await writeFile(join(p.project, ".env.local"), options.envLocal, { mode: 0o600 });
   const server = await startConsole({
     env: options.env ?? {},
     userHome: p.home,
     token: TOKEN,
     now: () => new Date("2026-12-16T10:00:00.000Z"),
     ...(options.fetch ? { envFetch: options.fetch } : {}),
-    ...(options.jobs === false ? {} : { jobs: { user: "qa-lead", spawn: () => ({ pid: 1 }) } }),
+    ...(options.jobs === false
+      ? {}
+      : {
+          jobs: {
+            user: "qa-lead",
+            spawn: (_cmd: string, args: readonly string[]) => {
+              spawned.push(args);
+              return { pid: 1 };
+            },
+            processStart: () => Date.now(),
+            restartPollMs: 20,
+          },
+        }),
   });
   cleanups.push(server.close);
   const start = new URL(server.url);
@@ -59,7 +80,7 @@ const setup = async (
       body: new URLSearchParams(form).toString(),
     });
   const csrf = /name="csrf" value="([^"]+)"/.exec(await get("/p/demo/settings"))?.[1] ?? "";
-  return { p, qaDir, file, get, post, csrf };
+  return { p, qaDir, file, get, post, csrf, spawned };
 };
 
 describe("console environments page (REQ-WEB-06)", () => {
@@ -215,4 +236,103 @@ describe("console environments page (REQ-WEB-06)", () => {
     expect((await s.post("/p/demo/envs/local/check", [["csrf", s.csrf]])).status).not.toBe(303);
     expect((await s.post("/p/demo/envs/../preview", [["csrf", s.csrf]])).status).not.toBe(200);
   });
+
+  const LOCAL_BUILD = [
+    "services:",
+    "  api:",
+    "    kind: process",
+    '    command: ["node", "api/server.mjs", "--port", "{{port}}"]',
+    "    health: { http: /health, timeout_s: 20 }",
+    "build: { repo: shop, base_service: api, profile: local }",
+  ];
+
+  it("REQ-WEB-06/AC4: what qj env up printed gives the address, or the reason of a failed start and its logs", () => {
+    expect(parseEnvUpOutput("Starting…\nEnvironment qj-x is up; base URL http://127.0.0.1:5555\n")).toEqual({
+      baseUrl: "http://127.0.0.1:5555",
+    });
+    expect(
+      parseEnvUpOutput(
+        "Starting…\nThe environment did not start: api: health check timed out\n  log: logs/api.log\n  log: logs/db.log\nother\n",
+      ),
+    ).toEqual({ blocked: { reason: "api: health check timed out", logs: ["logs/api.log", "logs/db.log"] } });
+    expect(parseEnvUpOutput("")).toEqual({});
+  });
+
+  it("REQ-WEB-06/AC3+AC4: an environment built locally starts as qj env up, shows its address, stops and restarts; a failed start shows why with its logs", async () => {
+    // A secret the console knows, with characters HTML escapes: masked before it becomes HTML (INV-8).
+    const SECRET = `p&ss"w0rd-8812`;
+    const s = await setup({ config: LOCAL_BUILD, envLocal: `DEMO_USER_PASSWORD='${SECRET}'\n` });
+    const page = await s.get("/p/demo/envs");
+    expect(page).toContain("<h2>Built locally</h2>");
+    expect(page).toContain("built locally · default");
+    // Provided profiles only get Check now; the built one gets a start form.
+    const started = await s.post("/p/demo/local-env", [
+      ["csrf", s.csrf],
+      ["ticket", "DEMO-1"],
+      ["run", "20261003-1046-aaaa"],
+    ]);
+    expect(started.status).toBe(303);
+    expect(s.spawned.at(-1)?.slice(-4)).toEqual(["env", "up", "DEMO-1", "--run=20261003-1046-aaaa"]);
+    expect(s.spawned.at(-1)).not.toContain("--detach");
+    const qjHome = qajitsuHome({}, s.p.home);
+    const job = (await readJobs(qjHome)).find((j) => j.job?.command === "env");
+    const id = job?.id ?? "";
+    const paths = jobPaths(qjHome, "demo", id);
+    await writeFile(paths.output, "Starting…\nEnvironment qj-demo is up; base URL http://127.0.0.1:5555\n");
+    const up = await s.get("/p/demo/envs");
+    expect(up).toContain("up at <code>http://127.0.0.1:5555</code>");
+    expect(up).toMatch(
+      new RegExp(`action="[^"]*/jobs/demo/${id}/cancel"><input[^>]*><button type="submit">Stop`),
+    );
+    expect(up).toMatch(new RegExp(`action="[^"]*/jobs/demo/${id}/restart"`));
+    // Restart: the job is stopped, and once it ended the same env up starts again as a new job; a second click while
+    // it stops starts nothing more.
+    const restart = await s.post(`/jobs/demo/${id}/restart`, [["csrf", s.csrf]]);
+    expect(restart.status).toBe(303);
+    expect((await s.post(`/jobs/demo/${id}/restart`, [["csrf", s.csrf]])).status).toBe(303);
+    const at = new Date().toISOString();
+    await writeFile(
+      paths.state,
+      JSON.stringify({ pid: 1, processStartedAt: at, heartbeatAt: at, end: { code: 0, at } }),
+    );
+    for (let i = 0; i < 100 && s.spawned.length < 2; i += 1) await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(s.spawned).toHaveLength(2);
+    expect(s.spawned[1]?.slice(-4)).toEqual(["env", "up", "DEMO-1", "--run=20261003-1046-aaaa"]);
+    // A start that failed: BLOCKED with the reason and the logs it named; the run's service logs are linked.
+    const second = (await readJobs(qjHome)).find((j) => j.job?.command === "env" && j.id !== id);
+    const failed = jobPaths(qjHome, "demo", second?.id ?? "");
+    await writeFile(
+      failed.output,
+      `Starting…\nThe environment did not start: api: health check timed out (login ${SECRET} refused)\n  log: logs/api.log\n`,
+    );
+    await writeFile(
+      failed.state,
+      JSON.stringify({ pid: 1, processStartedAt: at, heartbeatAt: at, end: { code: 2, at } }),
+    );
+    await mkdir(join(s.p.runDir, "logs"), { recursive: true });
+    await writeFile(join(s.p.runDir, "logs", "api.log"), "listening\n");
+    const blocked = await s.get("/p/demo/envs");
+    expect(blocked).toContain("BLOCKED: the environment did not start");
+    expect(blocked).toContain("Did not start: api: health check timed out (login ");
+    expect(blocked).not.toContain("w0rd-8812");
+    expect(blocked).toContain("<code>logs/api.log</code>");
+    expect(blocked).toMatch(/href="[^"]*\/r\/[^"]+\/logs\?file=api\.log">api\.log<\/a>/);
+    // A restart of a job that is not running is refused; a bad ticket starts nothing.
+    expect((await s.post(`/jobs/demo/${second?.id ?? ""}/restart`, [["csrf", s.csrf]])).status).toBe(409);
+    expect(
+      (
+        await s.post("/p/demo/local-env", [
+          ["csrf", s.csrf],
+          ["ticket", "DEMO-1;rm"],
+        ])
+      ).status,
+    ).toBe(400);
+    expect(s.spawned).toHaveLength(2);
+  }, 120_000);
+
+  it("REQ-WEB-06/AC3: a project that builds nothing locally offers only Check now", async () => {
+    const s = await setup();
+    expect(await s.get("/p/demo/envs")).not.toContain("Built locally");
+  }, 120_000);
 });
