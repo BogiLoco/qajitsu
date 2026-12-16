@@ -5,6 +5,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import {
+  fileSpendLedger,
+  SPEND_LEDGER_FILE,
+  type SpendEntry,
   JobCommandSchema,
   JobIdSchema,
   type JobRecord,
@@ -66,6 +69,24 @@ import { checkNewProject, detectNewProject } from "./add-project.js";
 import { detectedProjectPage, newProjectPage } from "./pages-add-project.js";
 import { secretsPage } from "./pages-secrets.js";
 import { settingsPage, settingsPreviewPage } from "./pages-settings.js";
+import { environmentsPage } from "./pages-environments.js";
+import { agentActivity, readRunEvents } from "./agent-activity.js";
+import { agentActivityPage } from "./pages-agent-activity.js";
+import { exploreLive, exploreSessions, sessionScreenshot } from "./explore.js";
+import { exploreSessionPage, exploreSessionsPage } from "./pages-explore.js";
+import { costCsv, costReport, costTable, ticketCost, type CostPeriod } from "./cost.js";
+import { costPage, ticketCostPage } from "./pages-cost.js";
+import { renderSheetXlsx } from "@qajitsu/report";
+import { maskStrings } from "./live.js";
+import {
+  checkEnvironment,
+  projectOf,
+  originOf,
+  profileFile,
+  profileProblems,
+  projectEnvironments,
+  type EnvironmentCheck,
+} from "./environments.js";
 import {
   applySection,
   lineDiff,
@@ -143,6 +164,22 @@ const SESSION_S = 12 * 3600;
 const PROJECTS_TTL_MS = 5_000;
 
 /** The run an action is about. */
+
+/** The commands a ticket's page starts as jobs (REQ-WEB-12, REQ-WEB-14, REQ-WEB-15). */
+const TICKET_COMMANDS: readonly string[] = [
+  "fetch",
+  "plan",
+  "run",
+  "resume",
+  "publish",
+  "bug",
+  "explore",
+  "promote",
+  "feedback",
+  "note",
+  "verify-report",
+  "reproduce",
+];
 export interface ActionTarget {
   readonly slug: string;
   readonly ticket: string;
@@ -231,6 +268,8 @@ export async function startConsole(options: {
   };
   /** Whether git ignores a project's `.env.local` before a secret is written to it (replaced in tests). */
   readonly secretsGitIgnored?: (projectDir: string) => Promise<boolean | undefined>;
+  /** The fetch "Check now" uses for an environment's health and version paths (replaced in tests). */
+  readonly envFetch?: typeof globalThis.fetch;
 }): Promise<ConsoleServer> {
   const qjHome = qajitsuHome(options.env, options.userHome);
   const now = options.now ?? (() => new Date());
@@ -382,8 +421,8 @@ export async function startConsole(options: {
       send(res, 404, notFoundPage("Not found."));
       return;
     }
-    if (!command.success || !["fetch", "plan", "run", "resume", "publish", "bug"].includes(command.data)) {
-      send(res, 400, actionPage("Start", back, false, "Choose fetch, plan, run, resume, publish or bug."));
+    if (!command.success || !TICKET_COMMANDS.includes(command.data)) {
+      send(res, 400, actionPage("Start", back, false, `Choose ${TICKET_COMMANDS.join(", ")}.`));
       return;
     }
     const value = (name: string): string | undefined => {
@@ -395,7 +434,23 @@ export async function startConsole(options: {
       qjHome,
       slug,
       command: command.data,
-      form: { ticket, run, env: value("env"), ref: value("ref"), pr: value("pr"), cases: value("cases") },
+      form: {
+        ticket,
+        run,
+        env: value("env"),
+        ref: value("ref"),
+        pr: value("pr"),
+        cases: value("cases"),
+        goal: value("goal"),
+        timeBox: value("timeBox"),
+        variant: value("variant"),
+        session: value("session"),
+        observation: value("observation"),
+        caseId: value("caseId"),
+        kind: value("kind"),
+        escaped: value("escaped"),
+        note: value("note"),
+      },
       ...(run !== undefined && RunIdSchema.safeParse(run).success ? { runDir: join(root, ticket, run) } : {}),
       user: options.jobs.user,
       env: options.env,
@@ -512,6 +567,143 @@ export async function startConsole(options: {
     }
     res.writeHead(303, {
       location: `${prefix}/jobs/${encodeURIComponent(checked.slug)}/${encodeURIComponent(result.job.id)}`,
+      "cache-control": "no-store",
+    });
+    res.end();
+  };
+
+  /** REQ-WEB-06/AC2: the last "Check now" of each environment, by `<slug>/<profile>`; kept while the console runs. */
+  const envChecks = new Map<string, EnvironmentCheck>();
+
+  /**
+   * REQ-WEB-06/AC1+AC2: "Check now" of an environment, and a profile's edit previewed as a diff checked with the
+   * schema, then saved only with a confirmation and only if the file is still the one previewed. A profile holding a
+   * value the console masks is edited in the file only; a production profile stays production.
+   */
+  const envFromForm = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    slug: string,
+    name: string,
+    step: string,
+    form: URLSearchParams,
+  ): Promise<void> => {
+    const back = `/p/${encodeURIComponent(slug)}/envs`;
+    const envs =
+      options.jobs === undefined ? undefined : await projectEnvironments(options.env, options.userHome, slug);
+    const file = envs === undefined ? undefined : profileFile(envs.qaDir, name);
+    const current = file === undefined ? undefined : await readSettings(file);
+    if (file === undefined || current === undefined || !["check", "preview", "save"].includes(step)) {
+      send(res, 404, notFoundPage("Not found."));
+      return;
+    }
+    if (step === "check") {
+      const check = await checkEnvironment({
+        env: options.env,
+        userHome: options.userHome,
+        slug,
+        name,
+        fetch: options.envFetch ?? globalThis.fetch,
+        now,
+      });
+      if (check !== undefined) envChecks.set(`${slug}/${name}`, check);
+      res.writeHead(303, {
+        location: `${prefix}${back}#${encodeURIComponent(name)}`,
+        "cache-control": "no-store",
+      });
+      res.end();
+      return;
+    }
+    if (step === "save" && form.get("base") !== textHash(current.text)) {
+      send(
+        res,
+        409,
+        actionPage(
+          "Environments",
+          back,
+          false,
+          "The file changed since the preview; preview the change again.",
+        ),
+      );
+      return;
+    }
+    const mask = await maskFor(slug);
+    if (mask(current.text) !== current.text) {
+      send(
+        res,
+        400,
+        actionPage(
+          "Environments",
+          back,
+          false,
+          "This profile holds a value that looks like a secret; edit it in the file.",
+        ),
+      );
+      return;
+    }
+    // A textarea sends CRLF line ends; the file keeps LF and ends with a newline.
+    const typed = (form.get("f0") ?? "").replace(/\r\n?/g, "\n");
+    const next = typed.endsWith("\n") ? typed : `${typed}\n`;
+    const diff = lineDiff(current.text, next);
+    const productionOrigins = (envs?.environments ?? []).flatMap((e) => {
+      const origin = e.production && e.name !== name ? originOf(e.baseUrl) : undefined;
+      return origin === undefined ? [] : [origin];
+    });
+    const problems = profileProblems(current.text, next, mask, productionOrigins);
+    if (step === "preview") {
+      send(
+        res,
+        200,
+        mask(
+          settingsPreviewPage(slug, {
+            section: name,
+            fields: [["f0", next]],
+            diff,
+            problems,
+            base: textHash(current.text),
+            next: textHash(next),
+            notes: wideningNotes(diff),
+            csrf: csrfOf(req) ?? "",
+            place: { path: `envs/${encodeURIComponent(name)}`, title: name, file: `.qa/envs/${name}.yaml` },
+          }),
+        ),
+      );
+      return;
+    }
+    if (form.get("confirm") !== "1") {
+      send(res, 400, actionPage("Environments", back, false, "Confirm the change after its preview."));
+      return;
+    }
+    if (form.get("next") !== textHash(next)) {
+      send(
+        res,
+        409,
+        actionPage("Environments", back, false, "This is not the change previewed; preview it again."),
+      );
+      return;
+    }
+    if (problems.length > 0) {
+      send(res, 400, actionPage("Environments", back, false, problems.join(" ")));
+      return;
+    }
+    if ((await readSettings(file))?.text !== current.text) {
+      send(
+        res,
+        409,
+        actionPage(
+          "Environments",
+          back,
+          false,
+          "The file changed since the preview; preview the change again.",
+        ),
+      );
+      return;
+    }
+    await writeSettings(file, next, current.mode);
+    maskFor.forget(slug);
+    envChecks.delete(`${slug}/${name}`);
+    res.writeHead(303, {
+      location: `${prefix}${back}#${encodeURIComponent(name)}`,
       "cache-control": "no-store",
     });
     res.end();
@@ -1025,6 +1217,11 @@ export async function startConsole(options: {
       await addProjectFromForm(req, res, parts[1], form);
       return;
     }
+    // REQ-WEB-06: /p/<slug>/envs/<profile>/check|preview|save.
+    if (parts.length === 5 && parts[0] === "p" && parts[2] === "envs") {
+      await envFromForm(req, res, parts[1] ?? "", parts[3] ?? "", parts[4] ?? "", form);
+      return;
+    }
     // REQ-WEB-13/AC3: /p/<slug>/settings/preview shows a section's change; /save writes it after a confirmation.
     if (parts.length === 4 && parts[0] === "p" && parts[2] === "settings") {
       await settingsFromForm(req, res, parts[1] ?? "", parts[3] ?? "", form);
@@ -1263,7 +1460,7 @@ export async function startConsole(options: {
         200,
         ticketsPage(slug, await consoleTickets(root)).replace(
           "</body>",
-          `<p><a href="/p/${encodeURIComponent(slug)}/settings">Settings</a> · <a href="/p/${encodeURIComponent(slug)}/secrets">Secrets</a></p>${options.jobs === undefined ? "" : healthForms(slug, csrfOf(req) ?? "")}</body>`,
+          `<p><a href="/p/${encodeURIComponent(slug)}/settings">Settings</a> · <a href="/p/${encodeURIComponent(slug)}/envs">Environments</a> · <a href="/p/${encodeURIComponent(slug)}/explore">Exploratory sessions</a> · <a href="/p/${encodeURIComponent(slug)}/cost">Cost</a> · <a href="/p/${encodeURIComponent(slug)}/secrets">Secrets</a></p>${options.jobs === undefined ? "" : healthForms(slug, csrfOf(req) ?? "")}</body>`,
         ),
       );
       return;
@@ -1287,6 +1484,101 @@ export async function startConsole(options: {
             csrf: options.jobs === undefined ? undefined : (csrfOf(req) ?? ""),
             mask,
             ...(/^[a-z-]{1,40}$/.test(saved) ? { saved } : {}),
+          }),
+        ),
+      );
+      return;
+    }
+    // REQ-WEB-11: the project's spending from its ledger, a ticket's breakdown, and their export.
+    if (
+      (t === "cost" || t === "cost.csv" || t === "cost.xlsx") &&
+      (parts.length === 3 || (t === "cost" && parts.length === 5 && parts[3] === "t"))
+    ) {
+      const project = await projectOf(options.env, options.userHome, slug).catch(() => undefined);
+      let entries: SpendEntry[];
+      try {
+        entries = await fileSpendLedger(join(root, SPEND_LEDGER_FILE)).read();
+      } catch {
+        send(
+          res,
+          409,
+          notFoundPage("The spend ledger does not match its schema; rebuild it with qj budget --rebuild."),
+        );
+        return;
+      }
+      const mask = await maskFor(slug);
+      if (parts.length === 5) {
+        const key = parts[4] ?? "";
+        if (!TicketKeySchema.safeParse(key).success) {
+          send(res, 404, notFoundPage("No such ticket."));
+          return;
+        }
+        send(res, 200, mask(ticketCostPage(slug, maskStrings(mask, ticketCost(entries, key)))));
+        return;
+      }
+      const periodParam = url.searchParams.get("period");
+      const period: CostPeriod = periodParam === "week" || periodParam === "all" ? periodParam : "month";
+      const models = [...new Set(entries.flatMap((e) => (e.kind === "model" ? [e.model] : [])))].sort();
+      const modelParam = url.searchParams.get("model") ?? undefined;
+      const model = modelParam !== undefined && models.includes(modelParam) ? modelParam : undefined;
+      const report = maskStrings(
+        mask,
+        costReport(entries, {
+          period,
+          now: now(),
+          timeZone: project?.config.budget.time_zone ?? "UTC",
+          monthLimitUsd: project?.config.budget.month?.max_cost_usd,
+          model,
+        }),
+      );
+      if (t === "cost") {
+        send(res, 200, mask(costPage(slug, report, { period, model, models: maskStrings(mask, models) })));
+        return;
+      }
+      const body =
+        t === "cost.csv"
+          ? Buffer.from(costCsv(report))
+          : Buffer.from(renderSheetXlsx("Cost", costTable(report)));
+      res.writeHead(200, {
+        "content-type":
+          t === "cost.csv"
+            ? "text/csv; charset=utf-8"
+            : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "content-disposition": `attachment; filename="${slug}-cost-${period}.${t === "cost.csv" ? "csv" : "xlsx"}"`,
+        "x-content-type-options": "nosniff",
+        "cache-control": "no-store",
+      });
+      res.end(body);
+      return;
+    }
+    // REQ-WEB-14/AC4: the project's exploratory sessions.
+    if (t === "explore" && parts.length === 3) {
+      const mask = await maskFor(slug);
+      send(res, 200, mask(exploreSessionsPage(slug, maskStrings(mask, await exploreSessions(root)))));
+      return;
+    }
+    // REQ-WEB-06: the project's environments, their last check, their profiles.
+    if (t === "envs" && parts.length === 3) {
+      const envs = await projectEnvironments(options.env, options.userHome, slug);
+      if (envs === undefined) {
+        send(res, 404, notFoundPage("The project's configuration does not load."));
+        return;
+      }
+      const mask = await maskFor(slug);
+      const checks = new Map(
+        envs.environments.flatMap((e) => {
+          const c = envChecks.get(`${slug}/${e.name}`);
+          return c === undefined ? [] : [[e.name, c] as const];
+        }),
+      );
+      send(
+        res,
+        200,
+        mask(
+          environmentsPage(slug, envs, {
+            csrf: options.jobs === undefined ? undefined : (csrfOf(req) ?? ""),
+            mask,
+            checks,
           }),
         ),
       );
@@ -1401,6 +1693,59 @@ export async function startConsole(options: {
     }
     if (kind === "files" && (await serveFile(res, req.method === "HEAD", join(root, ticket, runId), rest)))
       return;
+    // REQ-WEB-14/AC2+AC3: an exploratory session as it runs or ran, and the screenshots of its actions.
+    if (kind === "explore" && (rest.length === 1 || rest.length === 3)) {
+      const runDir = join(root, ticket, runId);
+      const id = rest[0] ?? "";
+      if (rest.length === 3) {
+        const png = rest[1] === "shot" ? await sessionScreenshot(runDir, id, rest[2] ?? "") : undefined;
+        if (png === undefined) {
+          send(res, 404, notFoundPage("No such screenshot."));
+          return;
+        }
+        res.writeHead(200, {
+          "content-type": "image/png",
+          "content-length": String(png.length),
+          "content-security-policy": FILE_POLICY,
+          "x-content-type-options": "nosniff",
+          "cache-control": "no-store",
+        });
+        res.end(png);
+        return;
+      }
+      const live = await exploreLive(runDir, id);
+      if (live === undefined) {
+        send(res, 404, notFoundPage("No such exploratory session."));
+        return;
+      }
+      const mask = await maskFor(slug);
+      send(
+        res,
+        200,
+        mask(
+          exploreSessionPage(
+            slug,
+            ticket,
+            runId,
+            maskStrings(mask, live),
+            options.jobs === undefined ? undefined : (csrfOf(req) ?? ""),
+          ),
+        ),
+      );
+      return;
+    }
+    // REQ-WEB-16: the agents' tool calls of a run, a masked projection of its journal (ADR-0019).
+    if (kind === "agents" && rest.length === 0) {
+      const mask = await maskFor(slug);
+      // Each string masked before it becomes JSON or HTML, so escaping never hides a secret from the masker.
+      const calls = agentActivity(await readRunEvents(join(root, ticket, runId)), mask);
+      send(
+        res,
+        200,
+        mask(agentActivityPage(slug, ticket, runId, calls, url.searchParams.get("denied") === "1")),
+      );
+      return;
+    }
     // REQ-WEB-05/AC3: a run's logs, filtered, and the download of one, masked.
     if (kind === "logs" && rest.length <= 1) {
       const runDir = join(root, ticket, runId);

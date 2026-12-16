@@ -74,7 +74,7 @@ of them before any adapter moves out of the core installation.
 | [S3 attachment store](#s3-attachment-store) | attachment store | AttachmentStore | exists | plugin | official open source |
 | [Azure Blob attachment store](#azure-blob-attachment-store) | attachment store | AttachmentStore | idea | plugin | official open source |
 | [Other immutable storage](#other-immutable-storage) | evidence archive | EvidenceArchive | idea | plugin | official commercial |
-| [Slack and Microsoft Teams](#slack-and-microsoft-teams) | publisher | Publisher | idea | plugin | official open source |
+| [Slack and Microsoft Teams](#slack-and-microsoft-teams) | notifier | Notifier | exists | plugin | official open source |
 | [Model providers](#model-providers) | model provider | ModelProvider | exists | core | official open source |
 | [OpenTelemetry export](#opentelemetry-export) | telemetry | new TelemetryExporter (ADR only if a backend needs more than OTLP) | exists | core | official open source |
 | [MCP tool servers](#mcp-tool-servers) | tool | new ToolPlugin (ADR before implementation) | exists | plugin | community |
@@ -866,18 +866,18 @@ of them before any adapter moves out of the core installation.
 
 ### Slack and Microsoft Teams
 
-- Type: publisher
-- Interface: Publisher
-- Status: idea
-- Package: -
-- Requirements: REQ-OBS-13
-- Dependencies: none expected
-- Hosts: `hooks.slack.com`, the Teams webhook host
-- Secrets: webhook URL or bot token
+- Type: notifier
+- Interface: Notifier
+- Status: exists
+- Package: packages/adapters/notify-webhook
+- Requirements: REQ-PUB-12, REQ-OBS-13
+- Dependencies: none (fetch)
+- Hosts: the channel's webhook URL from `notifications.channels` (`hooks.slack.com`, the Teams webhook host, any https webhook)
+- Secrets: webhook URL
 - Tier: official open source
 - Placement: plugin
 - Names: Slack, Microsoft Teams
-- Notes: `PublishInput.comment` is Jira-shaped (ADF and wiki); see the publisher gap.
+- Notes: ADR-0022. Core writes the messages into an outbox; the plugin only formats and posts them. Run summaries as a publisher (REQ-OBS-13) still need the publisher gap closed.
 
 ## Models
 

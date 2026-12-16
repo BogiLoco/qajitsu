@@ -94,12 +94,23 @@ const column = (i: number): string => String.fromCharCode(65 + i);
 export function renderMatrixXlsx(rows: readonly MatrixRow[]): Uint8Array {
   const header = headerOf(rows);
   const hints = header.length > HEADER.length;
-  const all: (string | number)[][] = [
+  return renderSheetXlsx("Matrix", [
     [summaryLine(rows)],
     [],
     [...header],
     ...rows.map((r) => values(r, hints)),
-  ];
+  ]);
+}
+
+/**
+ * Renders rows as a one-sheet `.xlsx` workbook: numbers as numbers, text as inline strings that a spreadsheet never
+ * reads as a formula (REQ-EVD-05/AC2, REQ-WEB-11/AC4).
+ *
+ * @param name - The sheet's name (letters, digits and spaces, at most 31).
+ * @param all - The rows, at most 26 columns each.
+ */
+export function renderSheetXlsx(name: string, all: readonly (readonly (string | number)[])[]): Uint8Array {
+  const sheetName = name.replace(/[^\w ]/g, "").slice(0, 31) || "Sheet1";
   const sheetRows = all
     .map((r, ri) => {
       const cells = r
@@ -130,7 +141,7 @@ export function renderMatrixXlsx(rows: readonly MatrixRow[]): Uint8Array {
     {
       name: "xl/workbook.xml",
       data: enc(
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Matrix" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${sheetName}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
       ),
     },
     {

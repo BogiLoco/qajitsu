@@ -92,6 +92,7 @@ export function liveCalls(dir: string): (
     readonly url: string;
     readonly status: number;
     readonly durationMs: number;
+    readonly kind?: "page";
   },
 ) => void {
   const calls = new Map<string, unknown[]>();
@@ -110,6 +111,44 @@ export function liveCalls(dir: string): (
         await rename(temp, file);
       })
       .catch(() => undefined);
+  };
+}
+
+/** The most output kept per case for the live view, in bytes. */
+const MAX_LIVE_OUTPUT = 64 * 1024;
+
+/**
+ * Keeps the latest output lines of each case's sandbox in `<run>/live/<case>.output.log` for the console's live view
+ * (REQ-WEB-05/AC2): masked by the runner, the newest last, at most 64 KB cut at a line. One write per case at a time;
+ * lines that come meanwhile go into the next one. A preview, never evidence.
+ */
+export function liveOutput(dir: string): (caseId: string, line: string) => void {
+  const output = new Map<string, string>();
+  const writing = new Set<string>();
+  const dirty = new Set<string>();
+  const flush = (caseId: string): void => {
+    writing.add(caseId);
+    dirty.delete(caseId);
+    void (async () => {
+      await mkdir(dir, { recursive: true });
+      await writeAtomically(join(dir, `${caseId}.output.log`), Buffer.from(output.get(caseId) ?? ""));
+    })()
+      .catch(() => undefined)
+      .finally(() => {
+        writing.delete(caseId);
+        if (dirty.has(caseId)) flush(caseId);
+      });
+  };
+  return (caseId, line) => {
+    if (!/^TC-\d{2,4}$/.test(caseId)) return;
+    let kept = `${output.get(caseId) ?? ""}${line}\n`;
+    while (Buffer.byteLength(kept) > MAX_LIVE_OUTPUT) {
+      const cut = kept.indexOf("\n");
+      kept = cut < 0 ? "" : kept.slice(cut + 1);
+    }
+    output.set(caseId, kept);
+    if (writing.has(caseId)) dirty.add(caseId);
+    else flush(caseId);
   };
 }
 

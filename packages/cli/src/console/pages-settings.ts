@@ -95,9 +95,14 @@ export function settingsPreviewPage(
     readonly next: string;
     readonly notes: readonly string[];
     readonly csrf: string;
+    /** Where the page belongs (default: the settings): its path under the project, its title, the file it saves. */
+    readonly place?: { readonly path: string; readonly title: string; readonly file: string };
   },
 ): string {
-  const title = SETTINGS_SECTIONS.find((s) => s.id === preview.section)?.title ?? preview.section;
+  const title =
+    preview.place?.title ?? SETTINGS_SECTIONS.find((s) => s.id === preview.section)?.title ?? preview.section;
+  const path = preview.place?.path ?? "settings";
+  const file = preview.place?.file ?? ".qa/qa.project.yaml";
   const diff =
     preview.diff.length === 0
       ? `<p>Nothing changes.</p>`
@@ -109,21 +114,21 @@ export function settingsPreviewPage(
   const confirm =
     preview.problems.length > 0 || preview.diff.length === 0
       ? ""
-      : `<form method="post" action="/p/${seg(slug)}/settings/save"><input type="hidden" name="csrf" value="${esc(preview.csrf)}"><input type="hidden" name="section" value="${esc(preview.section)}"><input type="hidden" name="base" value="${esc(preview.base)}"><input type="hidden" name="next" value="${esc(preview.next)}">${preview.fields
+      : `<form method="post" action="/p/${seg(slug)}/${path}/save"><input type="hidden" name="csrf" value="${esc(preview.csrf)}"><input type="hidden" name="section" value="${esc(preview.section)}"><input type="hidden" name="base" value="${esc(preview.base)}"><input type="hidden" name="next" value="${esc(preview.next)}">${preview.fields
           .map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`)
           .join(
             "",
-          )}<label><input type="checkbox" name="confirm" value="1" required> Save this change to .qa/qa.project.yaml</label> <button type="submit">Save</button></form>`;
+          )}<label><input type="checkbox" name="confirm" value="1" required> Save this change to ${esc(file)}</label> <button type="submit">Save</button></form>`;
   return page(
-    `${slug} · settings · ${title}`,
+    `${slug} · ${path.split("/")[0] ?? ""} · ${title}`,
     [
       [slug, `/p/${seg(slug)}`],
-      ["settings", `/p/${seg(slug)}/settings`],
+      [path.split("/")[0] ?? "", `/p/${seg(slug)}/${path.split("/")[0] ?? ""}`],
     ],
     `${diff}${
       preview.notes.length === 0 || preview.problems.length > 0
         ? ""
         : `<section class="question"><h2>Check before saving</h2><ul>${preview.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></section>`
-    }${problems}${confirm}<p><a href="/p/${seg(slug)}/settings#${esc(preview.section)}">Back to the settings</a></p>`,
+    }${problems}${confirm}<p><a href="/p/${seg(slug)}/${path.split("/")[0] ?? ""}#${esc(preview.section)}">Back</a></p>`,
   );
 }

@@ -49,6 +49,10 @@
       "package": "@qajitsu/adapter-messages-webhooksite",
       "version": "0.3.0"
     },
+    "notify-webhook": {
+      "package": "@qajitsu/adapter-notify-webhook",
+      "version": "0.3.0"
+    },
     "publish-jira": {
       "package": "@qajitsu/adapter-publish-jira",
       "version": "0.3.0"

@@ -1,4 +1,5 @@
 import { dirname } from "node:path";
+import { startConsoleNotifications } from "../console/notify-loop.js";
 import { listProjects, projectPaths, QajitsuError, qajitsuHome, type ResolvedProject } from "@qajitsu/core";
 import type { RuntimePorts } from "../adapters.js";
 import { createSigninToken, readConsoleInfo, signinUrl } from "../console/signin.js";
@@ -180,10 +181,20 @@ export async function runConsole(
       // REQ-WEB-12: the console starts work as jobs, as the person who started it (ADR-0020).
       jobs: { user, ...(maxJobs === undefined ? {} : { maxJobs }) },
     });
+    // REQ-PUB-12/AC4: what waits in the projects' outboxes goes out while the console runs.
+    const stopNotifications = startConsoleNotifications(ports, (level, message, fields) => {
+      if (level === "warn")
+        io.writeError(
+          `Notification: ${message} (${Object.entries(fields)
+            .map(([k, v]) => `${k}=${String(v)}`)
+            .join(", ")})\n`,
+        );
+    });
     io.write(
       `QAJitsu console: ${server.url}\nOpen it in your browser (the address signs you in once; keep it to yourself). Approvals are recorded as ${user}. Press Ctrl+C to stop.\n`,
     );
     await stopped;
+    stopNotifications();
     await server.close();
     return 0;
   } catch (error) {

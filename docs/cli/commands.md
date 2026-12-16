@@ -1030,7 +1030,12 @@ link to the plan review, the job that runs, or Publish. Approving and publishing
 page. What the CLI asks a person becomes a form: a job waiting for an answer shows what it printed (the publish
 preview, the bug and similar open bugs) with the answers it takes (Publish / Do not publish; Create, Link to a key or
 Skip), and only the question the job waits on is answered. Publish and bugs start from the ticket's page as jobs that
-always ask first (never `--auto-publish` or `--yes`). A run waiting for a manual step shows it on the run's page with
+always ask first (never `--auto-publish` or `--yes`). Once a ticket has runs (REQ-WEB-15/AC2+AC4), its page also adds a note (`qajitsu note`, one
+line, never read as an option), records feedback on a FAILED case or an escaped defect (`qajitsu feedback`), promotes
+PASSED cases (`qajitsu promote`, optionally a dry run; the push waits for "yes" in the console, never `--yes`),
+verifies a run's certificate (`qajitsu verify-report`) and reproduces a certified run without agents
+(`qajitsu reproduce`, optionally on another environment). Verify and reproduce name one run, and the console passes
+that run's own folder; no path comes from the browser. A run waiting for a manual step shows it on the run's page with
 Passed and Failed and a note, which runs `qajitsu answer` as the person who started the console. A run's page links its
 live view (REQ-WEB-05): every case with its state, the step running now, the outcome (labelled preliminary until the run
 has computed its statuses, which come from the verdict computed from its files) and the latest masked screen of web and
@@ -1043,7 +1048,24 @@ the console never calls a secret manager (jobs mask their own output with every 
 and none taken while an account secret is typed (a mobile case, whose device screenshots cannot be masked, gets no
 live frame once a secret was typed); without a live frame the latest step screenshot is shown, labelled
 "latest screenshot". Live frames are never evidence and are deleted when the run's cases end. The live view's details list the API calls of each case as
-they return (method, masked URL, status, time; REQ-WEB-05/AC2), and a run's logs page shows QAJitsu's log, the
+they return (method, masked URL, status, time; REQ-WEB-05/AC2), the requests of each case's page (documents, XHR and
+fetch, marked page, with the step they happened in; a request that failed says failed), and the spec output: the
+latest whole lines each case's test code printed, masked line by line, per case and labelled untrusted (terminal escapes,
+control characters and direction overrides removed), at most 1 MB per attempt; never part of the record. A ticket's Explore form (REQ-WEB-14) starts `qj explore` as a job with its goal (one line), environment, run and time
+box (1 to 240 minutes). A session's page shows, while it runs, the latest screenshot (labelled as such), the agent's
+current action and each observation as it is recorded, refreshed every 3 s; Cancel on its job's page stops it with its
+report. Once it ended, each observation shows its details and the screenshots of its steps, and Propose as a case runs
+`qj explore promote` as a job. A project's Exploratory sessions page lists every session with its goal, ticket, start,
+duration, how it ended and its number of observations; observations never carry a status. A project's Cost page (REQ-WEB-11) computes everything from the project's spend ledger (`qj budget`): this month
+against `budget.month.max_cost_usd`, the period's totals (the last 7 days, this month or all time, optionally one
+model), the tickets and test cases from the most to the least expensive and the cost per model, role and stage, each
+row linking the runs behind it; a ticket's page breaks its cost down by stage and role (models, tokens, price), by case
+(an auditor's review split equally) with its healing calls and runs. A paid call without a price makes a cost unknown,
+never zero, and ranks it first. CSV and XLSX export the same rows; a ledger that does not parse shows how to rebuild it.
+The page only describes: changing a budget is a settings change. A run's Agent activity page (REQ-WEB-16) lists the agents' tool calls in order from its journal: stage, agent role,
+tool, arguments, outcome (the result summary, or the rule that denied the call) and duration, with a filter that shows
+only denials; every string is masked before it becomes text, and nothing there is a result. The run's
+`live/` folder holds these previews (0600); it is never evidence and is not published. A run's logs page shows QAJitsu's log, the
 services' and the hooks' logs, filtered by level, case and text, with each one downloadable, masked (REQ-WEB-05/AC3). While a run runs, the live view also has step controls
 (REQ-WEB-05/AC7): Pause holds a run of one case before its next step and a run of several cases before its next case
 (never inside one), Next step lets exactly one step or case through, Resume goes on, and a pace waits between them. They are written to the run's `control/step.json`, which the run reads before
@@ -1075,7 +1097,14 @@ already holds one is shown read-only. Plugins follow from the settings; Check to
 environment; none when the folder has a `.qa/` already), then `qj init <name> --yes` runs in that folder as a job. Its
 page then offers the new project's checks: doctor, its recommendations with what to install, and the tools. A taken
 name, a folder that does not exist, lies in QAJitsu's home or is `/` or the home folder starts nothing; the job runs
-with `--no-use`, so the terminal's active project stays as it is. A job's state describes its process; results and statuses stay on the run's pages. Starting the
+with `--no-use`, so the terminal's active project stays as it is. A project's Environments page (REQ-WEB-06) lists
+the profiles of `.qa/envs/` with their mode (built locally or provided), address, whether runs may reach them (the
+allowlist and the production ban, with the reason when not), test account aliases, login and the setup and teardown
+hooks; credentials appear only as `secret://` references, replaced on the Secrets page. Check now asks an environment's
+health path and version path, only when runs may reach it, and shows the outcome, the deployed version and the time of
+the check. A profile is edited as its YAML with a diff, the schema check and a confirmation, like a settings section; a
+profile holding a value that looks like a secret is read-only, a new secret-like value is refused, and a production
+profile stays production from the console. A job's state describes its process; results and statuses stay on the run's pages. Starting the
 same work twice, a run another process holds, or more jobs than the machine allows (two that drive a browser or a
 device, six in all by default) is refused with the reason, never queued.
 

@@ -79,6 +79,7 @@ import type { CommandIO } from "./fetch.js";
 import { openRunKnowledge, type KnowledgePorts } from "./knowledge.js";
 import { collectAppMap } from "./map.js";
 import { planSnapshot, readPlanSnapshot, type SnapshotPorts } from "./app-snapshot.js";
+import { notifyNow } from "./notify.js";
 
 /** Options of `qajitsu plan`. */
 export interface PlanOptions {
@@ -201,6 +202,25 @@ async function acceptEditedPlan(
  *
  * @returns Exit code: 0 plan written (or approved), 2 token budget exceeded, 3 errors.
  */
+
+/** Tells the project's channels that a plan version waits for a person's review (REQ-PUB-12/AC1): counts from the plan. */
+async function tellPlanWaits(
+  session: RunSession,
+  ports: { readonly fetch: typeof globalThis.fetch; readonly now: () => Date },
+  plan: Plan,
+): Promise<void> {
+  await notifyNow(session, ports, "plan-approval", {
+    title: `${session.ws.ticket}: plan v${String(plan.version)} waits for approval`,
+    lines: [`${String(plan.cases.length)} case(s), ${String(plan.open_questions.length)} open question(s)`],
+  }); // The questions are for the ticket's author; the message says how many, never the agent's wording (ADR-0022).
+  if (plan.open_questions.length > 0)
+    await notifyNow(session, ports, "author-question", {
+      title: `${session.ws.ticket}: ${String(plan.open_questions.length)} open question(s) for the ticket's author`,
+      lines: [
+        `Plan v${String(plan.version)} asks before it can be approved; the questions are in the console.`,
+      ],
+    });
+}
 
 /** The application's OpenAPI document from the run's worktree, when a repository declares one (REQ-PLAN-09/AC2). */
 async function runOpenApi(session: RunSession): Promise<unknown> {
@@ -702,6 +722,7 @@ export async function runPlan(
       io.write(
         `Plan v${String(next.version)} from ${draftBy}: ${String(next.cases.length)} case(s), ${String(next.open_questions.length)} open question(s), waiting for a person's review\n${ws.path("plan", `plan.v${String(next.version)}.md`)}\n`,
       );
+      await tellPlanWaits(session, ports, next);
       return 0;
     }
     // A console job writes the plan and stops: its review is the console's page (ADR-0020), never a loop here.
@@ -772,7 +793,10 @@ export async function runPlan(
         io.write(`Not covered by any case (${String(gaps.length)}):\n${formatCoverageGaps(gaps)}\n`);
       // REQ-NFR-11/AC3: a stage over its time budget is a warning, never a status.
       await warnStageBudgets(session, io, ["analyze", "plan"]);
-      if (!io.ask || !reviewHere) return 0;
+      if (!io.ask || !reviewHere) {
+        await tellPlanWaits(session, ports, current);
+        return 0;
+      }
 
       const answer = (await io.ask("[a]ccept, [r]evise, [e]dit, [q]uit? ")).trim().toLowerCase();
       if (answer === "a" || answer === "accept") {

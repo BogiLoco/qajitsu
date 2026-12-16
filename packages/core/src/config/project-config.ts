@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { NOTIFICATION_EVENTS } from "../interfaces/notifier.js";
 import { NetworkBudgetSchema } from "../observations.js";
 import { CONTEXT_KINDS, type ContextKind } from "../context/fragments.js";
 import { RateLimitConfigSchema } from "../env/rate-limit.js";
@@ -853,6 +854,34 @@ export const ProjectConfigSchema = z.strictObject({
       poll_ms: z.number().int().min(200).max(60_000).default(2000),
     })
     .optional(),
+  /**
+   * Notifications (REQ-PUB-12, ADR-0022): channels told when something waits for a person or a run ends. A channel's
+   * URL is a credential and always a `secret://` reference; its plugin (a notifier) formats and sends core-written
+   * messages from an outbox, so a run never waits for one.
+   */
+  notifications: z
+    .strictObject({
+      /** The console's address for the links in messages, e.g. `http://127.0.0.1:4173`; without it a message names the path. */
+      console_url: z.url({ protocol: /^https?$/ }).optional(),
+      channels: z
+        .array(
+          z.strictObject({
+            /** A name for logs and the outbox, e.g. `qa-team`. */
+            name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
+            type: z.enum(["slack", "teams", "webhook"]),
+            url: SecretRef,
+            /** What the channel is told; default: everything. */
+            on: z
+              .array(z.enum(NOTIFICATION_EVENTS))
+              .min(1)
+              .default([...NOTIFICATION_EVENTS]),
+          }),
+        )
+        .max(20)
+        .default([])
+        .refine((c) => new Set(c.map((x) => x.name)).size === c.length, "Channel names must be unique"),
+    })
+    .default({ channels: [] }),
   /**
    * Sources of existing manual test cases linked to tickets (REQ-CTX-08): read by `qj fetch` into
    * `imported/cases.json` and given to the planner as untrusted data it can cite. A source that fails is reported and

@@ -57,6 +57,8 @@ export function createManualPrompter(
     readonly pollMs?: number;
     /** A person's cancel of the run: the step stops waiting at once, unanswered (REQ-WEB-12/AC4). */
     readonly signal?: AbortSignal;
+    /** Called once the step waits through `manual/` files, e.g. to notify the project's channels; never throws. */
+    readonly onWaiting?: (request: ManualStepRequest) => Promise<void>;
   },
 ): ManualPrompter {
   const { ws, events } = session;
@@ -113,6 +115,7 @@ export function createManualPrompter(
         join(dir, `${name}.pending.json`),
         `${JSON.stringify({ ...request, created: new Date().toISOString() }, null, 2)}\n`,
       );
+      await options.onWaiting?.(request).catch(() => undefined);
       io.write(
         `Waiting for a person (${String(Math.round(options.timeoutMs / 1000))} s): qajitsu answer ${ws.ticket} ${request.caseId} ${request.stepId} --passed|--failed [--note "..."] [--file <path>] --run ${ws.runId}\n`,
       );

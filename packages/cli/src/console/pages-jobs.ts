@@ -68,9 +68,32 @@ ${form("fetch", "Fetch", `<label>Ref <input name="ref" placeholder="repo=branch"
 ${form("plan", "Plan", runSelect)}
 ${form("run", "Run", `${runSelect}<label>Environment <input name="env" placeholder="profile or URL" size="18"></label> `)}
 ${runs.length === 0 ? "" : form("resume", "Resume", runSelect)}
+${form("explore", "Explore", `<label>Goal <input name="goal" required minlength="3" maxlength="1000" placeholder="checkout around the terms change" size="36"></label> ${runSelect}<label>Environment <input name="env" placeholder="profile or URL" size="14"></label> <label>Minutes <input name="timeBox" type="number" min="1" max="240" placeholder="10" size="4"></label> `)}
 ${runs.length === 0 ? "" : form("publish", "Publish…", runSelect)}
 ${runs.length === 0 ? "" : form("bug", "File bugs…", `${runSelect}<label>Cases <input name="cases" placeholder="all FAILED, or TC-01,TC-03" size="22" pattern="TC-[0-9]{2,4}(,TC-[0-9]{2,4})*"></label> `)}
-<p class="muted">Each runs in the background as the matching qj command; you can leave the page. Publish and bugs show what they would send and ask first.</p></section>`;
+${form("note", "Add a note", `<label>Note <input name="note" required maxlength="2000" size="40" placeholder="waiting for the fix in 2.4.1"></label> `)}
+${runs.length === 0 ? "" : workflowForms(form, runSelect, runs)}
+<p class="muted">Each runs in the background as the matching qj command; you can leave the page. Publish, bugs and promote show what they would send and ask first.</p></section>`;
+}
+
+/** Promote, feedback and the certificate of a run (REQ-WEB-15/AC2+AC4), as the CLI commands with their checks. */
+function workflowForms(
+  form: (command: string, title: string, fields: string) => string,
+  runSelect: string,
+  runs: readonly string[],
+): string {
+  // Verify and reproduce name one run: the newest is preselected, never "latest" resolved later.
+  const oneRun = `<label>Run <select name="run">${runs.map((r) => `<option value="${esc(r)}">${esc(r)}</option>`).join("")}</select></label> `;
+  const kinds = ["product-bug", "test-bug", "environment", "data"]
+    .map((k) => `<option value="${k}">${k}</option>`)
+    .join("");
+  return `<h3>After the run</h3>
+${form("promote", "Promote to regression…", `${runSelect}<label>Cases <input name="cases" placeholder="every PASSED, or TC-01,TC-03" size="22" pattern="TC-[0-9]{2,4}(,TC-[0-9]{2,4})*"></label> <label><input type="checkbox" name="variant" value="dry-run"> dry run (write the pack only)</label> `)}
+${form("feedback", "Record feedback", `${runSelect}<input type="hidden" name="variant" value="case"><label>FAILED case <input name="caseId" required pattern="TC-[0-9]{2,4}" size="7" placeholder="TC-02"></label> <label>was <select name="kind">${kinds}</select></label> <label>Note <input name="note" maxlength="2000" size="24"></label> `)}
+${form("feedback", "Record an escaped defect", `${runSelect}<input type="hidden" name="variant" value="escaped"><label>Defect <input name="escaped" required pattern="[A-Z][A-Z0-9_]+-[0-9]+" size="10" placeholder="SHOP-512"></label> <label>Note <input name="note" maxlength="2000" size="24"></label> `)}
+<h3>Certificate</h3>
+${form("verify-report", "Verify the certificate", oneRun)}
+${form("reproduce", "Reproduce without agents", `${oneRun}<label>Environment <input name="env" placeholder="profile or URL" size="14"></label> `)}`;
 }
 
 /**

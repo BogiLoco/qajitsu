@@ -1,7 +1,8 @@
 import { annotateImage, paintMasks } from "./annotate.js";
 import { pausedStep, startDeadline } from "./deadline.js";
-import { plannedFields, type AttemptExecutor as CoreAttemptExecutor } from "@qajitsu/core";
+import { maskCredentials, plannedFields, type AttemptExecutor as CoreAttemptExecutor } from "@qajitsu/core";
 import { fork } from "node:child_process";
+import { StringDecoder } from "node:string_decoder";
 import { realpathSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -364,12 +365,24 @@ export function createSandboxExecutor(
             ]),
           ),
           env: { PATH: process.env["PATH"] ?? "" },
-          stdio: ["ignore", "ignore", "pipe", "ipc"],
+          stdio: ["ignore", input.progress?.output ? "pipe" : "ignore", "pipe", "ipc"],
           serialization: "advanced",
         });
         let stderr = "";
+        // REQ-WEB-05/AC2: what the sandbox prints goes to a person watching, masked whole line by whole line; never to
+        // the record.
+        const outputMasker = createMasker({ secrets: input.secrets });
+        const output = input.progress?.output
+          ? liveOutputLines((line) => {
+              input.progress?.output?.(maskCredentials(outputMasker.maskText(line)));
+            })
+          : undefined;
+        const out = output?.stream();
+        const err = output?.stream();
+        child.stdout?.on("data", (d: Buffer) => out?.write(d));
         child.stderr?.on("data", (d: Buffer) => {
           stderr = (stderr + d.toString()).slice(-2000);
+          err?.write(d);
         });
         let settled = false;
         let fatal: string | undefined;
@@ -485,6 +498,8 @@ export function createSandboxExecutor(
           });
         });
         child.on("exit", (code) => {
+          out?.end();
+          err?.end();
           void queue.then(() => {
             done(
               `sandbox exited with code ${String(code)}: ${stderr.trim().split("\n").slice(-3).join(" ")}`,
@@ -502,5 +517,67 @@ export function createSandboxExecutor(
     } finally {
       await dispose?.();
     }
+  };
+}
+
+/** Bytes of output one attempt forwards to the live view; the rest is drained and dropped. */
+export const MAX_LIVE_OUTPUT_BYTES = 1024 * 1024;
+/** A line longer than this is dropped rather than forwarded in pieces a masker could miss. */
+const MAX_LIVE_LINE_BYTES = 8 * 1024;
+
+/**
+ * Turns what a sandbox prints into whole lines for the live view (REQ-WEB-05/AC2): decoded as UTF-8 per stream and cut
+ * at line ends, so a secret written in two pieces is masked as one; a line too long is dropped, and after 1 MB per
+ * attempt only a note is forwarded. Never throws into the attempt.
+ *
+ * @param emit - Gets each whole line, without its line end.
+ */
+export function liveOutputLines(emit: (line: string) => void): {
+  readonly stream: () => { readonly write: (chunk: Buffer) => void; readonly end: () => void };
+} {
+  let forwarded = 0;
+  let truncated = false;
+  const send = (line: string): void => {
+    if (truncated) return;
+    forwarded += Buffer.byteLength(line) + 1;
+    try {
+      if (forwarded > MAX_LIVE_OUTPUT_BYTES) {
+        truncated = true;
+        emit("[output truncated: more than 1 MB]");
+      } else emit(line);
+    } catch {
+      // A failing live view never affects the attempt.
+    }
+  };
+  return {
+    stream: () => {
+      const decoder = new StringDecoder("utf8");
+      let pending = "";
+      let dropping = false;
+      const take = (text: string): void => {
+        if (truncated) return;
+        const lines = (pending + text).split("\n");
+        pending = lines.pop() ?? "";
+        for (const line of lines) {
+          if (dropping) dropping = false;
+          else send(line.replace(/\r$/, ""));
+        }
+        if (Buffer.byteLength(pending) > MAX_LIVE_LINE_BYTES) {
+          if (!dropping) send("[line too long, dropped]");
+          dropping = true;
+          pending = "";
+        }
+      };
+      return {
+        write: (chunk) => {
+          take(decoder.write(chunk));
+        },
+        end: () => {
+          take(decoder.end());
+          if (pending !== "" && !dropping) send(pending);
+          pending = "";
+        },
+      };
+    },
   };
 }

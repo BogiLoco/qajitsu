@@ -287,6 +287,12 @@ importers:
         specifier: workspace:*
         version: link:../../core
 
+  packages/adapters/notify-webhook:
+    devDependencies:
+      '@qajitsu/core':
+        specifier: workspace:*
+        version: link:../../core
+
   packages/adapters/publish-jira:
     dependencies:
       zod:
@@ -551,6 +557,9 @@ importers:
       '@qajitsu/adapter-messages-webhooksite':
         specifier: workspace:*
         version: link:../adapters/messages-webhooksite
+      '@qajitsu/adapter-notify-webhook':
+        specifier: workspace:*
+        version: link:../adapters/notify-webhook
       '@qajitsu/adapter-publish-jira':
         specifier: workspace:*
         version: link:../adapters/publish-jira

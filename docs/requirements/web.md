@@ -87,13 +87,13 @@ The tester can look inside a run when they want to; by default the progress view
 - Note: 2026-12-12: AC7 is built for runs: a run of one case holds before its next step, a run of several cases before
   its next case (never inside one); exploratory sessions follow, so AC7 stays open.
 
-- Note: 2026-12-12: AC2 in progress: the case, step, screenshot and API calls are shown as they happen; web page requests
-  (recorded with the attempt) and the runner output (on the job page) are not in the live view yet. AC3 is built.
+- Note: 2026-12-12: AC3 is built. 2026-12-16: AC2 is built: page requests (documents, XHR, fetch) and the sandbox's
+  output reach the live view as they happen.
 
 **Acceptance criteria**
 
 - [x] AC1: A collapsible details panel is available in both modes and is closed by default.
-- [ ] AC2: It shows the current case and step, step descriptions, the latest screenshot, network calls (method, URL, status, timing) and runner output as they happen.
+- [x] AC2: It shows the current case and step, step descriptions, the latest screenshot, network calls (method, URL, status, timing) and runner output as they happen.
 - [x] AC3: Logs per run, per case and per service, with filtering by level and text search, and download.
 - [x] AC4: Every value shown passes the masking layer (REQ-CFG-06); secrets are never displayed.
 - [x] AC5: Opening or closing the panel has no effect on the run.
@@ -108,7 +108,7 @@ The tester can look inside a run when they want to; by default the progress view
 
 ### REQ-WEB-06 · Environment management screen
 
-- Status: accepted
+- Status: in-progress
 - Priority: should
 - Stage: 6
 - Related: REQ-ENV-01, REQ-ENV-02, REQ-ENV-04, REQ-ENV-10, REQ-CFG-07, REQ-WEB-13
@@ -116,11 +116,11 @@ The tester can look inside a run when they want to; by default the progress view
 
 **Acceptance criteria**
 
-- [ ] AC1: Lists the project's environment profiles with mode, URLs, test account aliases and seed hooks; an edit produces a config change the person confirms before it is saved.
+- [x] AC1: Lists the project's environment profiles with mode, URLs, test account aliases and seed hooks; an edit produces a config change the person confirms before it is saved.
 - [ ] AC2: Shows live health per service, the deployed version and whether it matches the change (REQ-ENV-02), and the time of the last check.
 - [ ] AC3: Start, stop and restart for environments built locally (REQ-ENV-03); provided and preview environments offer only "check now".
 - [ ] AC4: Shows start-up logs and the reason of a BLOCKED start (REQ-ENV-04).
-- [ ] AC5: Secrets are shown as references only (`secret://...`) and can be replaced, never read back.
+- [x] AC5: Secrets are shown as references only (`secret://...`) and can be replaced, never read back.
 
 ### REQ-WEB-07 · Plan review screen
 
@@ -179,22 +179,25 @@ A chat panel beside the screens, aware of what the person is looking at (project
 
 ### REQ-WEB-11 · Cost view
 
-- Status: proposed
+- Status: in-progress
 - Priority: should
 - Stage: later
 - Related: REQ-WEB-01, REQ-FLOW-06, REQ-LLM-11, REQ-OBS-13, INV-6
 - Note: asked for by the owner on 2026-11-17, to be built after the MVP; REQ-FLOW-06 records the costs it needs.
+- Note: accepted by the owner on 2026-12-16 with the browser console plan ("cost view"). AC4 in progress: week, month
+  and all-time periods, a model filter and CSV/XLSX export are built; release periods and filters by component and label
+  need the ledger to record them first.
 
 People who run QA, and those who pay for it, need to see where the money goes: which tests and tickets are expensive,
 which are cheap, and why, before the monthly budget runs out.
 
 **Acceptance criteria**
 
-- [ ] AC1: The console (REQ-WEB-01) shows the project's spending this month against its budget, the most and least expensive tickets and test cases, and the cost per model, role and stage, for a chosen period.
-- [ ] AC2: A ticket or case shows what made it cost what it did: the stages and roles (analysis and plan for the ticket; writing, healing and auditing for each case), healing rounds and re-runs, each with tokens, model and price.
-- [ ] AC3: Every number is computed by code from the run records (REQ-FLOW-06, REQ-LLM-11) and links to the runs behind it; a cost that cannot be priced shows as unknown, never as zero.
+- [x] AC1: The console (REQ-WEB-01) shows the project's spending this month against its budget, the most and least expensive tickets and test cases, and the cost per model, role and stage, for a chosen period.
+- [x] AC2: A ticket or case shows what made it cost what it did: the stages and roles (analysis and plan for the ticket; writing, healing and auditing for each case), healing rounds and re-runs, each with tokens, model and price.
+- [x] AC3: Every number is computed by code from the run records (REQ-FLOW-06, REQ-LLM-11) and links to the runs behind it; a cost that cannot be priced shows as unknown, never as zero.
 - [ ] AC4: Views can be compared over time (week, month, release) and filtered by project, component, label and model; the same numbers can be exported (CSV, XLSX).
-- [ ] AC5: The view only describes: nothing in it changes a status, a plan or a budget; changing a budget is the matching config change, done explicitly.
+- [x] AC5: The view only describes: nothing in it changes a status, a plan or a budget; changing a budget is the matching config change, done explicitly.
 
 ### REQ-WEB-12 · Run the pipeline from the console
 
@@ -255,25 +258,28 @@ Several applications are tested side by side; each is a project, set up and chan
 
 ### REQ-WEB-14 · Exploratory sessions from the console
 
-- Status: accepted
+- Status: in-progress
 - Priority: should
 - Stage: 7
 - Related: REQ-EXEC-15, REQ-EXEC-24, REQ-EXEC-25, REQ-WEB-05, REQ-WEB-12, REQ-PUB-07, INV-1
 - Note: accepted by the owner on 2026-12-06 with the web console plan.
+- Note: 2026-12-16: AC3 in progress: an observation opens its screenshots and is proposed as a case (`qj explore
+promote` as a job); reporting a bug from an observation needs `qj bug` to take observations first (it reports FAILED
+  cases only).
 
 **Acceptance criteria**
 
-- [ ] AC1: A form starts an exploratory session with its goal, ticket, environment and time box; it runs as a job
+- [x] AC1: A form starts an exploratory session with its goal, ticket, environment and time box; it runs as a job
       (REQ-WEB-12).
-- [ ] AC2: While it runs the console shows the live screen (REQ-WEB-05/AC6), the agent's current action and each
+- [x] AC2: While it runs the console shows the live screen (REQ-WEB-05/AC6), the agent's current action and each
       observation as it is recorded; stop is a button and ends the session with its report.
 - [ ] AC3: Observations carry no status; from one the person opens its evidence, proposes it as a case for the
       ticket's next plan version, or reports a bug after the confirmation of REQ-PUB-07.
-- [ ] AC4: Past sessions of a project are listed with their goal, duration and observation count.
+- [x] AC4: Past sessions of a project are listed with their goal, duration and observation count.
 
 ### REQ-WEB-15 · Other project workflows from the console
 
-- Status: accepted
+- Status: in-progress
 - Priority: should
 - Stage: later
 - Related: REQ-EXEC-17, REQ-EXEC-12, REQ-PUB-08, REQ-PUB-09, REQ-OBS-07, REQ-KNOW-02, REQ-KNOW-05, REQ-VER-15, REQ-WEB-12
@@ -284,14 +290,14 @@ Several applications are tested side by side; each is a project, set up and chan
 - [ ] AC1: Regression packs, release readiness, the application map, the knowledge base (add, remove, search) and the
       run exports have pages that run the same functions as `qj regression`, `qj release`, `qj map`, `qj knowledge`
       and `qj export`.
-- [ ] AC2: Promote, feedback and notes are buttons on a ticket or run, with the CLI's confirmations.
+- [x] AC2: Promote, feedback and notes are buttons on a ticket or run, with the CLI's confirmations.
 - [ ] AC3: Visual baselines are reviewed image by image; accepting a new baseline needs an explicit action per image.
-- [ ] AC4: A run's certificate can be verified and a certified run reproduced from the console, with the results of
+- [x] AC4: A run's certificate can be verified and a certified run reproduced from the console, with the results of
       `qj verify-report` and `qj reproduce`.
 
 ### REQ-WEB-16 · Agent activity view
 
-- Status: accepted
+- Status: implemented
 - Priority: should
 - Stage: 7
 - Related: REQ-VER-03, REQ-OBS-02, REQ-CFG-06, INV-2, INV-8, ADR-0019
@@ -300,10 +306,10 @@ Several applications are tested side by side; each is a project, set up and chan
 
 **Acceptance criteria**
 
-- [ ] AC1: For a run, the console lists the agents' tool calls in order: agent role, tool, arguments, outcome and
+- [x] AC1: For a run, the console lists the agents' tool calls in order: agent role, tool, arguments, outcome and
       duration.
-- [ ] AC2: Calls the guard denied are marked with the rule that denied them, and a filter shows only denials.
-- [ ] AC3: Arguments and outputs pass the masking layer and are shown as text; ticket, page and tool text never runs
+- [x] AC2: Calls the guard denied are marked with the rule that denied them, and a filter shows only denials.
+- [x] AC3: Arguments and outputs pass the masking layer and are shown as text; ticket, page and tool text never runs
       as markup.
 
 ### REQ-WEB-17 · Team console with accounts and roles

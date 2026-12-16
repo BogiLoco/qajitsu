@@ -414,4 +414,33 @@ describe("console jobs: pages (REQ-WEB-12)", () => {
     // Setup installs exactly the plan read; if it changed since, it installs nothing.
     expect(s.spawned.at(-1)?.args.slice(-3)).toEqual(["setup", "--yes", `--plan-hash=${hash}`]);
   }, 240_000);
+
+  it("REQ-WEB-15/AC2+AC4: a ticket with runs offers promote, feedback, verify and reproduce; the jobs run the CLI on the run's own folder", async () => {
+    const s = await setup();
+    // A fetch makes the ticket's first run.
+    expect((await s.p.run(["fetch", "DEMO-1"])).exitCode).toBe(0);
+    const runId = s.p.runDir.split("/").at(-1) ?? "";
+    const page = await (await s.get("/p/demo/t/DEMO-1")).text();
+    for (const command of ["promote", "feedback", "note", "verify-report", "reproduce"])
+      expect(page).toContain(`name="command" value="${command}"`);
+    const csrf = await s.csrfFrom("/p/demo/t/DEMO-1");
+    const verify = await s.post("/p/demo/t/DEMO-1/jobs", {
+      csrf,
+      command: "verify-report",
+      run: runId,
+      runDir: "/etc",
+    });
+    expect(verify.status).toBe(303);
+    expect(s.spawned.at(-1)?.args.slice(1)).toEqual(["--project", "demo", "verify-report", s.p.runDir]);
+    const note = await s.post("/p/demo/t/DEMO-1/jobs", { csrf, command: "note", note: "--yes ship it" });
+    expect(note.status).toBe(303);
+    expect(s.spawned.at(-1)?.args.slice(3)).toEqual(["note", "DEMO-1", "--", "--yes ship it"]);
+    // The CLI takes exactly those arguments: the note is stored as text, not read as --yes.
+    const cli = await s.p.run(["note", "DEMO-1", "--", "--yes ship it"]);
+    expect(cli.exitCode).toBe(0);
+    expect((await s.p.run(["status"])).out).toContain("--yes ship it");
+    // A run that is not an id never names a folder.
+    const forged = await s.post("/p/demo/t/DEMO-1/jobs", { csrf, command: "reproduce", run: "../../x" });
+    expect(forged.status).toBe(409);
+  }, 240_000);
 });

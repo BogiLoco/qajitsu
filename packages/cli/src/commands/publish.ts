@@ -32,6 +32,7 @@ import { exportRunTelemetry } from "./telemetry.js";
 import { certificateForPublish, certifiedVerdict } from "./certificate.js";
 import { applyVerdictPolicy, runWorkflow } from "./workflow.js";
 import { collectAndReport } from "./audit-collect.js";
+import { notifyNow, runEndedLines } from "./notify.js";
 import { attachmentLimitOf, attachmentStoreOf, storableOversized, storedKey } from "../attachment-store.js";
 import { anchorJournal, codeAccessNote, computeVerdict, writeReports, type RunVerdict } from "./verdict.js";
 
@@ -347,6 +348,15 @@ export async function runPublish(
     if (auto) {
       mode = "auto";
     } else if (io.ask) {
+      // REQ-PUB-12/AC1: a console job's preview waits for a person, who may not be looking at the console.
+      if (io.mode === "job")
+        await notifyNow(session, ports, "publish-preview", {
+          title: `${ws.ticket}: the result comment waits for a publish decision`,
+          lines: runEndedLines(
+            verdict.cases.map((c) => c.status),
+            verdict.ok,
+          ),
+        });
       const answer = (await io.ask(`Publish this to ${ws.ticket}? [y/N] `)).trim().toLowerCase();
       events.emit("publish", { kind: "user", name: user }, "publish.preview", { answer });
       if (answer !== "y" && answer !== "yes") {

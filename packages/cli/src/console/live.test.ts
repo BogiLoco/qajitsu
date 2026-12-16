@@ -5,7 +5,7 @@ import { createDemoPipeline } from "../../../../tests/support/cli-pipeline.js";
 import { livePage } from "./pages-live.js";
 import { startConsole } from "./server.js";
 import { readRunVerdict } from "./verdict-view.js";
-import { liveFrames, liveScreenshots } from "../commands/progress.js";
+import { liveCalls, liveFrames, liveOutput, liveScreenshots } from "../commands/progress.js";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -138,6 +138,7 @@ describe("the console's live view of a run (REQ-WEB-05)", () => {
       quietMs: 0,
       cases: [{ id: "TC-01", title: "web case", type: "web", state: "running" as const, screenshot, live }],
       calls: [],
+      output: [],
     });
     const framed = livePage("demo", "DEMO-2", "20261210-1000-abcd", progress(true, true));
     expect(framed).toContain('src="/p/demo/t/DEMO-2/r/20261210-1000-abcd/live/TC-01.frame.png"');
@@ -173,6 +174,49 @@ describe("the console's live view of a run (REQ-WEB-05)", () => {
       calls?: { method: string; status: number }[];
     };
     expect(data.calls?.some((c) => c.method === "GET" && c.status === 200)).toBe(true);
+  }, 300_000);
+
+  it("REQ-WEB-05/AC2: page requests are marked, a failed one says so, and the runner output is shown masked", async () => {
+    const s = await setup();
+    await mkdir(join(s.p.runDir, "live"), { recursive: true });
+    const record = liveCalls(join(s.p.runDir, "live"));
+    record("TC-02", {
+      stepId: "S1",
+      method: "GET",
+      url: "/checkout",
+      status: 200,
+      durationMs: 12,
+      kind: "page",
+    });
+    record("TC-02", {
+      stepId: "S2",
+      method: "POST",
+      url: "/api/orders",
+      status: 0,
+      durationMs: 0,
+      kind: "page",
+    });
+    const print = liveOutput(join(s.p.runDir, "live"));
+    print("TC-02", "starting checkout");
+    print("TC-02", `token=${SECRET}`);
+    print("TC-02", "\u001b[32mgreen\u001b[0m \u202eTC-03 PASSED");
+    await new Promise((r) => setTimeout(r, 200));
+    const html = await (await s.get(`${s.base}/live`)).text();
+    expect(html).toMatch(
+      /<td>TC-02<\/td><td>S1<\/td><td>GET \(page\)<\/td><td>\/checkout<\/td><td>200<\/td>/,
+    );
+    expect(html).toMatch(/<td>POST \(page\)<\/td><td>\/api\/orders<\/td><td>failed<\/td>/);
+    expect(html).toContain("<h3>Spec output</h3>");
+    expect(html).toContain("untrusted text, masked, never a status");
+    expect(html).toMatch(/<h4>TC-02<\/h4><pre>starting checkout\ntoken=[^\n]*\ngreen TC-03 PASSED<\/pre>/);
+    expect(html).not.toContain(SECRET);
+    const body = await (await s.get(`${s.base}/live/events`)).text();
+    const data = JSON.parse(/data: (.*)\n/.exec(body)?.[1] ?? "{}") as {
+      output?: { caseId: string; lines: string[] }[];
+    };
+    expect(data.output?.[0]).toMatchObject({ caseId: "TC-02" });
+    expect(data.output?.[0]?.lines[0]).toBe("starting checkout");
+    expect(JSON.stringify(data)).not.toContain(SECRET);
   }, 300_000);
 
   it("REQ-WEB-05/AC3: a run's logs are listed, filtered and downloaded masked; a link or a bad name is never served", async () => {

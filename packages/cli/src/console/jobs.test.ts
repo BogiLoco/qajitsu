@@ -156,7 +156,7 @@ describe("console jobs: starting work (REQ-WEB-12, ADR-0020)", () => {
     const l = await lab();
     expect((await l.start("shop", "run", { ticket: "DEMO-1" })).ok).toBe(true);
     expect((await l.start("bank", "run", { ticket: "BANK-1" })).ok).toBe(true);
-    const third = await l.start("app", "explore", { ticket: "APP-1" });
+    const third = await l.start("app", "explore", { ticket: "APP-1", goal: "checkout" });
     expect(third).toMatchObject({ ok: false });
     if (!third.ok) expect(third.reason).toMatch(/2 jobs .*browser or device/);
     expect((await l.start("app", "fetch", { ticket: "APP-1" }, { maxJobs: 3 })).ok).toBe(true);
@@ -219,5 +219,76 @@ describe("console jobs: starting work (REQ-WEB-12, ADR-0020)", () => {
     await symlink(secrets, paths.output);
     expect(await scanEndedJobLog(paths)).toBe("unscanned");
     expect(await readFile(secrets, "utf8")).toContain("keep-me-out-of-the-log");
+  });
+});
+
+describe("console jobs: workflows of a ticket and run (REQ-WEB-15)", () => {
+  const RUN = "20261209-1500-abcd";
+  const DIR = `/home/qa/runs/DEMO-1/${RUN}`;
+
+  it("REQ-WEB-15/AC4: verify-report and reproduce read the run folder the console named, never one from the form", () => {
+    expect(jobArgs("verify-report", { ticket: "DEMO-1", run: RUN, runDir: DIR })).toEqual([DIR]);
+    expect(jobArgs("reproduce", { ticket: "DEMO-1", run: RUN, runDir: DIR, env: "staging" })).toEqual([
+      DIR,
+      "--env=staging",
+    ]);
+    // Without a run the console resolved, nothing starts.
+    expect(() => jobArgs("verify-report", { ticket: "DEMO-1", run: RUN })).toThrow(/Choose the run/);
+    expect(() => jobArgs("reproduce", { ticket: "DEMO-1", runDir: DIR })).toThrow(/Choose the run/);
+    expect(() => jobArgs("reproduce", { ticket: "DEMO-1", run: RUN, runDir: DIR, env: "--build" })).toThrow();
+  });
+
+  it("REQ-WEB-15/AC4: a run folder in the browser's form is replaced by the one the console resolved", async () => {
+    const l = await lab();
+    const started = await l.start("demo", "verify-report", { ticket: "DEMO-1", run: RUN, runDir: "/etc" });
+    expect(started.ok).toBe(false);
+    const ok = await l.start("demo", "verify-report", { ticket: "DEMO-1", run: RUN }, { runDir: DIR });
+    expect(ok.ok).toBe(true);
+    expect(l.calls.at(-1)?.args.slice(-2)).toEqual(["verify-report", DIR]);
+  });
+
+  it("REQ-WEB-15/AC2: a note is one line after --, so it is never read as an option", () => {
+    expect(jobArgs("note", { ticket: "DEMO-1", note: "--yes waiting for 2.4.1" })).toEqual([
+      "DEMO-1",
+      "--",
+      "--yes waiting for 2.4.1",
+    ]);
+    for (const note of ["", "two\nlines", "bidi ‮ text", "x".repeat(2001)])
+      expect(() => jobArgs("note", { ticket: "DEMO-1", note }), JSON.stringify(note).slice(0, 30)).toThrow();
+  });
+
+  it("REQ-WEB-15/AC2: feedback names a FAILED case and what it was, or an escaped defect, as the CLI takes them", () => {
+    expect(
+      jobArgs("feedback", {
+        ticket: "DEMO-1",
+        run: RUN,
+        variant: "case",
+        caseId: "TC-02",
+        kind: "test-bug",
+        note: "stale selector",
+      }),
+    ).toEqual(["DEMO-1", `--run=${RUN}`, "--case=TC-02", "--is=test-bug", "--note=stale selector"]);
+    expect(jobArgs("feedback", { ticket: "DEMO-1", variant: "escaped", escaped: "SHOP-512" })).toEqual([
+      "DEMO-1",
+      "--escaped=SHOP-512",
+    ]);
+    for (const bad of [
+      { variant: "case", caseId: "TC-02", kind: "flaky" },
+      { variant: "case", caseId: "--x", kind: "data" },
+      { variant: "escaped", escaped: "--run=x" },
+      { variant: "case", caseId: "TC-02", kind: "data", note: "a\nb" },
+    ])
+      expect(() => jobArgs("feedback", { ticket: "DEMO-1", ...bad }), JSON.stringify(bad)).toThrow();
+  });
+
+  it("REQ-WEB-15/AC2: promote keeps the CLI's confirmation: never --yes, a dry run only when asked", () => {
+    expect(jobArgs("promote", { ticket: "DEMO-1", run: RUN, cases: "TC-01,TC-03" })).toEqual([
+      "DEMO-1",
+      `--run=${RUN}`,
+      "--cases=TC-01,TC-03",
+    ]);
+    expect(jobArgs("promote", { ticket: "DEMO-1", variant: "dry-run" })).toEqual(["DEMO-1", "--dry-run"]);
+    expect(() => jobArgs("promote", { ticket: "DEMO-1", variant: "yes" })).toThrow();
+    expect(() => jobArgs("promote", { ticket: "DEMO-1", cases: "TC-01;rm" })).toThrow();
   });
 });

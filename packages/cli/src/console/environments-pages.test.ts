@@ -1,0 +1,218 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { createDemoPipeline } from "../../../../tests/support/cli-pipeline.js";
+import { profileProblems } from "./environments.js";
+import { startConsole } from "./server.js";
+
+const cleanups: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const c of cleanups.splice(0).reverse()) await c();
+});
+const URL_A = "base_url: https://a.example.test\naccounts: {}\n";
+const TOKEN = "fictional-console-token-0123456789abcd";
+const unesc = (s: string) =>
+  s.replace(
+    /&(amp|lt|gt|quot|#39);/g,
+    (_, e: string) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" })[e] ?? "",
+  );
+const hiddenOf = (html: string, action: string): [string, string][] => {
+  const form =
+    new RegExp(`<form method="post" action="[^"]*${action}">(.*?)</form>`, "s").exec(html)?.[1] ?? "";
+  return [...form.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map((m) => [
+    m[1] ?? "",
+    unesc(m[2] ?? ""),
+  ]);
+};
+
+const setup = async (
+  options: {
+    readonly jobs?: boolean;
+    readonly env?: Record<string, string>;
+    readonly fetch?: typeof globalThis.fetch;
+  } = {},
+) => {
+  const p = await createDemoPipeline();
+  cleanups.push(p.cleanup);
+  const qaDir = join(p.project, ".qa");
+  const file = join(qaDir, "envs", "local.yaml");
+  const server = await startConsole({
+    env: options.env ?? {},
+    userHome: p.home,
+    token: TOKEN,
+    now: () => new Date("2026-12-16T10:00:00.000Z"),
+    ...(options.fetch ? { envFetch: options.fetch } : {}),
+    ...(options.jobs === false ? {} : { jobs: { user: "qa-lead", spawn: () => ({ pid: 1 }) } }),
+  });
+  cleanups.push(server.close);
+  const start = new URL(server.url);
+  const prefix = start.pathname.replace(/\/signin$/, "");
+  const signin = await fetch(server.url, { redirect: "manual" });
+  const cookie = (signin.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+  const get = async (path: string) =>
+    (await fetch(`${start.origin}${prefix}${path}`, { headers: { cookie }, redirect: "manual" })).text();
+  const post = (path: string, form: [string, string][]) =>
+    fetch(`${start.origin}${prefix}${path}`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { cookie, origin: start.origin, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(form).toString(),
+    });
+  const csrf = /name="csrf" value="([^"]+)"/.exec(await get("/p/demo/settings"))?.[1] ?? "";
+  return { p, qaDir, file, get, post, csrf };
+};
+
+describe("console environments page (REQ-WEB-06)", () => {
+  it("REQ-WEB-06/AC1+AC5: lists the profiles with mode, address, reachability, account aliases and login; credentials only as references", async () => {
+    const s = await setup({ env: { DEMO_USER_PASSWORD: "fictional-pass-8812" } });
+    expect(await s.get("/p/demo")).toMatch(/href="[^"]*\/p\/demo\/envs"/);
+    await writeFile(
+      join(s.qaDir, "envs", "elsewhere.yaml"),
+      "base_url: https://elsewhere.example.test\naccounts: {}\n",
+    );
+    const page = await s.get("/p/demo/envs");
+    expect(page).toContain('<h2 id="local">local</h2>');
+    expect(page).toContain("provided · default");
+    expect(page).toContain("user:standard, user:admin");
+    expect(page).toMatch(/POST \/auth\/(login|session)/);
+    expect(page).toContain("<th>Runs may reach it</th><td>yes</td>");
+    // A profile outside the allowlist says why runs may not reach it.
+    expect(page).toMatch(
+      /<h2 id="elsewhere">elsewhere<\/h2>.*Runs may reach it<\/th><td>no: [^<]*allowlist/s,
+    );
+    expect(page).toContain("secret://env/DEMO_USER_PASSWORD");
+    expect(page).not.toContain("fictional-pass-8812");
+    expect(page).toMatch(/href="[^"]*\/p\/demo\/secrets"/);
+    expect(page).toContain("not checked yet");
+  });
+
+  it("REQ-WEB-06/AC2: Check now shows health, version and the time of the check, and never calls a host runs may not reach", async () => {
+    const called: string[] = [];
+    const fakeFetch: typeof globalThis.fetch = (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      called.push(url);
+      return Promise.resolve(
+        url.endsWith("/version")
+          ? Response.json({ sha: "ABCDEF1234567" })
+          : new Response("ok", { status: 200 }),
+      );
+    };
+    const s = await setup({ fetch: fakeFetch });
+    await writeFile(s.file, `${await readFile(s.file, "utf8")}version_path: /version\n`);
+    await writeFile(
+      join(s.qaDir, "envs", "elsewhere.yaml"),
+      "base_url: https://elsewhere.example.test\naccounts: {}\n",
+    );
+    const checked = await s.post("/p/demo/envs/local/check", [["csrf", s.csrf]]);
+    expect(checked.status).toBe(303);
+    expect((await s.post("/p/demo/envs/elsewhere/check", [["csrf", s.csrf]])).status).toBe(303);
+    const page = await s.get("/p/demo/envs");
+    expect(page).toContain("healthy: HTTP 200, version <code>abcdef1234567</code>");
+    expect(page).toContain("2026-12-16T10:00:00.000Z");
+    expect(page).toMatch(/not healthy: not checked: [^<]*allowlist/);
+    expect(called.some((u) => u.includes("elsewhere.example.test"))).toBe(false);
+    expect(called.some((u) => u.endsWith("/health"))).toBe(true);
+  });
+
+  it("REQ-WEB-06/AC1: a profile's change is previewed as a diff and saved only after a confirmation", async () => {
+    const s = await setup();
+    const before = await readFile(s.file, "utf8");
+    const preview = await s.post("/p/demo/envs/local/preview", [
+      ["csrf", s.csrf],
+      ["f0", `${before}health_path: /healthz`.replace(/\n/g, "\r\n")],
+    ]);
+    expect(preview.status).toBe(200);
+    const html = await preview.text();
+    expect(html).toContain("+ health_path: /healthz");
+    expect(html).toContain("Save this change to .qa/envs/local.yaml");
+    expect(await readFile(s.file, "utf8")).toBe(before);
+    const fields = hiddenOf(html, "/envs/local/save");
+    expect((await s.post("/p/demo/envs/local/save", fields)).status).toBe(400);
+    const saved = await s.post("/p/demo/envs/local/save", [...fields, ["confirm", "1"]]);
+    expect(saved.status).toBe(303);
+    expect(await readFile(s.file, "utf8")).toBe(`${before}health_path: /healthz\n`);
+  });
+
+  it("REQ-WEB-06/AC1: an invalid profile, a stale file, a secret-like value or a production profile made reachable is never saved", async () => {
+    const s = await setup({ env: { DEMO_USER_PASSWORD: "fictional-pass-8812" } });
+    const before = await readFile(s.file, "utf8");
+    const invalid = await (
+      await s.post("/p/demo/envs/local/preview", [
+        ["csrf", s.csrf],
+        ["f0", `${before}nonsense: 1\n`],
+      ])
+    ).text();
+    expect(invalid).toContain("Not valid");
+    expect(invalid).not.toContain('name="confirm"');
+
+    const secret = await (
+      await s.post("/p/demo/envs/local/preview", [
+        ["csrf", s.csrf],
+        ["f0", before.replace("secret://env/DEMO_USER_PASSWORD", "fictional-pass-8812")],
+      ])
+    ).text();
+    expect(secret).toContain("looks like a secret");
+    expect(secret).not.toContain("fictional-pass-8812");
+
+    // A save of a file changed since its preview is refused.
+    const ok = await (
+      await s.post("/p/demo/envs/local/preview", [
+        ["csrf", s.csrf],
+        ["f0", `${before}health_path: /healthz\n`],
+      ])
+    ).text();
+    await writeFile(s.file, `${before}# edited by hand\n`);
+    const stale = await s.post("/p/demo/envs/local/save", [
+      ...hiddenOf(ok, "/envs/local/save"),
+      ["confirm", "1"],
+    ]);
+    expect(stale.status).toBe(409);
+    expect(await readFile(s.file, "utf8")).toBe(`${before}# edited by hand\n`);
+
+    expect(profileProblems(`${URL_A}production: true\n`, `${URL_A}production: false\n`, (t) => t)).toContain(
+      "A production profile stays production from the console; change that in the file.",
+    );
+    expect(profileProblems(URL_A, URL_A.replace("a.example", "b.example"), (t) => t)).toEqual([]);
+    expect(profileProblems("a: 1\n", "a: [", (t) => t)[0]).toMatch(/^not valid YAML/);
+    // A plaintext password in the login body is refused, whatever its key.
+    const mask = (t: string) => t.replace(/RealPass2026/g, "***");
+    expect(
+      profileProblems(
+        URL_A,
+        `${URL_A}login: { method: POST, path: /login, body: { password: "RealPass2026" } }\n`,
+        (t) => mask(t).replace(/password: "[^"{][^"]*"/g, 'password: "***"'),
+      ),
+    ).toContain("The change holds a value that looks like a secret; write it as a secret:// reference.");
+    // A non-production profile never points at a production profile's host.
+    expect(
+      profileProblems(URL_A, URL_A.replace("a.example", "prod.example"), (t) => t, [
+        "https://prod.example.test",
+      ]),
+    ).toContain(
+      "base_url https://prod.example.test is the address of a production profile; only a production profile points there.",
+    );
+  });
+
+  it("REQ-WEB-06/AC1: a profile holding a value the console masks is read-only", async () => {
+    const s = await setup({ env: { DEMO_USER_PASSWORD: "fictional-pass-8812" } });
+    const before = await readFile(s.file, "utf8");
+    await writeFile(s.file, `${before}headers: { X-Token: fictional-pass-8812 }\n`);
+    const page = await s.get("/p/demo/envs");
+    expect(page).not.toContain("fictional-pass-8812");
+    expect(page).not.toContain("/envs/local/preview");
+    const refused = await s.post("/p/demo/envs/local/preview", [
+      ["csrf", s.csrf],
+      ["f0", before],
+    ]);
+    expect(refused.status).toBe(400);
+  });
+
+  it("REQ-WEB-06/AC1: a console without buttons shows the environments and changes nothing", async () => {
+    const s = await setup({ jobs: false });
+    const page = await s.get("/p/demo/envs");
+    expect(page).toContain('<h2 id="local">local</h2>');
+    expect(page).not.toContain("<form");
+    expect((await s.post("/p/demo/envs/local/check", [["csrf", s.csrf]])).status).not.toBe(303);
+    expect((await s.post("/p/demo/envs/../preview", [["csrf", s.csrf]])).status).not.toBe(200);
+  });
+});

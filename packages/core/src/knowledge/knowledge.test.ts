@@ -158,6 +158,27 @@ describe("knowledge security (REQ-KNOW-09)", () => {
       expect(maskCredentials(reference)).toBe(reference);
   });
 
+  it("REQ-WEB-12/AC7: in escaped HTML a quoted reference stays, a quoted value or JSON key is masked", () => {
+    for (const reference of [
+      "password: &quot;{{password}}&quot;",
+      "password: &#39;secret://env/DEMO_USER_PASSWORD&#39;",
+      "token: &quot;${CI_TOKEN}&quot;",
+    ])
+      expect(maskCredentials(reference)).toBe(reference);
+    expect(maskCredentials("password: &quot;Summer2026!&quot;")).toBe("password: &quot;***&quot;");
+    expect(maskCredentials("{&quot;password&quot;:&quot;Summer2026!&quot;}")).not.toContain("Summer2026!");
+    expect(maskCredentials("password: &#39;hunter2hunter2&#39;")).not.toContain("hunter2");
+    // A reference is exempt only when it is the whole value.
+    for (const leaked of [
+      "password: &quot;$Ecret2026x&quot;",
+      "password=&quot;env.RealSecret99",
+      "password=&quot;{{x}}RealSecret99",
+      "password=&#39;${x}Summer2026",
+      'password: "{{x}}RealSecret99"',
+    ])
+      expect(maskCredentials(leaked)).toContain("***");
+  });
+
   it("REQ-KNOW-09/AC1 + REQ-WEB-12/AC7: JSON keys, prefixed names, URL credentials, cookies and token headers are masked too", () => {
     const text = [
       '{"password":"Summer2026!","user":"anna"}',
