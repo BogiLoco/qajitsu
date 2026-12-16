@@ -224,6 +224,31 @@ describe("API runner (REQ-EXEC-04, REQ-EXEC-08, REQ-EVD-01)", () => {
     expect(results.get("TC-02")?.attempts[0]?.error).toContain("held");
   });
 
+  it("REQ-WEB-05/AC2: a page request carries the step it happened in and is marked page; output goes to its case", async () => {
+    const { options } = await setup();
+    const calls: [string, unknown][] = [];
+    const printed: [string, string][] = [];
+    const executor: AttemptExecutor = async (input) => {
+      input.progress?.request?.({ method: "GET", url: "/", status: 200, durationMs: 3 });
+      input.progress?.step("S2");
+      input.progress?.request?.({ method: "POST", url: "/api/cart", status: 0, durationMs: 0 });
+      input.progress?.output?.("printed");
+      return inProcess(input);
+    };
+    await runCases({
+      ...options,
+      specs: new Map([["TC-01", join(specDir, "TC-01.spec.ts")]]),
+      executor,
+      onCall: (caseId, call) => calls.push([caseId, call]),
+      onOutput: (caseId, text) => printed.push([caseId, text]),
+    });
+    expect(calls.slice(0, 2)).toEqual([
+      ["TC-01", { stepId: "", kind: "page", method: "GET", url: "/", status: 200, durationMs: 3 }],
+      ["TC-01", { stepId: "S2", kind: "page", method: "POST", url: "/api/cart", status: 0, durationMs: 0 }],
+    ]);
+    expect(printed).toEqual([["TC-01", "printed"]]);
+  });
+
   it("REQ-EXEC-16/AC3+AC4: pauses before every step without counting the wait; stopping errors the case", async () => {
     const { options } = await setup();
     const seen: string[] = [];

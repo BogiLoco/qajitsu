@@ -294,6 +294,21 @@ export interface AttemptProgress {
     readonly status: number;
     readonly durationMs: number;
   }): void;
+  /**
+   * A request of the case's browser as it finished, masked: method, URL, status (0 when it failed) and time
+   * (REQ-WEB-05/AC2); never evidence. Documents, XHR and fetch only.
+   */
+  request?(request: {
+    readonly method: string;
+    readonly url: string;
+    readonly status: number;
+    readonly durationMs: number;
+  }): void;
+  /**
+   * One whole line the case's sandbox printed, masked, as it came (REQ-WEB-05/AC2): untrusted text from the test code,
+   * never evidence or a status.
+   */
+  output?(text: string): void;
 }
 
 /** A step about to run, shown to the person watching (REQ-EXEC-16). */

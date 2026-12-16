@@ -79,6 +79,56 @@ describe("sandboxed API runner (REQ-EXEC-04, invariant 2)", () => {
     expect(record.evidence).toHaveLength(2);
   });
 
+  it("REQ-WEB-05/AC2: what the spec prints reaches the live view as it comes, masked; the record is unchanged", async () => {
+    const spec = join(run, "specs", "TC-01.print.spec.ts");
+    await writeFile(
+      spec,
+      'export const caseId = "TC-01";\nexport async function run() {\n  console.log("hello from the spec");\n  console.error("password=hunter2hunter2");\n}\n',
+    );
+    const printed: string[] = [];
+    const record = await createSandboxExecutor({ childScript })({
+      ...input,
+      specFile: spec,
+      progress: { step: () => undefined, screenshot: () => undefined, output: (t) => printed.push(t) },
+    });
+    const text = printed.join("\n");
+    expect(text).toContain("hello from the spec");
+    expect(text).toContain("password=***");
+    expect(text).not.toContain("hunter2hunter2");
+    expect(JSON.stringify(record)).not.toContain("hello from the spec");
+  });
+
+  it("REQ-WEB-05/AC2: the page's document, XHR and fetch requests reach the live view with status and time", async () => {
+    const webPlan = PlanSchema.parse({
+      schema: 1,
+      ticket: "DEMO-4",
+      version: 1,
+      ...JSON.parse(readFileSync(new URL("../../fixtures/plans/demo-4-draft.json", import.meta.url), "utf8")),
+    });
+    const spec = join(run, "specs", "TC-01.web.spec.ts");
+    await copyFile(
+      fileURLToPath(new URL("../../fixtures/specs/demo-4/TC-01.spec.ts", import.meta.url)),
+      spec,
+    );
+    const token = String(input.secrets[0]);
+    const requests: { method: string; url: string; status: number; durationMs: number }[] = [];
+    const record = await createSandboxExecutor({
+      childScript,
+      browser: createPlaywrightBrowserFactory({ webSession: { storage: "sessionStorage", key: "token" } }),
+    })({
+      ...input,
+      plan: webPlan,
+      sessions: { "user:standard": token },
+      timeoutMs: 60_000,
+      specFile: spec,
+      progress: { step: () => undefined, screenshot: () => undefined, request: (r) => requests.push(r) },
+    });
+    expect(record.outcome, JSON.stringify(record.error ?? record.assertions)).toBe("passed");
+    expect(requests.some((r) => r.method === "GET" && r.status === 200 && r.url.startsWith("/"))).toBe(true);
+    expect(requests.every((r) => r.durationMs >= 0)).toBe(true);
+    expect(JSON.stringify(requests)).not.toContain(token);
+  }, 120_000);
+
   it("REQ-EXEC-16/AC3+AC4: the trusted parent pauses before a step, without counting the wait; stop errors the attempt", async () => {
     const spec = join(run, "specs", "TC-01.spec.ts");
     await copyFile(

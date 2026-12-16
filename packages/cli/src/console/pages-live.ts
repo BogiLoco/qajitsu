@@ -66,12 +66,16 @@ export function livePage(
 <p>Run <strong data-live="state">${esc(p.state)}</strong> · <span data-live="elapsed">${esc(String(Math.round(p.elapsedMs / 1000)))} s</span> <span class="muted" data-live="quiet"></span> <span class="muted" data-live="link">${moving ? "refreshes every 3 s" : ""}</span></p>
 <p class="muted">Outcomes are preliminary while the run runs; statuses appear when the run has computed them. Watching changes nothing in the run.</p>
 ${stepControls}<table><tr><th>Case</th><th>Title</th><th>State</th><th>Step</th><th>Outcome</th><th>Screen</th></tr>${rows}</table>
-<details><summary>Details</summary><h3>Network calls</h3><table><thead><tr><th>Case</th><th>Step</th><th>Method</th><th>URL</th><th>Status</th><th>Time</th></tr></thead><tbody data-live="calls">${p.calls
+<details><summary>Details</summary><h3>Network calls</h3><p class="muted">API calls of the cases and the requests of their pages (marked page), as they happen.</p><table><thead><tr><th>Case</th><th>Step</th><th>Method</th><th>URL</th><th>Status</th><th>Time</th></tr></thead><tbody data-live="calls">${p.calls
     .map(
       (c) =>
-        `<tr><td>${esc(c.caseId)}</td><td>${esc(c.stepId)}</td><td>${esc(c.method)}</td><td>${esc(c.url)}</td><td>${esc(String(c.status))}</td><td>${esc(String(Math.round(c.durationMs)))} ms</td></tr>`,
+        `<tr><td>${esc(c.caseId)}</td><td>${esc(c.stepId)}</td><td>${esc(c.method)}${c.kind === "page" ? " (page)" : ""}</td><td>${esc(c.url)}</td><td>${c.status === 0 ? "failed" : esc(String(c.status))}</td><td>${esc(String(Math.round(c.durationMs)))} ms</td></tr>`,
     )
-    .join("")}</tbody></table><p>Last event: <span data-live="last">${esc(
+    .join(
+      "",
+    )}</tbody></table><h3>Spec output</h3><p class="muted">What each case's test code printed: untrusted text, masked, never a status.</p><div data-live="output">${p.output
+    .map((o) => `<div><h4>${esc(o.caseId)}</h4><pre>${esc(o.lines.join("\n"))}</pre></div>`)
+    .join("")}</div><p>Last event: <span data-live="last">${esc(
     p.lastEvent ? `${p.lastEvent.event} at ${p.lastEvent.at}` : "–",
   )}</span></p><p><a href="${base}">The run's files and results</a> · <a href="${base}/logs">Logs</a></p></details>
 </section>`;

@@ -1043,7 +1043,11 @@ the console never calls a secret manager (jobs mask their own output with every 
 and none taken while an account secret is typed (a mobile case, whose device screenshots cannot be masked, gets no
 live frame once a secret was typed); without a live frame the latest step screenshot is shown, labelled
 "latest screenshot". Live frames are never evidence and are deleted when the run's cases end. The live view's details list the API calls of each case as
-they return (method, masked URL, status, time; REQ-WEB-05/AC2), and a run's logs page shows QAJitsu's log, the
+they return (method, masked URL, status, time; REQ-WEB-05/AC2), the requests of each case's page (documents, XHR and
+fetch, marked page, with the step they happened in; a request that failed says failed), and the spec output: the
+latest whole lines each case's test code printed, masked line by line, per case and labelled untrusted (terminal escapes,
+control characters and direction overrides removed), at most 1 MB per attempt; never part of the record. The run's
+`live/` folder holds these previews (0600); it is never evidence and is not published. A run's logs page shows QAJitsu's log, the
 services' and the hooks' logs, filtered by level, case and text, with each one downloadable, masked (REQ-WEB-05/AC3). While a run runs, the live view also has step controls
 (REQ-WEB-05/AC7): Pause holds a run of one case before its next step and a run of several cases before its next case
 (never inside one), Next step lets exactly one step or case through, Resume goes on, and a pace waits between them. They are written to the run's `control/step.json`, which the run reads before

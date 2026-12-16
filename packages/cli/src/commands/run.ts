@@ -98,7 +98,14 @@ import { lazyBrowserFactory } from "../plugins/lazy.js";
 import { pluginVersions, sessionPlugins } from "./plugin.js";
 import { graphqlSchemaOf } from "../graphql-schema.js";
 import { soapContractOf } from "../soap-contract.js";
-import { createProgressPrinter, liveCalls, liveFrames, liveScreenshots, teeEvents } from "./progress.js";
+import {
+  createProgressPrinter,
+  liveCalls,
+  liveFrames,
+  liveOutput,
+  liveScreenshots,
+  teeEvents,
+} from "./progress.js";
 import { checkRunReadiness, commentEnvReadiness, formatEnvReadiness } from "../env-readiness.js";
 import { publisherFor } from "./publish.js";
 
@@ -1432,6 +1439,7 @@ async function executeCases(
     onScreenshot: liveScreenshots(ws.path("live")),
     onFrame: frames,
     onCall: liveCalls(ws.path("live")),
+    onOutput: liveOutput(ws.path("live")),
   };
   // REQ-EXEC-19: API, web and mobile lanes run at the same time, each with its own cases at once; --sequential,
   // --headed and --step go one case at a time (REQ-EXEC-16/AC3, REQ-EXEC-19/AC5).

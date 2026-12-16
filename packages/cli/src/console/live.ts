@@ -80,6 +80,19 @@ export async function liveProgress(
     if (parsed.success)
       for (const call of parsed.data.slice(-MAX_CALLS_PER_CASE)) calls.push({ caseId: c.id, ...call });
   }
+  // REQ-WEB-05/AC2: the latest output of each case's sandbox (masked by the runner, masked again here).
+  const output: { caseId: string; lines: string[] }[] = [];
+  for (const c of plan.cases) {
+    const file = ws.path("live", `${c.id}.output.log`);
+    const info = await lstat(file).catch(() => undefined);
+    if (info?.isFile() !== true || info.size > 256 * 1024) continue;
+    const lines = (await readFile(file, "utf8").catch(() => ""))
+      .split(/\r?\n/)
+      .filter((l) => l.trim() !== "")
+      .slice(-MAX_OUTPUT_LINES);
+    // Control characters, terminal escapes and direction overrides never reach the page: text cannot hide or reorder.
+    if (lines.length > 0) output.push({ caseId: c.id, lines: lines.map((l) => printable(l).slice(0, 2000)) });
+  }
   const progress = maskStrings(mask, {
     ...computeWatchProgress({
       ticket: ws.ticket,
@@ -92,6 +105,7 @@ export async function liveProgress(
       now,
     }),
     calls,
+    output,
   });
   // REQ-WEB-05/AC6: a case with a live frame shows it; otherwise its latest step screenshot, labelled as such.
   return { ...progress, cases: progress.cases.map((c) => ({ ...c, live: frames.has(c.id) })) };
@@ -107,6 +121,7 @@ const LiveCallsSchema = z.array(
     url: z.string().max(4000),
     status: z.number().int(),
     durationMs: z.number().nonnegative(),
+    kind: z.literal("page").optional(),
   }),
 );
 
@@ -118,6 +133,8 @@ export interface LiveViewCall {
   readonly url: string;
   readonly status: number;
   readonly durationMs: number;
+  /** `page` for a request of the case's browser; an API call has none. */
+  readonly kind?: "page" | undefined;
 }
 
 /**
@@ -127,7 +144,23 @@ export interface LiveViewCall {
 export type LiveView = Omit<WatchProgress, "cases"> & {
   readonly cases: readonly (WatchProgress["cases"][number] & { readonly live: boolean })[];
   readonly calls: readonly LiveViewCall[];
+  /**
+   * The latest lines each case's sandbox printed (REQ-WEB-05/AC2): untrusted text from the test code, by case, never a
+   * status.
+   */
+  readonly output: readonly { readonly caseId: string; readonly lines: readonly string[] }[];
 };
+
+/** A line without terminal escapes, control characters or direction overrides. */
+const printable = (line: string): string =>
+  line
+    // eslint-disable-next-line no-control-regex
+    .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "")
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
+
+/** The most output lines of one case the live view shows. */
+const MAX_OUTPUT_LINES = 40;
 
 /** Masks every string in a value, keys left as they are. */
 function maskStrings<T>(mask: (text: string) => string, value: T): T {
@@ -206,12 +239,24 @@ export const LIVE_JS = `"use strict";
     if (calls && Array.isArray(p.calls)) {
       calls.replaceChildren(...p.calls.map((c) => {
         const tr = document.createElement("tr");
-        for (const v of [c.caseId, c.stepId, c.method, c.url, String(c.status), Math.round(c.durationMs) + " ms"]) {
+        for (const v of [c.caseId, c.stepId, c.method + (c.kind === "page" ? " (page)" : ""), c.url, c.status === 0 ? "failed" : String(c.status), Math.round(c.durationMs) + " ms"]) {
           const td = document.createElement("td");
           td.textContent = v;
           tr.appendChild(td);
         }
         return tr;
+      }));
+    }
+    const out = root.querySelector("[data-live=output]");
+    if (out && Array.isArray(p.output)) {
+      out.replaceChildren(...p.output.map((o) => {
+        const block = document.createElement("div");
+        const name = document.createElement("h4");
+        name.textContent = o.caseId;
+        const pre = document.createElement("pre");
+        pre.textContent = o.lines.join("\n");
+        block.append(name, pre);
+        return block;
       }));
     }
     if (p.state === "finished" || p.state === "stopped") source.close();

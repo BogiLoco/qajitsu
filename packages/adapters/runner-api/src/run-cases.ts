@@ -116,9 +116,13 @@ export interface RunCasesOptions {
           readonly url: string;
           readonly status: number;
           readonly durationMs: number;
+          /** `page` for a request of the case's browser (REQ-WEB-05/AC2); an API call has none. */
+          readonly kind?: "page";
         },
       ) => void)
     | undefined;
+  /** What a case's sandbox printed, masked, as it came (REQ-WEB-05/AC2); never evidence. */
+  readonly onOutput?: ((caseId: string, text: string) => void) | undefined;
   /** Locale and time zone of a locale run (REQ-EXEC-14); `plan` must be resolved for it. */
   readonly locale?: { readonly name: string; readonly timezone: string } | undefined;
   /** Prefix of evidence paths, e.g. `matrix/firefox-mobile/` for a browser combination (REQ-EXEC-13). */
@@ -424,6 +428,8 @@ export async function runCases(options: RunCasesOptions): Promise<Map<string, Ca
         entry: { attempt, outcome: "error", assertions: [], error: data.error, steps: [], evidence: [] },
       };
     }
+    // The step a browser request belongs to, for the live view (REQ-WEB-05/AC2): requests before the first step have none.
+    let currentStep = "";
     const executed = await options
       .executor({
         specFile: spec,
@@ -459,6 +465,7 @@ export async function runCases(options: RunCasesOptions): Promise<Map<string, Ca
         // REQ-OBS-09: step starts go to the journal as they happen, so `qj run` and `qj watch` can show progress.
         progress: {
           step: (stepId: string) => {
+            currentStep = stepId;
             options.events.emit("run", actor, "step.start", { caseId, attempt, step: stepId });
           },
           screenshot: (stepId: string, png: Uint8Array) => {
@@ -481,6 +488,25 @@ export async function runCases(options: RunCasesOptions): Promise<Map<string, Ca
                   readonly durationMs: number;
                 }) => {
                   options.onCall?.(caseId, call);
+                },
+              }
+            : {}),
+          ...(options.onCall
+            ? {
+                request: (request: {
+                  readonly method: string;
+                  readonly url: string;
+                  readonly status: number;
+                  readonly durationMs: number;
+                }) => {
+                  options.onCall?.(caseId, { stepId: currentStep, kind: "page", ...request });
+                },
+              }
+            : {}),
+          ...(options.onOutput
+            ? {
+                output: (text: string) => {
+                  options.onOutput?.(caseId, text);
                 },
               }
             : {}),

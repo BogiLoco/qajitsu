@@ -606,11 +606,26 @@ export function createPlaywrightBrowserFactory(options: WebRunnerOptions = {}): 
       });
       // REQ-EVD-09/AC3+AC4: how long the request took, its size, and the JSON body when the project keeps bodies.
       const bodies = input.network?.bodies;
+      // REQ-WEB-05/AC2: documents, XHR and fetch as they finish, for a person watching; never evidence.
+      const live = (entry: Traffic, status: number): void => {
+        if (!["document", "xhr", "fetch"].includes(entry.resourceType)) return;
+        try {
+          input.progress?.request?.({
+            method: entry.method,
+            url: entry.url,
+            status,
+            durationMs: entry.durationMs ?? 0,
+          });
+        } catch {
+          // A failing live view never affects the attempt.
+        }
+      };
       context.on("requestfinished", (rq) => {
         const entry = entries.get(rq);
         if (!entry) return;
         const timing = rq.timing();
         if (timing.responseEnd >= 0) entry.durationMs = timing.responseEnd;
+        live(entry, entry.status ?? 0);
         void rq
           .sizes()
           .then(async (sizes) => {
@@ -632,6 +647,7 @@ export function createPlaywrightBrowserFactory(options: WebRunnerOptions = {}): 
         if (!entry) return;
         if (refusedRequests.has(rq)) entry.refused = true;
         else entry.failure = rq.failure()?.errorText ?? "failed";
+        live(entry, 0);
       });
       // The browser names a CORS block only on the console: the request it names is marked.
       const markCors = (text: string): void => {
