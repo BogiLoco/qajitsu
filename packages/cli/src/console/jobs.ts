@@ -27,7 +27,13 @@ import {
 } from "@qajitsu/core";
 
 /** Commands that drive a browser or a device (ADR-0020, decisions for stage A1: at most two at once). */
-export const BROWSER_COMMANDS: ReadonlySet<JobCommand> = new Set(["run", "resume", "explore"]);
+export const BROWSER_COMMANDS: ReadonlySet<JobCommand> = new Set(["run", "resume", "explore", "reproduce"]);
+
+/** One line of text: no control characters, line separators or direction overrides. */
+// eslint-disable-next-line no-control-regex
+const UNPRINTABLE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+
+const FEEDBACK_KINDS = ["product-bug", "test-bug", "environment", "data"];
 /** How many jobs the machine runs at once by default (`qj console --max-jobs` changes it). */
 export const DEFAULT_MAX_JOBS = 6;
 const MAX_BROWSER_JOBS = 2;
@@ -121,6 +127,17 @@ export interface JobForm {
   /** `qj explore promote` (REQ-WEB-14/AC3): the session and the observation to propose as a case. */
   readonly session?: string | undefined;
   readonly observation?: string | undefined;
+  /** `qj feedback` (REQ-WEB-15/AC2): the FAILED case, what it really was, or an escaped defect; with a note. */
+  readonly caseId?: string | undefined;
+  readonly kind?: string | undefined;
+  readonly escaped?: string | undefined;
+  /** `qj note` text, or the note of a feedback. */
+  readonly note?: string | undefined;
+  /**
+   * The run's folder, set by the console from the validated ticket and run, never from the form: what
+   * `qj verify-report` and `qj reproduce` read (REQ-WEB-15/AC4).
+   */
+  readonly runDir?: string | undefined;
 }
 
 const invalid = (message: string): never => {
@@ -153,6 +170,70 @@ const httpUrl = (value: string, what: string): string => {
 /** A git reference by git's own rules: no leading dash, no `..`, `//`, trailing `/` or `.lock`. */
 const gitRef = (ref: string): boolean =>
   /^[\w][\w./-]{0,199}$/.test(ref) && !ref.includes("..") && !ref.includes("//") && !/(\/|\.lock)$/.test(ref);
+
+/** A note or reason: one line of 1 to `max` characters, or undefined when the field is empty. */
+function oneLine(value: string | undefined, max: number, what: string): string | undefined {
+  const text = (value ?? "").trim();
+  if (text === "") return undefined;
+  if (text.length > max || UNPRINTABLE.test(text))
+    return invalid(`${what} is one line of at most ${String(max)} characters.`);
+  return text;
+}
+
+/**
+ * The arguments of the workflow jobs of a ticket (REQ-WEB-15/AC2+AC4): promote, feedback and note with the CLI's own
+ * confirmations (never `--yes`), and verify-report and reproduce of a run folder the console named. Undefined for
+ * every other command.
+ */
+function workflowArgs(command: JobCommand, ticket: string, form: JobForm): string[] | undefined {
+  const run = (): string[] => {
+    if (form.run === undefined || form.run === "") return [];
+    if (!RunIdSchema.safeParse(form.run).success) invalid("The run is an id like 20261209-1500-k7f3.");
+    return [`--run=${form.run}`];
+  };
+  if (command === "verify-report" || command === "reproduce") {
+    if (form.runDir === undefined || !RunIdSchema.safeParse(form.run).success)
+      return invalid("Choose the run to check.");
+    if (command === "verify-report") return [form.runDir];
+    if (form.env === undefined || form.env === "") return [form.runDir];
+    return [
+      form.runDir,
+      `--env=${/^[a-z0-9][a-z0-9_-]{0,39}$/.test(form.env) ? form.env : httpUrl(form.env, "The environment")}`,
+    ];
+  }
+  if (command === "note") {
+    const text = oneLine(form.note, 2000, "A note");
+    if (text === undefined) return invalid("Write the note.");
+    // After `--` the text is never read as an option, whatever it starts with.
+    return [ticket, "--", text];
+  }
+  if (command === "feedback") {
+    const note = oneLine(form.note, 2000, "The note");
+    const tail = note === undefined ? [] : [`--note=${note}`];
+    if (form.variant === "escaped") {
+      if (!TicketKeySchema.safeParse(form.escaped).success)
+        return invalid("The escaped defect is a key like SHOP-512.");
+      return [ticket, ...run(), `--escaped=${form.escaped ?? ""}`, ...tail];
+    }
+    if (!/^TC-\d{2,4}$/.test(form.caseId ?? "")) return invalid("Name the FAILED case, e.g. TC-02.");
+    if (!FEEDBACK_KINDS.includes(form.kind ?? ""))
+      return invalid("Say what it was: product-bug, test-bug, environment or data.");
+    return [ticket, ...run(), `--case=${form.caseId ?? ""}`, `--is=${form.kind ?? ""}`, ...tail];
+  }
+  if (command === "promote") {
+    const args = [ticket, ...run()];
+    if (form.cases !== undefined && form.cases !== "") {
+      if (!/^TC-\d{2,4}(,TC-\d{2,4})*$/.test(form.cases)) return invalid("Cases are like TC-01,TC-03.");
+      args.push(`--cases=${form.cases}`);
+    }
+    if (form.variant === "dry-run") args.push("--dry-run");
+    else if (form.variant !== undefined && form.variant !== "")
+      return invalid("Promote proposes the cases, or writes the pack only (dry run).");
+    // Never --yes: the push waits for the person's confirmation in the console, as in a terminal.
+    return args;
+  }
+  return undefined;
+}
 
 /**
  * The CLI arguments of a job from a console form (ADR-0020, decision 7): the ticket first, then `--opt=value`, so no
@@ -225,6 +306,8 @@ export function jobArgs(command: JobCommand, form: JobForm): string[] {
       `--run=${run.data}`,
     ];
   }
+  const workflow = workflowArgs(command, ticket.data, form);
+  if (workflow !== undefined) return workflow;
   const args: string[] = [ticket.data];
   // REQ-WEB-14/AC1: an exploratory session's goal and time box.
   if (command === "explore") {
@@ -407,7 +490,7 @@ export function startJob(input: {
 async function startNow(input: Parameters<typeof startJob>[0]): Promise<StartResult> {
   let args: string[];
   try {
-    args = jobArgs(input.command, input.form);
+    args = jobArgs(input.command, { ...input.form, runDir: input.runDir });
   } catch (error) {
     return { ok: false, reason: error instanceof Error ? error.message : String(error) };
   }

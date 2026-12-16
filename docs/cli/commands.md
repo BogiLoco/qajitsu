@@ -1030,7 +1030,12 @@ link to the plan review, the job that runs, or Publish. Approving and publishing
 page. What the CLI asks a person becomes a form: a job waiting for an answer shows what it printed (the publish
 preview, the bug and similar open bugs) with the answers it takes (Publish / Do not publish; Create, Link to a key or
 Skip), and only the question the job waits on is answered. Publish and bugs start from the ticket's page as jobs that
-always ask first (never `--auto-publish` or `--yes`). A run waiting for a manual step shows it on the run's page with
+always ask first (never `--auto-publish` or `--yes`). Once a ticket has runs (REQ-WEB-15/AC2+AC4), its page also adds a note (`qajitsu note`, one
+line, never read as an option), records feedback on a FAILED case or an escaped defect (`qajitsu feedback`), promotes
+PASSED cases (`qajitsu promote`, optionally a dry run; the push waits for "yes" in the console, never `--yes`),
+verifies a run's certificate (`qajitsu verify-report`) and reproduces a certified run without agents
+(`qajitsu reproduce`, optionally on another environment). Verify and reproduce name one run, and the console passes
+that run's own folder; no path comes from the browser. A run waiting for a manual step shows it on the run's page with
 Passed and Failed and a note, which runs `qajitsu answer` as the person who started the console. A run's page links its
 live view (REQ-WEB-05): every case with its state, the step running now, the outcome (labelled preliminary until the run
 has computed its statuses, which come from the verdict computed from its files) and the latest masked screen of web and

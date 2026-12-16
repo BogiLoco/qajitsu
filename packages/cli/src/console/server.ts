@@ -164,6 +164,22 @@ const SESSION_S = 12 * 3600;
 const PROJECTS_TTL_MS = 5_000;
 
 /** The run an action is about. */
+
+/** The commands a ticket's page starts as jobs (REQ-WEB-12, REQ-WEB-14, REQ-WEB-15). */
+const TICKET_COMMANDS: readonly string[] = [
+  "fetch",
+  "plan",
+  "run",
+  "resume",
+  "publish",
+  "bug",
+  "explore",
+  "promote",
+  "feedback",
+  "note",
+  "verify-report",
+  "reproduce",
+];
 export interface ActionTarget {
   readonly slug: string;
   readonly ticket: string;
@@ -405,15 +421,8 @@ export async function startConsole(options: {
       send(res, 404, notFoundPage("Not found."));
       return;
     }
-    if (
-      !command.success ||
-      !["fetch", "plan", "run", "resume", "publish", "bug", "explore"].includes(command.data)
-    ) {
-      send(
-        res,
-        400,
-        actionPage("Start", back, false, "Choose fetch, plan, run, resume, publish, bug or explore."),
-      );
+    if (!command.success || !TICKET_COMMANDS.includes(command.data)) {
+      send(res, 400, actionPage("Start", back, false, `Choose ${TICKET_COMMANDS.join(", ")}.`));
       return;
     }
     const value = (name: string): string | undefined => {
@@ -437,6 +446,10 @@ export async function startConsole(options: {
         variant: value("variant"),
         session: value("session"),
         observation: value("observation"),
+        caseId: value("caseId"),
+        kind: value("kind"),
+        escaped: value("escaped"),
+        note: value("note"),
       },
       ...(run !== undefined && RunIdSchema.safeParse(run).success ? { runDir: join(root, ticket, run) } : {}),
       user: options.jobs.user,
