@@ -58,7 +58,7 @@ try {
     filter: (src) => !/[/\\](\.qa|\.env\.local|node_modules)$/.test(src),
   });
   const git = (args) => execFileSync("git", ["-C", app, ...args], { stdio: "ignore" });
-  git(["init", "-q"]);
+  git(["init", "-q", "-b", "main"]); // the packs fetch with --ref app=main, whatever git's default branch is
   git(["add", "-A"]);
   git(["-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid", "commit", "-qm", "init"]);
   tryQj(homeA, ["init", "demo", "--yes", "--jira-prefix", "DEMO", "--env-url", shop.url], { cwd: app });
