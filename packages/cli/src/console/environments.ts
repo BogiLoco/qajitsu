@@ -41,8 +41,8 @@ export interface ConsoleEnvironments {
   readonly hooks: { readonly setup?: string; readonly teardown?: string };
 }
 
-/** The project's loaded configuration, or undefined. */
-async function projectOf(
+/** The project's loaded configuration and `.qa/` folder, or undefined for an unknown project. */
+export async function projectOf(
   env: Readonly<Record<string, string | undefined>>,
   userHome: string,
   slug: string,

@@ -5,6 +5,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import {
+  fileSpendLedger,
+  SPEND_LEDGER_FILE,
+  type SpendEntry,
   JobCommandSchema,
   JobIdSchema,
   type JobRecord,
@@ -71,9 +74,13 @@ import { agentActivity, readRunEvents } from "./agent-activity.js";
 import { agentActivityPage } from "./pages-agent-activity.js";
 import { exploreLive, exploreSessions, sessionScreenshot } from "./explore.js";
 import { exploreSessionPage, exploreSessionsPage } from "./pages-explore.js";
+import { costCsv, costReport, costTable, ticketCost, type CostPeriod } from "./cost.js";
+import { costPage, ticketCostPage } from "./pages-cost.js";
+import { renderSheetXlsx } from "@qajitsu/report";
 import { maskStrings } from "./live.js";
 import {
   checkEnvironment,
+  projectOf,
   originOf,
   profileFile,
   profileProblems,
@@ -1440,7 +1447,7 @@ export async function startConsole(options: {
         200,
         ticketsPage(slug, await consoleTickets(root)).replace(
           "</body>",
-          `<p><a href="/p/${encodeURIComponent(slug)}/settings">Settings</a> · <a href="/p/${encodeURIComponent(slug)}/envs">Environments</a> · <a href="/p/${encodeURIComponent(slug)}/explore">Exploratory sessions</a> · <a href="/p/${encodeURIComponent(slug)}/secrets">Secrets</a></p>${options.jobs === undefined ? "" : healthForms(slug, csrfOf(req) ?? "")}</body>`,
+          `<p><a href="/p/${encodeURIComponent(slug)}/settings">Settings</a> · <a href="/p/${encodeURIComponent(slug)}/envs">Environments</a> · <a href="/p/${encodeURIComponent(slug)}/explore">Exploratory sessions</a> · <a href="/p/${encodeURIComponent(slug)}/cost">Cost</a> · <a href="/p/${encodeURIComponent(slug)}/secrets">Secrets</a></p>${options.jobs === undefined ? "" : healthForms(slug, csrfOf(req) ?? "")}</body>`,
         ),
       );
       return;
@@ -1467,6 +1474,68 @@ export async function startConsole(options: {
           }),
         ),
       );
+      return;
+    }
+    // REQ-WEB-11: the project's spending from its ledger, a ticket's breakdown, and their export.
+    if (
+      (t === "cost" || t === "cost.csv" || t === "cost.xlsx") &&
+      (parts.length === 3 || (t === "cost" && parts.length === 5 && parts[3] === "t"))
+    ) {
+      const project = await projectOf(options.env, options.userHome, slug).catch(() => undefined);
+      let entries: SpendEntry[];
+      try {
+        entries = await fileSpendLedger(join(root, SPEND_LEDGER_FILE)).read();
+      } catch {
+        send(
+          res,
+          409,
+          notFoundPage("The spend ledger does not match its schema; rebuild it with qj budget --rebuild."),
+        );
+        return;
+      }
+      const mask = await maskFor(slug);
+      if (parts.length === 5) {
+        const key = parts[4] ?? "";
+        if (!TicketKeySchema.safeParse(key).success) {
+          send(res, 404, notFoundPage("No such ticket."));
+          return;
+        }
+        send(res, 200, mask(ticketCostPage(slug, maskStrings(mask, ticketCost(entries, key)))));
+        return;
+      }
+      const periodParam = url.searchParams.get("period");
+      const period: CostPeriod = periodParam === "week" || periodParam === "all" ? periodParam : "month";
+      const models = [...new Set(entries.flatMap((e) => (e.kind === "model" ? [e.model] : [])))].sort();
+      const modelParam = url.searchParams.get("model") ?? undefined;
+      const model = modelParam !== undefined && models.includes(modelParam) ? modelParam : undefined;
+      const report = maskStrings(
+        mask,
+        costReport(entries, {
+          period,
+          now: now(),
+          timeZone: project?.config.budget.time_zone ?? "UTC",
+          monthLimitUsd: project?.config.budget.month?.max_cost_usd,
+          model,
+        }),
+      );
+      if (t === "cost") {
+        send(res, 200, mask(costPage(slug, report, { period, model, models: maskStrings(mask, models) })));
+        return;
+      }
+      const body =
+        t === "cost.csv"
+          ? Buffer.from(costCsv(report))
+          : Buffer.from(renderSheetXlsx("Cost", costTable(report)));
+      res.writeHead(200, {
+        "content-type":
+          t === "cost.csv"
+            ? "text/csv; charset=utf-8"
+            : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "content-disposition": `attachment; filename="${slug}-cost-${period}.${t === "cost.csv" ? "csv" : "xlsx"}"`,
+        "x-content-type-options": "nosniff",
+        "cache-control": "no-store",
+      });
+      res.end(body);
       return;
     }
     // REQ-WEB-14/AC4: the project's exploratory sessions.

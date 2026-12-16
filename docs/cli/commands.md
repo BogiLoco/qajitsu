@@ -1051,7 +1051,13 @@ box (1 to 240 minutes). A session's page shows, while it runs, the latest screen
 current action and each observation as it is recorded, refreshed every 3 s; Cancel on its job's page stops it with its
 report. Once it ended, each observation shows its details and the screenshots of its steps, and Propose as a case runs
 `qj explore promote` as a job. A project's Exploratory sessions page lists every session with its goal, ticket, start,
-duration, how it ended and its number of observations; observations never carry a status. A run's Agent activity page (REQ-WEB-16) lists the agents' tool calls in order from its journal: stage, agent role,
+duration, how it ended and its number of observations; observations never carry a status. A project's Cost page (REQ-WEB-11) computes everything from the project's spend ledger (`qj budget`): this month
+against `budget.month.max_cost_usd`, the period's totals (the last 7 days, this month or all time, optionally one
+model), the tickets and test cases from the most to the least expensive and the cost per model, role and stage, each
+row linking the runs behind it; a ticket's page breaks its cost down by stage and role (models, tokens, price), by case
+(an auditor's review split equally) with its healing calls and runs. A paid call without a price makes a cost unknown,
+never zero, and ranks it first. CSV and XLSX export the same rows; a ledger that does not parse shows how to rebuild it.
+The page only describes: changing a budget is a settings change. A run's Agent activity page (REQ-WEB-16) lists the agents' tool calls in order from its journal: stage, agent role,
 tool, arguments, outcome (the result summary, or the rule that denied the call) and duration, with a filter that shows
 only denials; every string is masked before it becomes text, and nothing there is a result. The run's
 `live/` folder holds these previews (0600); it is never evidence and is not published. A run's logs page shows QAJitsu's log, the
