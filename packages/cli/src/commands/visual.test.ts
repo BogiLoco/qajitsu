@@ -3,6 +3,8 @@ import { dirname, join } from "node:path";
 import { PNG } from "pngjs";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDemoPipeline } from "../../../../tests/support/cli-pipeline.js";
+import type { JobSpawn } from "../console/jobs.js";
+import { startConsole } from "../console/server.js";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -103,4 +105,95 @@ describe("visual regression (REQ-EXEC-12)", () => {
     expect(r.err).toContain("[BASELINE_EVIDENCE_CHANGED]");
     await expect(readdir(join(p.project, ".qa", "baselines"))).rejects.toThrow();
   }, 240_000);
+
+  it("REQ-WEB-15/AC3: the console shows a changed screenshot next to its baseline and accepts it only image by image", async () => {
+    const first = await pipeline();
+    await first.executed();
+    await first.run(["baseline", "accept", "DEMO-4", "--yes"]);
+    const approved = await readFile(join(first.project, ".qa", "baselines", `${KEY}.png`));
+    const img = PNG.sync.read(approved);
+    for (let i = 0; i < img.data.length / 2; i += 4) img.data[i] = 255 - (img.data[i] ?? 0);
+    const old = new Uint8Array(PNG.sync.write(img));
+    const p = await pipeline(old);
+    await p.executed();
+    const runId = p.runDir.split("/").at(-1) ?? "";
+
+    const spawned: (readonly string[])[] = [];
+    const spawn: JobSpawn = (_cmd, args) => {
+      spawned.push(args);
+      return { pid: 9100 + spawned.length };
+    };
+    const server = await startConsole({
+      env: {},
+      userHome: p.home,
+      token: "fictional-console-token-0123456789abcd",
+      jobs: { user: "qa-lead", spawn, processStart: () => Date.now() - 1000, binPath: "/opt/qj/bin.js" },
+    });
+    cleanups.push(server.close);
+    const start = new URL(server.url);
+    const prefix = start.pathname.replace(/\/signin$/, "");
+    const cookie =
+      ((await fetch(server.url, { redirect: "manual" })).headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    const get = (path: string) =>
+      fetch(`${start.origin}${prefix}${path}`, { headers: { cookie }, redirect: "manual" });
+    const base = `/p/demo/t/DEMO-4/r/${runId}`;
+
+    const page = await (await get(`${base}/baselines`)).text();
+    expect(page).toContain(KEY);
+    expect(page).toContain("differs from the baseline");
+    expect(page).toMatch(/files\/evidence\/TC-01\/attempt-\d+\/S1-visual-actual\.png/);
+    expect(page).toMatch(/files\/evidence\/TC-01\/attempt-\d+\/S1-visual-diff\.png/);
+    expect(page).toContain("baselines/image/TC-01/S1-checkout.chromium-desktop");
+    const shot = /\/p\/demo[^"]*\/files\/evidence\/[^"]*S1-visual-actual\.png/.exec(page)?.[0] ?? "";
+    expect((await get(shot.replace(/^.*?(\/p\/demo)/, "$1"))).status).toBe(200);
+    // One Accept button per image, never one for all.
+    expect(page.match(/name="command" value="baseline"/g)).toHaveLength(1);
+
+    const current = await get(`${base}/baselines/image/TC-01/S1-checkout.chromium-desktop`);
+    expect(current.status).toBe(200);
+    expect(current.headers.get("content-type")).toBe("image/png");
+    expect(Buffer.from(await current.arrayBuffer()).equals(Buffer.from(old))).toBe(true);
+    for (const bad of ["TC-01/..%2F..%2Fqa.project.yaml", "TC-01/S1-nothing.chromium-desktop", "x/y"])
+      expect((await get(`${base}/baselines/image/${bad}`)).status, bad).toBe(404);
+
+    const csrf = /name="csrf" value="([^"]+)"/.exec(page)?.[1] ?? "";
+    const accept = await fetch(`${start.origin}${prefix}/p/demo/t/DEMO-4/jobs`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { cookie, origin: start.origin, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        csrf,
+        command: "baseline",
+        run: runId,
+        baselineKey: KEY,
+        variant: "changed",
+      }).toString(),
+    });
+    expect(accept.status).toBe(303);
+    expect(spawned.at(-1)?.slice(3)).toEqual([
+      "baseline",
+      "accept",
+      "DEMO-4",
+      `--run=${runId}`,
+      `--key=${KEY}`,
+      "--include-failed",
+    ]);
+
+    // The CLI accepts exactly the named image.
+    const other = await p.run([
+      "baseline",
+      "accept",
+      "DEMO-4",
+      "--key",
+      "TC-01/S1-other.chromium-desktop",
+      "--include-failed",
+      "--yes",
+    ]);
+    expect(other.out).toContain("No screenshot to accept");
+    const one = await p.run(["baseline", "accept", "DEMO-4", "--key", KEY, "--include-failed", "--yes"]);
+    expect(one.out).toContain("Accepted 1 baseline(s)");
+    expect((await p.run(["baseline", "accept", "DEMO-4", "--key", "../x", "--yes"])).err).toContain(
+      "[BASELINE_KEY_INVALID]",
+    );
+  }, 400_000);
 });

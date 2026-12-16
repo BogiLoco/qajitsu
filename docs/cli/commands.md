@@ -567,6 +567,8 @@ against the evidence manifest first. Agents and the healer can never change a ba
 - `--run <id>`: run id (default: latest run of the ticket)
 - `--cases <ids>`: comma-separated case ids (default: every case)
 - `--include-failed`: also accept screenshots that differ from their baseline (an intended change)
+- `--key <key>`: only this screenshot, by its baseline key (`TC-01/S2-name.browser-viewport`); the console accepts
+  image by image with it
 - `--yes`: do not ask for confirmation
 
 Exit codes: `0` accepted (or nothing to accept), `2` not confirmed, `3` a screenshot does not match the manifest, or
@@ -1035,7 +1037,15 @@ line, never read as an option), records feedback on a FAILED case or an escaped 
 PASSED cases (`qajitsu promote`, optionally a dry run; the push waits for "yes" in the console, never `--yes`),
 verifies a run's certificate (`qajitsu verify-report`) and reproduces a certified run without agents
 (`qajitsu reproduce`, optionally on another environment). Verify and reproduce name one run, and the console passes
-that run's own folder; no path comes from the browser. A run waiting for a manual step shows it on the run's page with
+that run's own folder; no path comes from the browser. The ticket's page also exports a run's files (`qajitsu export`).
+A run's Visual baselines page (REQ-WEB-15/AC3) shows each screenshot of the run without a baseline or different from
+it, next to the current baseline from `.qa/baselines/` and the difference image; each has its own Accept button, which
+runs `qajitsu baseline accept --key <key>` for that one image (with `--include-failed` for a changed one) and still asks
+for a confirmation on the job's page. A project's page (REQ-WEB-15/AC1) runs the regression packs (`qajitsu regression`
+with an environment, packs, a ref and an optional ticket to publish the report to after its preview), release readiness
+(`qajitsu release`, a fix version or a sprint), the application map (`qajitsu map`) and the knowledge base
+(`qajitsu knowledge search`, `add` of a file or folder or of `.qa/knowledge`, and `remove`); free text always follows
+`--`, and sending documents to a cloud embedding model or publishing a report asks first. A run waiting for a manual step shows it on the run's page with
 Passed and Failed and a note, which runs `qajitsu answer` as the person who started the console. A run's page links its
 live view (REQ-WEB-05): every case with its state, the step running now, the outcome (labelled preliminary until the run
 has computed its statuses, which come from the verdict computed from its files) and the latest masked screen of web and

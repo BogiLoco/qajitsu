@@ -1621,10 +1621,13 @@ export function createProgram(version: string, io: ProgramIO): Command {
       "--include-failed",
       "also accept screenshots that differ from their baseline (an intended change)",
     )
+    .option("--key <key>", "only this screenshot, by its baseline key (TC-01/S2-name.browser-viewport)")
     .option("--yes", "do not ask for confirmation")
     .action(
-      (ticket: string, options: { run?: string; cases?: string; includeFailed?: boolean; yes?: boolean }) =>
-        withPorts((ports) => runBaselineAccept(ticket, options, commandIO, ports, io.user ?? "unknown"))(),
+      (
+        ticket: string,
+        options: { run?: string; cases?: string; includeFailed?: boolean; key?: string; yes?: boolean },
+      ) => withPorts((ports) => runBaselineAccept(ticket, options, commandIO, ports, io.user ?? "unknown"))(),
     );
 
   program

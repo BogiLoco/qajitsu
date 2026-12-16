@@ -25,6 +25,13 @@ export const JobCommandSchema = z.enum([
   "note",
   "verify-report",
   "reproduce",
+  "export",
+  "baseline",
+  // Project workflows (REQ-WEB-15/AC1).
+  "regression",
+  "release",
+  "map",
+  "knowledge",
   // Project jobs, without a ticket (REQ-WEB-13/AC2+AC5+AC6).
   "doctor",
   "init",

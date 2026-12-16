@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import { lstat, open, readFile, realpath } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { extname, join, sep } from "node:path";
+import { dirname, extname, isAbsolute, join, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import {
   fileSpendLedger,
@@ -60,6 +60,8 @@ import {
   type ProcessStart,
 } from "./jobs.js";
 import { healthForms, jobForms, jobPage, jobTray, manualSection } from "./pages-jobs.js";
+import { baselineImage, runBaselines } from "./baselines.js";
+import { baselinesPage } from "./pages-baselines.js";
 import { stagesSection } from "./pages-stages.js";
 import { ticketStages } from "./stages.js";
 import { LIVE_JS, liveProgress, liveScreenshot } from "./live.js";
@@ -165,6 +167,14 @@ const PROJECTS_TTL_MS = 5_000;
 
 /** The run an action is about. */
 
+/** Whether a path, relative to a folder, exists and resolves (links followed) inside that folder. */
+async function insideFolder(folder: string, relative: string): Promise<boolean> {
+  if (relative === "" || isAbsolute(relative)) return false;
+  const root = await realpath(folder).catch(() => undefined);
+  const real = await realpath(join(folder, relative)).catch(() => undefined);
+  return root !== undefined && real?.startsWith(`${root}${sep}`) === true;
+}
+
 /** The commands a ticket's page starts as jobs (REQ-WEB-12, REQ-WEB-14, REQ-WEB-15). */
 const TICKET_COMMANDS: readonly string[] = [
   "fetch",
@@ -179,7 +189,12 @@ const TICKET_COMMANDS: readonly string[] = [
   "note",
   "verify-report",
   "reproduce",
+  "export",
+  "baseline",
 ];
+
+/** The commands a project's page starts as jobs (REQ-WEB-13, REQ-WEB-15/AC1). */
+const PROJECT_COMMANDS: readonly string[] = ["doctor", "setup", "regression", "release", "map", "knowledge"];
 export interface ActionTarget {
   readonly slug: string;
   readonly ticket: string;
@@ -339,6 +354,12 @@ export async function startConsole(options: {
       await maskFor(slug),
     );
   let projects: { readonly at: number; readonly list: Promise<ConsoleProject[]> } | undefined;
+  /** The `.qa/` folder of a registered project whose configuration loads. */
+  const projectQaDir = async (slug: string): Promise<string | undefined> => {
+    if ((await projectRoot(slug)) === undefined) return undefined;
+    return (await projects?.list)?.find((p) => p.slug === slug)?.qaDir;
+  };
+
   const projectRoot = async (slug: string): Promise<string | undefined> => {
     const lookup = async (): Promise<string | undefined> => {
       if (projects === undefined || Date.now() - projects.at > PROJECTS_TTL_MS)
@@ -450,6 +471,7 @@ export async function startConsole(options: {
         kind: value("kind"),
         escaped: value("escaped"),
         note: value("note"),
+        baselineKey: value("baselineKey"),
       },
       ...(run !== undefined && RunIdSchema.safeParse(run).success ? { runDir: join(root, ticket, run) } : {}),
       user: options.jobs.user,
@@ -840,11 +862,35 @@ export async function startConsole(options: {
       send(res, 404, notFoundPage("Not found."));
       return;
     }
-    if (command !== "doctor" && command !== "setup") {
-      send(res, 400, actionPage("Start", back, false, "Choose doctor or setup."));
+    const known = JobCommandSchema.safeParse(command);
+    if (!known.success || !PROJECT_COMMANDS.includes(known.data)) {
+      send(res, 400, actionPage("Start", back, false, `Choose ${PROJECT_COMMANDS.join(", ")}.`));
       return;
     }
+    const value = (name: string): string | undefined => {
+      const v = form.get(name)?.trim();
+      return v === undefined || v === "" ? undefined : v;
+    };
     const variant = form.get("variant") ?? "";
+    // Removing documents from the knowledge base is a decision of its own.
+    if (known.data === "knowledge" && variant === "remove" && form.get("confirm") !== "1") {
+      send(
+        res,
+        400,
+        actionPage("Remove", back, false, "Confirm that these documents leave the knowledge base."),
+      );
+      return;
+    }
+    const qaDir = await projectQaDir(slug);
+    const projectDir = qaDir === undefined ? undefined : dirname(qaDir);
+    // REQ-WEB-15/AC1: a document added from the console is a file or folder inside the project, links resolved.
+    if (known.data === "knowledge" && variant === "add" && projectDir !== undefined) {
+      const inside = await insideFolder(projectDir, value("query") ?? "");
+      if (!inside) {
+        send(res, 400, actionPage("Add", back, false, "Name an existing file or folder inside the project."));
+        return;
+      }
+    }
     let planHash: string | undefined;
     // REQ-WEB-13/AC6: an installation names the check whose plan the person read and confirmed; setup installs
     // nothing if the plan changed since.
@@ -867,8 +913,20 @@ export async function startConsole(options: {
     const result = await startJob({
       qjHome,
       slug,
-      command,
-      form: { variant, planHash },
+      command: known.data,
+      ...(projectDir === undefined ? {} : { projectDir }),
+      form: {
+        variant,
+        planHash,
+        env: value("env"),
+        ref: value("ref"),
+        packs: value("packs"),
+        publishTo: value("publishTo"),
+        name: value("name"),
+        query: value("query"),
+        tag: value("tag"),
+        limit: value("limit"),
+      },
       user: options.jobs.user,
       env: options.env,
       cwd: options.userHome,
@@ -1732,6 +1790,44 @@ export async function startConsole(options: {
           ),
         ),
       );
+      return;
+    }
+    // REQ-WEB-15/AC3: a run's screenshots to accept as baselines, image by image, and the current baseline images.
+    if (kind === "baselines" && rest.length === 0) {
+      const mask = await maskFor(slug);
+      // Each string masked before it becomes HTML, so escaping never hides a secret from the masker.
+      const candidates = maskStrings(mask, await runBaselines(join(root, ticket, runId)));
+      send(
+        res,
+        200,
+        mask(
+          baselinesPage(
+            slug,
+            ticket,
+            runId,
+            candidates,
+            options.jobs === undefined ? undefined : (csrfOf(req) ?? ""),
+          ),
+        ),
+      );
+      return;
+    }
+    if (kind === "baselines" && rest.length === 3 && rest[0] === "image") {
+      const qaDir = await projectQaDir(slug);
+      const png =
+        qaDir === undefined ? undefined : await baselineImage(qaDir, `${rest[1] ?? ""}/${rest[2] ?? ""}`);
+      if (png === undefined) {
+        send(res, 404, notFoundPage("No such baseline."));
+        return;
+      }
+      res.writeHead(200, {
+        "content-type": "image/png",
+        "content-length": String(png.length),
+        "content-security-policy": FILE_POLICY,
+        "x-content-type-options": "nosniff",
+        "cache-control": "no-store",
+      });
+      res.end(png);
       return;
     }
     // REQ-WEB-16: the agents' tool calls of a run, a masked projection of its journal (ADR-0019).

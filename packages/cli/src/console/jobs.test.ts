@@ -292,3 +292,81 @@ describe("console jobs: workflows of a ticket and run (REQ-WEB-15)", () => {
     expect(() => jobArgs("promote", { ticket: "DEMO-1", cases: "TC-01;rm" })).toThrow();
   });
 });
+
+describe("console jobs: project workflows (REQ-WEB-15/AC1)", () => {
+  it("REQ-WEB-15/AC1: regression, release, map and export become the CLI's arguments, publishing only after its preview", () => {
+    expect(
+      jobArgs("regression", { env: "staging", packs: "DEMO-1,DEMO-4", ref: "main", publishTo: "DEMO-9" }),
+    ).toEqual(["--env=staging", "--packs=DEMO-1,DEMO-4", "--ref=main", "--publish=DEMO-9"]);
+    expect(jobArgs("release", { name: "Sprint 12", variant: "sprint" })).toEqual([
+      "--sprint",
+      "--",
+      "Sprint 12",
+    ]);
+    expect(jobArgs("release", { name: "--yes" })).toEqual(["--", "--yes"]);
+    expect(jobArgs("map", {})).toEqual([]);
+    expect(jobArgs("export", { ticket: "DEMO-1", run: "20261209-1500-abcd" })).toEqual([
+      "DEMO-1",
+      "--run=20261209-1500-abcd",
+    ]);
+    for (const [command, form] of [
+      ["regression", { packs: "DEMO-1;x" }],
+      ["regression", { ref: "--upload-pack=x" }],
+      ["regression", { publishTo: "--yes" }],
+      ["release", { name: "" }],
+      ["release", { name: "2.4.0", variant: "yes" }],
+      ["release", { name: "a\nb" }],
+    ] as const)
+      expect(() => jobArgs(command, form), `${command} ${JSON.stringify(form)}`).toThrow();
+  });
+
+  it("REQ-WEB-15/AC1: the knowledge base adds, removes and searches with the text after --, never --yes", () => {
+    expect(
+      jobArgs("knowledge", { variant: "search", query: "refund rules", tag: "payments", limit: "3" }),
+    ).toEqual(["search", "--tag=payments", "--limit=3", "--", "refund rules"]);
+    expect(
+      jobArgs("knowledge", { variant: "add", query: "docs/payments", projectDir: "/work/shop" }),
+    ).toEqual(["add", "--", "/work/shop/docs/payments"]);
+    // From the console only the project's own files: never the home folder or another absolute path.
+    for (const query of ["/home/qa", "~/.aws", "../secrets", "docs/../../x", ".", "a//b"])
+      expect(
+        () => jobArgs("knowledge", { variant: "add", query, projectDir: "/work/shop" }),
+        query,
+      ).toThrow();
+    expect(() => jobArgs("knowledge", { variant: "add", query: "docs" })).toThrow();
+    expect(jobArgs("knowledge", { variant: "qa-knowledge" })).toEqual(["add", "--qa-knowledge"]);
+    expect(jobArgs("knowledge", { variant: "remove", query: "--all" })).toEqual(["remove", "--", "--all"]);
+    for (const form of [
+      { variant: "reset", query: "x" },
+      { variant: "search", query: "" },
+      { variant: "search", query: "x", limit: "0" },
+      { variant: "add", query: "x", tag: "--yes" },
+      { variant: "add", query: "two\nlines" },
+    ])
+      expect(() => jobArgs("knowledge", form), JSON.stringify(form)).toThrow();
+  });
+});
+
+describe("console jobs: visual baselines (REQ-WEB-15/AC3)", () => {
+  it("REQ-WEB-15/AC3: one image per job, from a named run, confirmed in the CLI (never --yes)", () => {
+    const key = "TC-01/S1-checkout.chromium-desktop";
+    expect(
+      jobArgs("baseline", { ticket: "DEMO-4", run: "20261003-1046-aaaa", baselineKey: key, variant: "new" }),
+    ).toEqual(["accept", "DEMO-4", "--run=20261003-1046-aaaa", `--key=${key}`]);
+    expect(
+      jobArgs("baseline", {
+        ticket: "DEMO-4",
+        run: "20261003-1046-aaaa",
+        baselineKey: key,
+        variant: "changed",
+      }).at(-1),
+    ).toBe("--include-failed");
+    for (const form of [
+      { run: "20261003-1046-aaaa", baselineKey: key },
+      { run: "", baselineKey: key, variant: "new" },
+      { run: "20261003-1046-aaaa", baselineKey: "../../qa.project", variant: "new" },
+      { run: "20261003-1046-aaaa", baselineKey: "TC-01/*", variant: "new" },
+    ])
+      expect(() => jobArgs("baseline", { ticket: "DEMO-4", ...form }), JSON.stringify(form)).toThrow();
+  });
+});

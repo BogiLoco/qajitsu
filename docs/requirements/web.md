@@ -279,7 +279,7 @@ promote` as a job); reporting a bug from an observation needs `qj bug` to take o
 
 ### REQ-WEB-15 · Other project workflows from the console
 
-- Status: in-progress
+- Status: implemented
 - Priority: should
 - Stage: later
 - Related: REQ-EXEC-17, REQ-EXEC-12, REQ-PUB-08, REQ-PUB-09, REQ-OBS-07, REQ-KNOW-02, REQ-KNOW-05, REQ-VER-15, REQ-WEB-12
@@ -287,11 +287,11 @@ promote` as a job); reporting a bug from an observation needs `qj bug` to take o
 
 **Acceptance criteria**
 
-- [ ] AC1: Regression packs, release readiness, the application map, the knowledge base (add, remove, search) and the
+- [x] AC1: Regression packs, release readiness, the application map, the knowledge base (add, remove, search) and the
       run exports have pages that run the same functions as `qj regression`, `qj release`, `qj map`, `qj knowledge`
       and `qj export`.
 - [x] AC2: Promote, feedback and notes are buttons on a ticket or run, with the CLI's confirmations.
-- [ ] AC3: Visual baselines are reviewed image by image; accepting a new baseline needs an explicit action per image.
+- [x] AC3: Visual baselines are reviewed image by image; accepting a new baseline needs an explicit action per image.
 - [x] AC4: A run's certificate can be verified and a certified run reproduced from the console, with the results of
       `qj verify-report` and `qj reproduce`.
 

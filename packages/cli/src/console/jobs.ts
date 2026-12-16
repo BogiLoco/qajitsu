@@ -2,7 +2,7 @@ import { execFile, spawn as nodeSpawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { closeSync, constants as fsConstants, openSync } from "node:fs";
 import { lstat, mkdir, open, readFile, rename, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   ConfigError,
@@ -25,9 +25,16 @@ import {
   type JobRecord,
   type StoredJob,
 } from "@qajitsu/core";
+import { BASELINE_KEY } from "../commands/baseline.js";
 
 /** Commands that drive a browser or a device (ADR-0020, decisions for stage A1: at most two at once). */
-export const BROWSER_COMMANDS: ReadonlySet<JobCommand> = new Set(["run", "resume", "explore", "reproduce"]);
+export const BROWSER_COMMANDS: ReadonlySet<JobCommand> = new Set([
+  "run",
+  "resume",
+  "explore",
+  "reproduce",
+  "regression",
+]);
 
 /** One line of text: no control characters, line separators or direction overrides. */
 // eslint-disable-next-line no-control-regex
@@ -138,6 +145,23 @@ export interface JobForm {
    * `qj verify-report` and `qj reproduce` read (REQ-WEB-15/AC4).
    */
   readonly runDir?: string | undefined;
+  /** `qj release` (REQ-WEB-15/AC1): the fix version or, with the `sprint` variant, the sprint. */
+  readonly name?: string | undefined;
+  /** `--publish <ticket>` of regression and release: the report goes there after a preview the person answers. */
+  readonly publishTo?: string | undefined;
+  /** `qj regression --packs`: ticket keys. */
+  readonly packs?: string | undefined;
+  /** `qj knowledge search` text, the file or folder `add` reads, or the source or file `remove` drops. */
+  readonly query?: string | undefined;
+  readonly tag?: string | undefined;
+  readonly limit?: string | undefined;
+  /** `qj baseline accept --key` (REQ-WEB-15/AC3): the one screenshot a person accepts. */
+  readonly baselineKey?: string | undefined;
+  /**
+   * The project's folder, set by the console, never from the form: `knowledge add` from the console reads only inside
+   * it (REQ-WEB-15/AC1, invariant 8).
+   */
+  readonly projectDir?: string | undefined;
 }
 
 const invalid = (message: string): never => {
@@ -180,6 +204,84 @@ function oneLine(value: string | undefined, max: number, what: string): string |
   return text;
 }
 
+const envArg = (env: string): string =>
+  `--env=${/^[a-z0-9][a-z0-9_-]{0,39}$/.test(env) ? env : httpUrl(env, "The environment")}`;
+
+/** `--publish=<ticket>` when the form names one: the CLI shows the report and asks before it posts (never `--yes`). */
+function publishArg(form: JobForm): string[] {
+  if (form.publishTo === undefined || form.publishTo === "") return [];
+  if (!TicketKeySchema.safeParse(form.publishTo).success)
+    return invalid("Publish to a ticket key like SHOP-482.");
+  return [`--publish=${form.publishTo}`];
+}
+
+/**
+ * The arguments of the project workflows (REQ-WEB-15/AC1): regression packs, release readiness, the application map and
+ * the knowledge base, as the CLI commands with their checks; free text always after `--`, never `--yes`. Undefined for
+ * every other command.
+ */
+function projectWorkflowArgs(command: JobCommand, form: JobForm): string[] | undefined {
+  if (command === "map") return [];
+  if (command === "regression") {
+    const args: string[] = [];
+    if (form.env !== undefined && form.env !== "") args.push(envArg(form.env));
+    if (form.packs !== undefined && form.packs !== "") {
+      if (!form.packs.split(",").every((k) => TicketKeySchema.safeParse(k).success))
+        return invalid("Packs are ticket keys like SHOP-482,SHOP-490.");
+      args.push(`--packs=${form.packs}`);
+    }
+    if (form.ref !== undefined && form.ref !== "") {
+      if (!gitRef(form.ref)) return invalid("The reference is a branch, tag or commit.");
+      args.push(`--ref=${form.ref}`);
+    }
+    return [...args, ...publishArg(form)];
+  }
+  if (command === "release") {
+    const name = oneLine(form.name, 80, "A release name");
+    if (name === undefined) return invalid("Name the fix version, e.g. 2.4.0, or the sprint.");
+    const sprint = form.variant === "sprint" ? ["--sprint"] : [];
+    if (form.variant !== undefined && form.variant !== "" && form.variant !== "sprint")
+      return invalid("A release is a fix version or a sprint.");
+    return [...sprint, ...publishArg(form), "--", name];
+  }
+  if (command === "knowledge") {
+    const tags = (): string[] => {
+      if (form.tag === undefined || form.tag === "") return [];
+      if (!/^[a-z0-9][a-z0-9_-]{0,39}$/i.test(form.tag)) return invalid("A tag is letters, digits, - and _.");
+      return [`--tag=${form.tag}`];
+    };
+    if (form.variant === "qa-knowledge") return ["add", "--qa-knowledge", ...tags()];
+    const text = oneLine(form.query, 1000, "The text");
+    if (text === undefined) return invalid("Say what to add, remove or search.");
+    if (form.variant === "add") {
+      // From the console only a file or folder of the project, named relative to it: never the home folder or the
+      // machine's other files, whose secrets would reach the embedder and the agents.
+      if (form.projectDir === undefined) return invalid("Documents are added from the project's folder.");
+      if (
+        isAbsolute(text) ||
+        text.startsWith("~") ||
+        text.includes("\\") ||
+        text.split("/").some((part) => part === ".." || part === "") ||
+        text === "."
+      )
+        return invalid("Name a file or folder inside the project, relative to it, e.g. docs/payments.");
+      return ["add", ...tags(), "--", join(form.projectDir, text)];
+    }
+    if (form.variant === "remove") return ["remove", "--", text];
+    if (form.variant === "search") {
+      const limit =
+        form.limit === undefined || form.limit === ""
+          ? []
+          : /^\d{1,2}$/.test(form.limit) && Number(form.limit) >= 1
+            ? [`--limit=${form.limit}`]
+            : invalid("Show 1 to 99 results.");
+      return ["search", ...tags(), ...limit, "--", text];
+    }
+    return invalid("The knowledge base adds, removes or searches.");
+  }
+  return undefined;
+}
+
 /**
  * The arguments of the workflow jobs of a ticket (REQ-WEB-15/AC2+AC4): promote, feedback and note with the CLI's own
  * confirmations (never `--yes`), and verify-report and reproduce of a run folder the console named. Undefined for
@@ -199,6 +301,22 @@ function workflowArgs(command: JobCommand, ticket: string, form: JobForm): strin
     return [
       form.runDir,
       `--env=${/^[a-z0-9][a-z0-9_-]{0,39}$/.test(form.env) ? form.env : httpUrl(form.env, "The environment")}`,
+    ];
+  }
+  if (command === "export") return [ticket, ...run()];
+  if (command === "baseline") {
+    // One image per job, from one named run; the CLI still asks before it writes .qa/baselines/ (never --yes).
+    if (!RunIdSchema.safeParse(form.run).success) return invalid("Choose the run of the screenshot.");
+    if (!BASELINE_KEY.test(form.baselineKey ?? ""))
+      return invalid("Name the screenshot by its baseline key.");
+    if (form.variant !== "new" && form.variant !== "changed")
+      return invalid("A screenshot is new (no baseline) or changed.");
+    return [
+      "accept",
+      ticket,
+      `--run=${form.run ?? ""}`,
+      `--key=${form.baselineKey ?? ""}`,
+      ...(form.variant === "changed" ? ["--include-failed"] : []),
     ];
   }
   if (command === "note") {
@@ -277,6 +395,8 @@ export function jobArgs(command: JobCommand, form: JobForm): string[] {
     }
     return invalid("Setup shows its plan first (check), then installs it after a confirmation.");
   }
+  const project = projectWorkflowArgs(command, form);
+  if (project !== undefined) return project;
   const ticket = TicketKeySchema.safeParse(form.ticket);
   if (!ticket.success) return invalid("The ticket is a Jira key like SHOP-482.");
   // REQ-WEB-14: explore takes its own fields only, never a free option.
@@ -468,6 +588,8 @@ export function startJob(input: {
   readonly form: JobForm;
   /** The run folder, to refuse a run whose lock a live process holds. */
   readonly runDir?: string;
+  /** The project's folder, for the jobs that read files of the project (knowledge add). */
+  readonly projectDir?: string;
   readonly user: string;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly cwd: string;
@@ -490,7 +612,7 @@ export function startJob(input: {
 async function startNow(input: Parameters<typeof startJob>[0]): Promise<StartResult> {
   let args: string[];
   try {
-    args = jobArgs(input.command, { ...input.form, runDir: input.runDir });
+    args = jobArgs(input.command, { ...input.form, runDir: input.runDir, projectDir: input.projectDir });
   } catch (error) {
     return { ok: false, reason: error instanceof Error ? error.message : String(error) };
   }
