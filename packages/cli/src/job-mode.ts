@@ -12,6 +12,7 @@ import {
   type JobState,
 } from "@qajitsu/core";
 import { createMasker, type Masker } from "@qajitsu/steps";
+import { processStartOf } from "./console/jobs.js";
 import { openPrivateFile } from "./private-file.js";
 
 /** How often a job writes its heartbeat (ADR-0020, decisions for stage A1). */
@@ -105,15 +106,24 @@ export async function enterJobMode(options: {
   readonly stderr: (text: string) => void;
   readonly now?: () => Date;
   readonly pid?: number;
-  /** When this process started; by default now minus its uptime. */
+  /**
+   * When this process started. By default as the system reports it ({@link processStart}), the reading the console
+   * compares with; when it cannot tell, now minus this process's uptime.
+   */
   readonly processStartedAt?: Date;
+  /** The system's start time of a process (`ps`); injected by tests. */
+  readonly processStart?: (pid: number) => Promise<number | "unknown" | undefined>;
   readonly heartbeatMs?: number;
   readonly pollMs?: number;
 }): Promise<JobMode> {
   const id = await checkJobDir(options.jobDir, options.qjHome);
   const now = options.now ?? (() => new Date());
   const pid = options.pid ?? process.pid;
-  const started = options.processStartedAt ?? new Date(Date.now() - process.uptime() * 1000);
+  const reported =
+    options.processStartedAt === undefined ? await (options.processStart ?? processStartOf)(pid) : undefined;
+  const started =
+    options.processStartedAt ??
+    (typeof reported === "number" ? new Date(reported) : new Date(Date.now() - process.uptime() * 1000));
   const statePath = join(options.jobDir, "state.json");
   const askDir = join(options.jobDir, "ask");
   const { masker } = options;
