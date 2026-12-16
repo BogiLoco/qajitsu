@@ -61,6 +61,19 @@ import { LIVE_JS, liveProgress, liveScreenshot } from "./live.js";
 import { livePage } from "./pages-live.js";
 import { projectMaskers } from "./project-masker.js";
 import { secretsPage } from "./pages-secrets.js";
+import { settingsPage, settingsPreviewPage } from "./pages-settings.js";
+import {
+  applySection,
+  lineDiff,
+  readSettings,
+  sectionMasked,
+  secretLikeValues,
+  settingsFile,
+  textHash,
+  validateSettings,
+  wideningNotes,
+  writeSettings,
+} from "./settings.js";
 import { projectSecrets, replaceEnvSecret } from "./secrets.js";
 import { filterLog, readRunLog, runLogFiles } from "./logs.js";
 import { logsPage } from "./pages-logs.js";
@@ -421,6 +434,129 @@ export async function startConsole(options: {
    * (`--recommend`, `--online` to test the connections, whose hosts pass the allowlist as in the CLI) and `qj setup`:
    * its plan first, and the installation only with the person's confirmation of that plan.
    */
+  /**
+   * REQ-WEB-13/AC3: a section's change previewed as a diff checked with the CLI's schema, then saved only with a
+   * confirmation and only if the file is still the one previewed. A change holding a value that looks like a secret is
+   * refused (secrets are `secret://` references, invariant 8).
+   */
+  const settingsFromForm = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    slug: string,
+    step: string,
+    form: URLSearchParams,
+  ): Promise<void> => {
+    const back = `/p/${encodeURIComponent(slug)}/settings`;
+    const file = await settingsFile(options.env, options.userHome, slug);
+    const current = file === undefined ? undefined : await readSettings(file);
+    if (
+      options.jobs === undefined ||
+      file === undefined ||
+      current === undefined ||
+      (step !== "preview" && step !== "save")
+    ) {
+      send(res, 404, notFoundPage("Not found."));
+      return;
+    }
+    const section = form.get("section") ?? "";
+    // A save names the file it was previewed from; anything else is previewed again first.
+    if (step === "save" && form.get("base") !== textHash(current.text)) {
+      send(
+        res,
+        409,
+        actionPage("Settings", back, false, "The file changed since the preview; preview the change again."),
+      );
+      return;
+    }
+    const mask = await maskFor(slug);
+    // A section holding a value the console masks is edited in the file only: masked text never goes back in.
+    if (sectionMasked(current.text, section, mask)) {
+      send(
+        res,
+        400,
+        actionPage(
+          "Settings",
+          back,
+          false,
+          "This section holds a value that looks like a secret; edit it in the file.",
+        ),
+      );
+      return;
+    }
+    let next: string;
+    try {
+      next = applySection(current.text, section, form);
+    } catch (error) {
+      send(
+        res,
+        400,
+        actionPage("Settings", back, false, error instanceof Error ? error.message : String(error)),
+      );
+      return;
+    }
+    const diff = lineDiff(current.text, next);
+    const problems = validateSettings(next, file);
+    if (
+      diff.some((l) => l.op === "+" && (mask(l.text) !== l.text || l.text.includes("***"))) ||
+      secretLikeValues(current.text, next, section, mask) > 0
+    )
+      problems.push("The change holds a value that looks like a secret; write it as a secret:// reference.");
+    if (step === "preview") {
+      const fields = [...form.entries()].filter(([k]) => /^f\d{1,2}$/.test(k));
+      send(
+        res,
+        200,
+        mask(
+          settingsPreviewPage(slug, {
+            section,
+            fields,
+            diff,
+            problems,
+            base: textHash(current.text),
+            next: textHash(next),
+            notes: wideningNotes(diff),
+            csrf: csrfOf(req) ?? "",
+          }),
+        ),
+      );
+      return;
+    }
+    if (form.get("confirm") !== "1") {
+      send(res, 400, actionPage("Settings", back, false, "Confirm the change after its preview."));
+      return;
+    }
+    // Exactly the change previewed, nothing else.
+    if (form.get("next") !== textHash(next)) {
+      send(
+        res,
+        409,
+        actionPage("Settings", back, false, "This is not the change previewed; preview it again."),
+      );
+      return;
+    }
+    if (problems.length > 0) {
+      send(res, 400, actionPage("Settings", back, false, problems.join(" ")));
+      return;
+    }
+    // Read once more just before writing, so an edit by hand in the meantime is never overwritten.
+    if ((await readSettings(file))?.text !== current.text) {
+      send(
+        res,
+        409,
+        actionPage("Settings", back, false, "The file changed since the preview; preview the change again."),
+      );
+      return;
+    }
+    await writeSettings(file, next, current.mode);
+    maskFor.forget(slug);
+    projects = undefined;
+    res.writeHead(303, {
+      location: `${prefix}${back}?saved=${encodeURIComponent(section)}`,
+      "cache-control": "no-store",
+    });
+    res.end();
+  };
+
   const startProjectJob = async (res: ServerResponse, slug: string, form: URLSearchParams): Promise<void> => {
     const root = await projectRoot(slug);
     const back = `/p/${encodeURIComponent(slug)}`;
@@ -801,6 +937,11 @@ export async function startConsole(options: {
       return;
     }
     // REQ-WEB-13/AC4: /p/<slug>/secrets replaces an env secret's value in .env.local; never shown back.
+    // REQ-WEB-13/AC3: /p/<slug>/settings/preview shows a section's change; /save writes it after a confirmation.
+    if (parts.length === 4 && parts[0] === "p" && parts[2] === "settings") {
+      await settingsFromForm(req, res, parts[1] ?? "", parts[3] ?? "", form);
+      return;
+    }
     if (parts.length === 3 && parts[0] === "p" && parts[2] === "secrets") {
       const slug = parts[1] ?? "";
       const back = `/p/${encodeURIComponent(slug)}/secrets`;
@@ -1021,12 +1162,35 @@ export async function startConsole(options: {
         200,
         ticketsPage(slug, await consoleTickets(root)).replace(
           "</body>",
-          `<p><a href="/p/${encodeURIComponent(slug)}/secrets">Secrets</a></p>${options.jobs === undefined ? "" : healthForms(slug, csrfOf(req) ?? "")}</body>`,
+          `<p><a href="/p/${encodeURIComponent(slug)}/settings">Settings</a> · <a href="/p/${encodeURIComponent(slug)}/secrets">Secrets</a></p>${options.jobs === undefined ? "" : healthForms(slug, csrfOf(req) ?? "")}</body>`,
         ),
       );
       return;
     }
     // REQ-WEB-13/AC4: the project's secret references, whether they resolve, never a value.
+    // REQ-WEB-13/AC3: the project's settings as forms.
+    if (t === "settings" && parts.length === 3) {
+      const file = await settingsFile(options.env, options.userHome, slug);
+      const current = file === undefined ? undefined : await readSettings(file);
+      if (current === undefined) {
+        send(res, 404, notFoundPage("The project's .qa/qa.project.yaml cannot be read."));
+        return;
+      }
+      const mask = await maskFor(slug);
+      const saved = url.searchParams.get("saved") ?? "";
+      send(
+        res,
+        200,
+        mask(
+          settingsPage(slug, current.text, {
+            csrf: options.jobs === undefined ? undefined : (csrfOf(req) ?? ""),
+            mask,
+            ...(/^[a-z-]{1,40}$/.test(saved) ? { saved } : {}),
+          }),
+        ),
+      );
+      return;
+    }
     if (t === "secrets" && parts.length === 3) {
       const secrets = (await projectSecrets(options.env, options.userHome, slug)) ?? [];
       const replaced = url.searchParams.get("replaced") ?? "";
