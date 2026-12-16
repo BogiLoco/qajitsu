@@ -236,3 +236,16 @@ How well each agent does its job, per role and model, from what every run alread
 - [x] AC3: A renderer per provider turns the neutral context into the provider's form: system message, cache breakpoints (explicit for Anthropic, a stable prefix for OpenAI, none for local models), tool results and structured output.
 - [x] AC4: A profile can ask for a compact style for small models (shorter instructions, more examples, fewer fragments at once); the manager applies it without knowing the model.
 - [x] AC5: Adding a model or provider means a profile and, for a new provider, a renderer; the context manager does not change. A test with a fake provider shows it.
+
+### REQ-LLM-16 · Model providers over https
+
+- Status: implemented
+- Priority: must
+- Stage: 6
+- Related: REQ-LLM-02, REQ-CFG-03, REQ-WEB-13, INV-8
+- Note: agreed by the owner on 2026-12-16 after the console settings review: model calls carry an API key, ticket text and code.
+
+**Acceptance criteria**
+
+- [x] AC1: A provider's `base_url` is `https://`, or `http://` to this machine (`localhost`, `127.0.0.1`, `[::1]`); any other `http://` address is rejected when the configuration loads, with the message naming the provider and the `insecure_http: true` opt-in.
+- [x] AC2: `insecure_http: true` on a provider allows plain `http://` to another machine (an Ollama or LiteLLM box on the local network); `qj doctor` reports every provider that uses it as a warning, and the console's settings preview names a change that turns it on.

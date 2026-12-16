@@ -301,6 +301,10 @@ export function wideningNotes(diff: readonly DiffLine[]): string[] {
   const notes: string[] = [];
   if (added.some((l) => /\b(base_url|url|host|endpoint)\s*:/.test(l)))
     notes.push("Sends requests (with credentials, ticket text or code) to a new or changed host.");
+  if (added.some((l) => /\binsecure_http\s*:\s*true\b/.test(l)))
+    notes.push(
+      "Allows plain http to another machine (insecure_http): its key, tickets and code travel unencrypted.",
+    );
   if (added.some((l) => /\b(command|script|run)\s*:/.test(l))) notes.push("Runs a new or changed command.");
   if (added.some((l) => /\b(api_key|token|password|private_key|email)\s*:/.test(l)))
     notes.push("Uses another credential reference.");

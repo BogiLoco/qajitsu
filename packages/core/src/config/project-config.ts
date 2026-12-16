@@ -113,7 +113,15 @@ const CapabilityOverrideSchema = z.strictObject({
 const ModelProviderSchema = z
   .strictObject({
     type: z.enum(["anthropic", "openai", "google", "ollama", "openai-compatible"]),
+    /**
+     * `https://`, or `http://` to this machine (REQ-LLM-16): model calls carry the API key, ticket text and code.
+     */
     base_url: z.url().optional(),
+    /**
+     * Allows plain `http://` to another machine, e.g. an Ollama or LiteLLM box on the local network (REQ-LLM-16/AC2):
+     * the key, tickets and code then travel unencrypted. `qj doctor` warns about it.
+     */
+    insecure_http: z.boolean().optional(),
     api_key: SecretRef.optional(),
     /** Overrides keyed by model id, e.g. `qwen3:32b`. */
     models: z.record(z.string(), CapabilityOverrideSchema).default({}),
@@ -129,6 +137,18 @@ const ModelProviderSchema = z
     gateway: z.enum(["litellm", "openrouter"]).optional(),
   })
   .superRefine((p, ctx) => {
+    if (p.base_url !== undefined) {
+      const local = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/.test(p.base_url);
+      const http = p.base_url.startsWith("http://");
+      if (!p.base_url.startsWith("https://") && !local && !(http && p.insecure_http === true))
+        ctx.addIssue({
+          code: "custom",
+          path: ["base_url"],
+          message: http
+            ? "use https://, or http:// to this machine; for a model server elsewhere on your network add insecure_http: true to this provider (its key, tickets and code then travel unencrypted)"
+            : "use https://, or http:// to this machine (http:// elsewhere needs insecure_http: true)",
+        });
+    }
     if (p.gateway !== undefined && p.type !== "openai-compatible") {
       ctx.addIssue({
         code: "custom",

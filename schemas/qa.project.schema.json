@@ -1946,6 +1946,9 @@
                 "type": "string",
                 "format": "uri"
               },
+              "insecure_http": {
+                "type": "boolean"
+              },
               "api_key": {
                 "type": "string",
                 "pattern": "^secret:\\/\\/[a-z0-9-]+\\/.+$"

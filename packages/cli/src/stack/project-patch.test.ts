@@ -19,6 +19,16 @@ environments: { allowlist: ["http://localhost:3000"] }
 const doc = (text: string) => parse(text) as Record<string, Record<string, unknown>>;
 
 describe("the project's models follow the stack (REQ-GEN-10/AC3)", () => {
+  it("REQ-LLM-16/AC2: a stack provider written before the https rule gets its insecure_http on the next stack init", () => {
+    const old = SOURCE.replace(
+      "  providers:\n",
+      '  providers:\n    stack: { type: ollama, base_url: "http://ollama:11434" }\n',
+    );
+    expect(() => parseProjectConfig(parse(old) as unknown)).toThrow(/insecure_http: true/);
+    const out = patchProjectForStack(old, { roles: { default: "qwen3:4b" }, chroma: false });
+    expect(() => parseProjectConfig(parse(out) as unknown)).not.toThrow();
+  });
+
   it("REQ-GEN-10/AC3: models.roles names exactly the models the stack pulls, through a stack provider", () => {
     const roles = { default: "qwen3:4b", auditor: "gemma3:4b" };
     const out = patchProjectForStack(SOURCE, { roles, chroma: false });
@@ -26,7 +36,12 @@ describe("the project's models follow the stack (REQ-GEN-10/AC3)", () => {
       providers: Record<string, unknown>;
       roles: Record<string, string>;
     };
-    expect(models.providers["stack"]).toEqual({ type: "ollama", base_url: "http://ollama:11434" });
+    // The stack's Ollama is on the containers' own network (REQ-LLM-16/AC2): plain http there, said so.
+    expect(models.providers["stack"]).toEqual({
+      type: "ollama",
+      base_url: "http://ollama:11434",
+      insecure_http: true,
+    });
     expect(models.roles).toEqual({
       planner: "claude/claude-sonnet-5",
       author: "claude/claude-sonnet-5",

@@ -21,6 +21,12 @@ models:
     # auditor: unset → the first declared model that is not the author's (REQ-VER-06/AC3)
 ```
 
+A provider's `base_url` is `https://`, or `http://` to this machine (`localhost`, `127.0.0.1`, `[::1]`): model calls
+carry the API key, ticket text and code (REQ-LLM-16). For a model server elsewhere on your network that only speaks
+plain http (an Ollama or LiteLLM box), add `insecure_http: true` to that provider; `qj doctor` then warns about it every
+time, and the console's settings preview names a change that turns it on. The stack's Ollama (`qj stack init`) is on the
+containers' own network and is written with the flag.
+
 ### Gateways: LiteLLM and OpenRouter
 
 Behind a gateway a model name such as `company/strong` says nothing about what the model can do. Mark the provider as

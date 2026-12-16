@@ -43,15 +43,21 @@ export function patchProjectForStack(
   const doc = parseDocument(source);
   const before = view(doc);
   const existing = before.models?.providers?.[STACK_PROVIDER];
-  const provider = { type: "ollama", base_url: STACK_OLLAMA_URL };
+  // The stack's Ollama answers on the containers' own network, in plain http (REQ-LLM-16/AC2).
+  const provider = { type: "ollama", base_url: STACK_OLLAMA_URL, insecure_http: true };
   if (existing !== undefined) {
     // The declared capabilities under it are the stack's own; only type and address must match.
     const { type, base_url } = existing as { type?: unknown; base_url?: unknown };
-    if (JSON.stringify({ type, base_url }) !== JSON.stringify(provider))
+    if (
+      JSON.stringify({ type, base_url }) !==
+      JSON.stringify({ type: provider.type, base_url: provider.base_url })
+    )
       throw new ConfigError(
         "STACK_PROVIDER_TAKEN",
         `models.providers.${STACK_PROVIDER} already names another provider; rename it before running stack init.`,
       );
+    // Written before the https rule: the flag the stack's own network needs.
+    doc.setIn(["models", "providers", STACK_PROVIDER, "insecure_http"], true);
   } else doc.setIn(["models", "providers", STACK_PROVIDER], doc.createNode(provider));
   for (const [role, model] of Object.entries(input.roles))
     doc.setIn(["models", "roles", role], `${STACK_PROVIDER}/${withTag(model)}`);

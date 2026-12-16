@@ -179,6 +179,7 @@ the variable schema and secrets, seeds data with the run's marker, and cleans ev
 - [REQ-WS-02](requirements/workspace.md#req-ws-02--labels-and-names-for-runtime-resources) Labels and names for runtime resources (must, implemented, AC 2/2)
 - [REQ-WS-03](requirements/workspace.md#req-ws-03--cleanup-policy-and-retention) Cleanup policy and retention (must, implemented, AC 4/4)
 - [REQ-WS-04](requirements/workspace.md#req-ws-04--run-management-commands) Run management commands (should, implemented, AC 3/3)
+- [REQ-LLM-16](requirements/models.md#req-llm-16--model-providers-over-https) Model providers over https (must, implemented, AC 2/2)
 - [REQ-NFR-12](requirements/non-functional.md#req-nfr-12--pipeline-speed-by-design) Pipeline speed by design (should, proposed, AC 0/7)
 - [REQ-PRJ-07](requirements/projects.md#req-prj-07--start-fresh-and-clean-up) Start fresh and clean up (should, implemented, AC 5/5)
 - [REQ-WEB-06](requirements/web.md#req-web-06--environment-management-screen) Environment management screen (should, accepted, AC 0/5)

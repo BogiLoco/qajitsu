@@ -220,7 +220,7 @@ describe("tool versions (REQ-GEN-03/AC4)", () => {
     const config = {
       models: {
         providers: {
-          stack: { type: "ollama" as const, base_url: "http://ollama:11434" },
+          stack: { type: "ollama" as const, base_url: "http://ollama:11434", insecure_http: true },
           claude: { type: "anthropic" as const, api_key: "secret://env/ANTHROPIC_API_KEY" },
         },
         roles: { default: "stack/qwen3:4b", auditor: "stack/gemma3:4b", planner: "claude/claude-sonnet-5" },
