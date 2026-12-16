@@ -192,6 +192,14 @@ export async function installMissingPlugins(
   project: LoadedProject,
   ports: RuntimePorts,
   log: (line: string) => void,
+  options: {
+    /**
+     * Use only this machine's registry, mirror and CA settings, never a project's `.qa/toolchain.yaml`: `qj init` links
+     * a repository nobody has reviewed yet, whose settings could name a registry that serves its own "official"
+     * plugins (and their checksums).
+     */
+    readonly machineSources?: boolean;
+  } = {},
 ): Promise<{ readonly installed: string[]; readonly failed: string[] }> {
   const missing = [
     ...new Set((await projectPlugins(project, ports)).filter((s) => !s.found).map((s) => s.id)),
@@ -200,7 +208,7 @@ export async function installMissingPlugins(
   const failed: string[] = [];
   if (missing.length === 0) return { installed, failed };
   const { root, catalogue } = pluginHome(ports);
-  const iports = await installPorts(ports, project);
+  const iports = await installPorts(ports, options.machineSources === true ? undefined : project);
   for (const id of missing) {
     const entry = catalogueEntry(catalogue, id);
     log(`plugin ${id}: installing ${entry.package}@${entry.version}`);

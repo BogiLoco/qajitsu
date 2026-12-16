@@ -21,6 +21,7 @@ export const JobCommandSchema = z.enum([
   "bug",
   // Project jobs, without a ticket (REQ-WEB-13/AC2+AC5+AC6).
   "doctor",
+  "init",
   "setup",
 ]);
 

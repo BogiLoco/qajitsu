@@ -9,6 +9,7 @@ import {
   JobIdSchema,
   type JobRecord,
   RunIdSchema,
+  ProjectSlugSchema,
   TicketKeySchema,
   jobPaths,
   qajitsuHome,
@@ -25,6 +26,7 @@ import {
   type ConsoleProject,
 } from "./data.js";
 import {
+  esc,
   notFoundPage,
   page,
   planPage,
@@ -60,6 +62,8 @@ import { ticketStages } from "./stages.js";
 import { LIVE_JS, liveProgress, liveScreenshot } from "./live.js";
 import { livePage } from "./pages-live.js";
 import { projectMaskers } from "./project-masker.js";
+import { checkNewProject, detectNewProject } from "./add-project.js";
+import { detectedProjectPage, newProjectPage } from "./pages-add-project.js";
 import { secretsPage } from "./pages-secrets.js";
 import { settingsPage, settingsPreviewPage } from "./pages-settings.js";
 import {
@@ -297,9 +301,16 @@ export async function startConsole(options: {
     );
   let projects: { readonly at: number; readonly list: Promise<ConsoleProject[]> } | undefined;
   const projectRoot = async (slug: string): Promise<string | undefined> => {
-    if (projects === undefined || Date.now() - projects.at > PROJECTS_TTL_MS)
-      projects = { at: Date.now(), list: consoleProjects(options.env, options.userHome) };
-    return (await projects.list).find((p) => p.slug === slug)?.runsRoot;
+    const lookup = async (): Promise<string | undefined> => {
+      if (projects === undefined || Date.now() - projects.at > PROJECTS_TTL_MS)
+        projects = { at: Date.now(), list: consoleProjects(options.env, options.userHome) };
+      return (await projects.list).find((p) => p.slug === slug)?.runsRoot;
+    };
+    const found = await lookup();
+    if (found !== undefined || !ProjectSlugSchema.safeParse(slug).success) return found;
+    // A project registered since the list was read (qj init from the console or a terminal) is found at once.
+    projects = undefined;
+    return lookup();
   };
 
   /**
@@ -434,6 +445,78 @@ export async function startConsole(options: {
    * (`--recommend`, `--online` to test the connections, whose hosts pass the allowlist as in the CLI) and `qj setup`:
    * its plan first, and the installation only with the person's confirmation of that plan.
    */
+  /**
+   * REQ-WEB-13/AC2: adding a project as `qj init` does: the folder is looked at first (read only), init's questions
+   * are a form, then `qj init <name> --yes` runs in that folder as a job; its page then offers the project's checks.
+   */
+  const addProjectFromForm = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    step: string,
+    form: URLSearchParams,
+  ): Promise<void> => {
+    if (options.jobs === undefined) {
+      send(res, 404, notFoundPage("Not found."));
+      return;
+    }
+    const slug = form.get("slug") ?? "";
+    const folder = form.get("folder") ?? "";
+    const csrf = csrfOf(req) ?? "";
+    const checked = await checkNewProject(options.env, options.userHome, slug, folder);
+    if (!checked.ok) {
+      send(
+        res,
+        400,
+        newProjectPage(csrf, { slug, folder }).replace(
+          "<form",
+          `<p class="gap">${esc(checked.reason)}</p><form`,
+        ),
+      );
+      return;
+    }
+    if (step === "detect") {
+      send(
+        res,
+        200,
+        detectedProjectPage(csrf, { ...checked, detected: await detectNewProject(checked.folder) }),
+      );
+      return;
+    }
+    const result = await startJob({
+      qjHome,
+      slug: checked.slug,
+      command: "init",
+      form: checked.hasConfig
+        ? { slug: checked.slug }
+        : {
+            slug: checked.slug,
+            jiraUrl: form.get("jiraUrl") ?? "",
+            projectKey: form.get("projectKey") ?? "",
+            envUrl: form.get("envUrl") ?? "",
+          },
+      user: options.jobs.user,
+      env: options.env,
+      cwd: checked.folder,
+      now,
+      random: Math.random,
+      ...(options.jobs.maxJobs === undefined ? {} : { maxJobs: options.jobs.maxJobs }),
+      ...(options.jobs.spawn ? { spawn: options.jobs.spawn } : {}),
+      ...(options.jobs.processStart ? { processStart: options.jobs.processStart } : {}),
+      ...(options.jobs.binPath ? { binPath: options.jobs.binPath } : {}),
+    });
+    jobsCache = undefined;
+    projects = undefined;
+    if (!result.ok) {
+      send(res, 409, actionPage("Add a project", "/projects/new", false, result.reason));
+      return;
+    }
+    res.writeHead(303, {
+      location: `${prefix}/jobs/${encodeURIComponent(checked.slug)}/${encodeURIComponent(result.job.id)}`,
+      "cache-control": "no-store",
+    });
+    res.end();
+  };
+
   /**
    * REQ-WEB-13/AC3: a section's change previewed as a diff checked with the CLI's schema, then saved only with a
    * confirmation and only if the file is still the one previewed. A change holding a value that looks like a secret is
@@ -937,6 +1020,11 @@ export async function startConsole(options: {
       return;
     }
     // REQ-WEB-13/AC4: /p/<slug>/secrets replaces an env secret's value in .env.local; never shown back.
+    // REQ-WEB-13/AC2: /projects/detect shows what qj init finds in a folder; /projects/add runs qj init as a job.
+    if (parts.length === 2 && parts[0] === "projects" && (parts[1] === "detect" || parts[1] === "add")) {
+      await addProjectFromForm(req, res, parts[1], form);
+      return;
+    }
     // REQ-WEB-13/AC3: /p/<slug>/settings/preview shows a section's change; /save writes it after a confirmation.
     if (parts.length === 4 && parts[0] === "p" && parts[2] === "settings") {
       await settingsFromForm(req, res, parts[1] ?? "", parts[3] ?? "", form);
@@ -1147,7 +1235,20 @@ export async function startConsole(options: {
     }
     if (parts.length === 0) {
       const all = await consoleProjects(options.env, options.userHome);
-      send(res, 200, projectsPage(await Promise.all(all.map((p) => projectOverview(p, now())))));
+      const add = options.jobs === undefined ? "" : `<p><a href="/projects/new">Add a project</a></p>`;
+      send(
+        res,
+        200,
+        projectsPage(await Promise.all(all.map((p) => projectOverview(p, now())))).replace(
+          "</body>",
+          `${add}</body>`,
+        ),
+      );
+      return;
+    }
+    // REQ-WEB-13/AC2: adding a project starts with its name and folder.
+    if (parts.length === 2 && parts[0] === "projects" && parts[1] === "new" && options.jobs !== undefined) {
+      send(res, 200, newProjectPage(csrfOf(req) ?? ""));
       return;
     }
     const [p, slug = "", t, ticket = "", r, runId = "", kind, ...rest] = parts;

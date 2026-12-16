@@ -114,6 +114,11 @@ export function jobPage(
         }<button type="submit">Cancel</button></form>`
       : "";
   // REQ-WEB-13/AC6: after a tools plan (setup --check) that ended well, installing exactly that plan, confirmed.
+  // REQ-WEB-13/AC2: a project qj init registered is checked next: doctor, its recommendations, the tools.
+  const registered =
+    csrf !== undefined && job.job?.command === "init" && job.state?.end?.code === 0
+      ? `<section class="question"><h2>Next: check ${esc(job.project)}</h2><p><a href="/p/${seg(job.project)}">Open the project</a></p>${healthForms(job.project, csrf)}</section>`
+      : "";
   const install =
     csrf !== undefined &&
     job.job?.command === "setup" &&
@@ -121,7 +126,7 @@ export function jobPage(
     job.state?.end?.code === 0
       ? `<section class="question"><h2>Install</h2><form method="post" action="/p/${seg(job.project)}/jobs"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="command" value="setup"><input type="hidden" name="variant" value="install"><input type="hidden" name="plan" value="${esc(job.id)}"><label><input type="checkbox" name="confirm" value="1" required> I read the plan below: install these tools and accept the licences it lists</label> <button type="submit">Install these tools</button></form><p class="muted">Steps that need administrator rights (sudo) cannot ask for a password here and fail with what to run in a terminal; on a machine with password-less sudo they run as root. Nothing is installed if the plan changed since this check.</p></section>`
       : "";
-  const body = `<table>${rows}</table>${install}${
+  const body = `<table>${rows}</table>${registered}${install}${
     answerSent ? `<p class="muted">Answer sent; the job takes it within a second.</p>` : ""
   }${csrf === undefined || question === undefined ? "" : questionSection(job, question, csrf)}${cancel}${results}<h2>Output</h2>${
     scan === "unscanned"

@@ -117,9 +117,15 @@ export async function runProjectInit(
       if (prefixes.length === 0 && project.config.jira.project_key)
         prefixes = [project.config.jira.project_key];
       // REQ-GEN-11/AC1: the official plugins the chosen setup needs, so the usual flow needs no extra step.
-      const plugins = await installMissingPlugins(project, ports, (line) => {
-        io.write(`${line}\n`);
-      });
+      // From this machine's registry settings only: the repository's own are not trusted before it is reviewed.
+      const plugins = await installMissingPlugins(
+        project,
+        ports,
+        (line) => {
+          io.write(`${line}\n`);
+        },
+        { machineSources: true },
+      );
       for (const failed of plugins.failed) problems.push(`plugin ${failed}`);
       const checks = await projectChecks(project, ports, { online: false });
       // REQ-GEN-08/AC1: the same missing tools doctor names (Compose, browsers), not only the project checks.

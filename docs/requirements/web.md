@@ -229,7 +229,7 @@ the decisions the CLI asks for.
 
 ### REQ-WEB-13 · Projects and their settings from the console
 
-- Status: in-progress
+- Status: implemented
 - Priority: should
 - Stage: 6
 - Related: REQ-PRJ-02, REQ-PRJ-03, REQ-PRJ-04, REQ-GEN-03, REQ-GEN-13, REQ-CFG-01, REQ-WEB-06, INV-8, INV-10
@@ -241,7 +241,7 @@ Several applications are tested side by side; each is a project, set up and chan
 
 - [x] AC1: The home page lists every registered project with its readiness, work in progress, latest results and
       spending this month; every page has a project switcher, and an "All projects" view merges the lists.
-- [ ] AC2: Adding a project works as `qj init`: the repository is detected, the questions are a form, then the
+- [x] AC2: Adding a project works as `qj init`: the repository is detected, the questions are a form, then the
       `qj doctor` and `qj doctor --recommend` findings are shown with what to install.
 - [x] AC3: Project settings (ticket system, code hosts, models and roles, budget, test types, browsers, mobile,
       plugins) are forms; a change is shown as a diff of the configuration file, validated with the same schema the

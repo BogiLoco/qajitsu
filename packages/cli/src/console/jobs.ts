@@ -8,6 +8,7 @@ import {
   ConfigError,
   JobCommandSchema,
   JobRecordSchema,
+  ProjectSlugSchema,
   RunIdSchema,
   TicketKeySchema,
   createJobId,
@@ -109,6 +110,11 @@ export interface JobForm {
   readonly variant?: string | undefined;
   /** `qj setup` install: the hash of the plan the person read (from that check job's output). */
   readonly planHash?: string | undefined;
+  /** `qj init` (REQ-WEB-13/AC2): the new project's name and init's answers. */
+  readonly slug?: string | undefined;
+  readonly jiraUrl?: string | undefined;
+  readonly projectKey?: string | undefined;
+  readonly envUrl?: string | undefined;
 }
 
 const invalid = (message: string): never => {
@@ -156,6 +162,23 @@ export function jobArgs(command: JobCommand, form: JobForm): string[] {
     if (variant === "") return [];
     if (variant === "recommend" || variant === "online") return [`--${variant}`];
     return invalid("Doctor checks the project, or recommends, or tests the connections (online).");
+  }
+  // REQ-WEB-13/AC2: qj init with the form's answers, never asking (the console is not a terminal), never relinking.
+  if (command === "init") {
+    if (!ProjectSlugSchema.safeParse(form.slug).success)
+      return invalid("A project name is lowercase letters, digits and dashes, e.g. shop-web.");
+    // --no-use: adding a project from the console does not change the terminal's active project.
+    const args = [form.slug ?? "", "--yes", "--no-use"];
+    if (form.jiraUrl !== undefined && form.jiraUrl !== "")
+      args.push(`--jira-url=${httpUrl(form.jiraUrl, "The Jira address")}`);
+    if (form.projectKey !== undefined && form.projectKey !== "") {
+      if (!/^[A-Z][A-Z0-9_]{1,19}$/.test(form.projectKey))
+        invalid("The Jira project key is like SHOP or BANK_2.");
+      args.push(`--project-key=${form.projectKey}`, `--jira-prefix=${form.projectKey}`);
+    }
+    if (form.envUrl !== undefined && form.envUrl !== "")
+      args.push(`--env-url=${httpUrl(form.envUrl, "The test environment")}`);
+    return args;
   }
   if (command === "setup") {
     if (form.variant === "check") return ["--check"];
@@ -404,8 +427,8 @@ async function startNow(input: Parameters<typeof startJob>[0]): Promise<StartRes
       process.execPath,
       [
         input.binPath ?? fileURLToPath(new URL("../bin.js", import.meta.url)),
-        "--project",
-        input.slug,
+        // qj init creates the project the others name.
+        ...(input.command === "init" ? [] : ["--project", input.slug]),
         input.command,
         ...args,
       ],
