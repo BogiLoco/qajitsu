@@ -11,7 +11,18 @@ export const JobIdSchema = z
   .regex(/^\d{8}-\d{6}-[a-z0-9]{4}$/, "Expected a job id like 20261206-201503-k7f3");
 
 /** Commands the console runs as jobs (REQ-WEB-12/AC1). Short actions (approve, revise, edit, answer) are not jobs. */
-export const JobCommandSchema = z.enum(["fetch", "plan", "run", "resume", "explore", "publish", "bug"]);
+export const JobCommandSchema = z.enum([
+  "fetch",
+  "plan",
+  "run",
+  "resume",
+  "explore",
+  "publish",
+  "bug",
+  // Project jobs, without a ticket (REQ-WEB-13/AC2+AC5+AC6).
+  "doctor",
+  "setup",
+]);
 
 /** A command the console runs as a job. */
 export type JobCommand = z.infer<typeof JobCommandSchema>;

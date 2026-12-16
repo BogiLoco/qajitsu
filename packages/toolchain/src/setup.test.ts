@@ -11,7 +11,14 @@ import type { Artifact } from "./manifest.js";
 import { toolchainNeeds } from "./needs.js";
 import type { RunExec } from "./network.js";
 import { readToolchainChoice, readToolchainRecord, recordInstalled } from "./registry.js";
-import { runSetup, runSetupFromBundle, setupExitCode, type SetupInput, type SetupPorts } from "./setup.js";
+import {
+  planHash,
+  runSetup,
+  runSetupFromBundle,
+  setupExitCode,
+  type SetupInput,
+  type SetupPorts,
+} from "./setup.js";
 import { uninstallTools } from "./uninstall.js";
 
 let dir: string;
@@ -229,6 +236,24 @@ function setupInput(
 }
 
 describe("qj setup (REQ-GEN-06)", () => {
+  it("REQ-WEB-13/AC6: an installation bound to a plan installs only that plan; a changed plan installs nothing", async () => {
+    const checked = await runSetup(setupInput(fakeTools(), {}, { check: true }));
+    const hash = planHash(checked.steps);
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    // The plan read (Java and Android) differs from the plan now (Java only): nothing changes.
+    const tools = fakeTools();
+    const stale = await runSetup(
+      setupInput(tools, {}, { yes: true, planHash: planHash(checked.steps.slice(1)) }),
+    );
+    expect(stale.stopped).toContain("plan changed");
+    expect(stale.results).toEqual([]);
+    expect(tools.calls).toEqual([]);
+    expect(setupExitCode(stale)).toBe(2);
+    const bound = await runSetup(setupInput(fakeTools(), {}, { yes: true, planHash: hash }));
+    expect(bound.stopped).toBeUndefined();
+    expect(bound.results.length).toBeGreaterThan(0);
+  });
+
   it("REQ-GEN-06/AC1+AC3+AC8: installs what the project needs into the toolchain, smoke-tests and records it", async () => {
     const tools = fakeTools();
     const input = setupInput(tools);

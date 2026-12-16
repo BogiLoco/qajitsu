@@ -356,4 +356,62 @@ describe("console jobs: pages (REQ-WEB-12)", () => {
     ).toBe(409);
     expect(s.spawned).toHaveLength(1);
   }, 240_000);
+
+  it("REQ-WEB-13/AC2+AC5: a project's page checks its health as jobs: doctor, recommendations and the connection test", async () => {
+    const s = await setup();
+    const page = await (await s.get("/p/demo")).text();
+    expect(page).toContain("<h2>Health</h2>");
+    const csrf = /name="csrf" value="([^"]+)"/.exec(page)?.[1] ?? "";
+    expect((await s.post("/p/demo/jobs", { csrf, command: "doctor", variant: "" })).status).toBe(303);
+    expect((await s.post("/p/demo/jobs", { csrf, command: "doctor", variant: "online" })).status).toBe(303);
+    expect(s.spawned.map((x) => x.args.slice(1))).toEqual([
+      ["--project", "demo", "doctor"],
+      ["--project", "demo", "doctor", "--online"],
+    ]);
+    expect((await s.post("/p/demo/jobs", { csrf, command: "doctor", variant: "--fix" })).status).toBe(409);
+    expect((await s.post("/p/demo/jobs", { csrf, command: "run" })).status).toBe(400);
+    expect((await s.post("/p/demo/jobs", { csrf: "wrong", command: "doctor" })).status).toBe(403);
+  }, 240_000);
+
+  it("REQ-WEB-13/AC6: tools are installed only after a plan, from its page, with a confirmation", async () => {
+    const s = await setup();
+    const csrf = await s.csrfFrom("/p/demo");
+    // Installing without having read a plan is refused; nothing starts.
+    expect((await s.post("/p/demo/jobs", { csrf, command: "setup", variant: "install" })).status).toBe(400);
+    expect(s.spawned).toHaveLength(0);
+    const location =
+      (await s.post("/p/demo/jobs", { csrf, command: "setup", variant: "check" })).headers.get("location") ??
+      "";
+    expect(s.spawned[0]?.args.slice(-2)).toEqual(["setup", "--check"]);
+    const id = location.split("/").at(-1) ?? "";
+    const paths = jobPaths(s.qjHome, "demo", id);
+    const record = JSON.parse(await readFile(paths.record, "utf8")) as { pid: number };
+    // While the plan runs, nothing to install yet.
+    expect(await (await s.get(`/jobs/demo/${id}`)).text()).not.toContain("Install these tools");
+    await writeFile(
+      paths.state,
+      JSON.stringify({
+        pid: record.pid,
+        processStartedAt: new Date().toISOString(),
+        heartbeatAt: new Date().toISOString(),
+        end: { code: 0, at: new Date().toISOString() },
+      }),
+    );
+    const planned = await (await s.get(`/jobs/demo/${id}`)).text();
+    expect(planned).toContain("Install these tools");
+    expect(planned).toMatch(/name="confirm" value="1" required/);
+    expect(planned).toContain(`name="plan" value="${id}"`);
+    const install = (plan: string) =>
+      s.post("/p/demo/jobs", { csrf, command: "setup", variant: "install", confirm: "1", plan });
+    // Not bound to a check that printed its plan: refused, nothing starts.
+    expect((await install("")).status).toBe(400);
+    expect((await install(id)).status).toBe(400);
+    expect((await install("../../etc")).status).toBe(400);
+    expect(s.spawned).toHaveLength(1);
+    const hash = "a".repeat(64);
+    await writeFile(paths.output, `Toolchain plan (/t):\nPlan hash: ${"b".repeat(64)}\nPlan hash: ${hash}\n`);
+    expect((await install(id)).status).toBe(303);
+    // Setup installs exactly the plan read; if it changed since, it installs nothing.
+    expect(s.spawned.at(-1)?.args.slice(-3)).toEqual(["setup", "--yes", `--plan-hash=${hash}`]);
+  }, 240_000);
 });

@@ -180,6 +180,21 @@ describe("qj setup (REQ-GEN-06)", () => {
     expect(r.out).toMatch(/· java +skip: not needed by this project/);
   });
 
+  it("REQ-WEB-13/AC6: --check prints the plan's hash; --plan-hash installs only that plan", async () => {
+    await project(true);
+    const checked = await qj(["setup", "--check"]);
+    const hash = /Plan hash: ([0-9a-f]{64})/.exec(checked.out)?.[1] ?? "";
+    expect(hash).not.toBe("");
+    const stale = await qj(["setup", "--yes", `--plan-hash=${"0".repeat(64)}`]);
+    expect(stale.exitCode).toBe(2);
+    expect(stale.out).toContain("The plan changed since it was read");
+    expect(stale.calls.some((c) => c.startsWith("curl"))).toBe(false);
+    expect((await qj(["setup", "--yes", "--plan-hash=not-a-hash"])).err).toContain("--plan-hash");
+    const bound = await qj(["setup", "--yes", `--plan-hash=${hash}`]);
+    expect(bound.out).not.toContain("The plan changed");
+    expect(bound.calls.some((c) => c.startsWith("curl"))).toBe(true);
+  });
+
   it("REQ-GEN-06/AC9: doctor shows what setup would do and --fix installs what is missing", async () => {
     await project(true);
     const before = await qj(["doctor"]);

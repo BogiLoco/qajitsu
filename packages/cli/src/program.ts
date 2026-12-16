@@ -431,6 +431,7 @@ export function createProgram(version: string, io: ProgramIO): Command {
       collect,
       [],
     )
+    .option("--plan-hash <sha256>", "install only if the plan is still the one qj setup --check printed")
     .action(async (options: SetupCommandOptions) => {
       if (!io.ports) {
         io.writeError("Runtime ports are not configured.\n");

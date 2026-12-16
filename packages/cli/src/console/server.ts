@@ -48,12 +48,13 @@ import {
   listJobs,
   processStartOf,
   scanEndedJobLog,
+  setupPlanHash,
   startJob,
   type ConsoleJob,
   type JobSpawn,
   type ProcessStart,
 } from "./jobs.js";
-import { jobForms, jobPage, jobTray, manualSection } from "./pages-jobs.js";
+import { healthForms, jobForms, jobPage, jobTray, manualSection } from "./pages-jobs.js";
 import { stagesSection } from "./pages-stages.js";
 import { ticketStages } from "./stages.js";
 import { LIVE_JS, liveProgress, liveScreenshot } from "./live.js";
@@ -412,6 +413,70 @@ export async function startConsole(options: {
   };
 
   /**
+   * Starts a project job (REQ-WEB-13/AC2+AC5+AC6) as the matching CLI command with the same checks: `qj doctor`
+   * (`--recommend`, `--online` to test the connections, whose hosts pass the allowlist as in the CLI) and `qj setup`:
+   * its plan first, and the installation only with the person's confirmation of that plan.
+   */
+  const startProjectJob = async (res: ServerResponse, slug: string, form: URLSearchParams): Promise<void> => {
+    const root = await projectRoot(slug);
+    const back = `/p/${encodeURIComponent(slug)}`;
+    const command = form.get("command");
+    if (options.jobs === undefined || root === undefined) {
+      send(res, 404, notFoundPage("Not found."));
+      return;
+    }
+    if (command !== "doctor" && command !== "setup") {
+      send(res, 400, actionPage("Start", back, false, "Choose doctor or setup."));
+      return;
+    }
+    const variant = form.get("variant") ?? "";
+    let planHash: string | undefined;
+    // REQ-WEB-13/AC6: an installation names the check whose plan the person read and confirmed; setup installs
+    // nothing if the plan changed since.
+    if (command === "setup" && variant === "install") {
+      if (form.get("confirm") !== "1") {
+        send(
+          res,
+          400,
+          actionPage("Install", back, false, "Confirm that you read the plan of what will be installed."),
+        );
+        return;
+      }
+      const plan = await setupPlanHash(qjHome, slug, form.get("plan") ?? "");
+      if (!plan.ok) {
+        send(res, 400, actionPage("Install", back, false, plan.reason));
+        return;
+      }
+      planHash = plan.hash;
+    }
+    const result = await startJob({
+      qjHome,
+      slug,
+      command,
+      form: { variant, planHash },
+      user: options.jobs.user,
+      env: options.env,
+      cwd: options.userHome,
+      now,
+      random: Math.random,
+      ...(options.jobs.maxJobs === undefined ? {} : { maxJobs: options.jobs.maxJobs }),
+      ...(options.jobs.spawn ? { spawn: options.jobs.spawn } : {}),
+      ...(options.jobs.processStart ? { processStart: options.jobs.processStart } : {}),
+      ...(options.jobs.binPath ? { binPath: options.jobs.binPath } : {}),
+    });
+    jobsCache = undefined;
+    if (!result.ok) {
+      send(res, 409, actionPage("Start", back, false, result.reason));
+      return;
+    }
+    res.writeHead(303, {
+      location: `${prefix}/jobs/${encodeURIComponent(slug)}/${encodeURIComponent(result.job.id)}`,
+      "cache-control": "no-store",
+    });
+    res.end();
+  };
+
+  /**
    * Cancels a job (REQ-WEB-12/AC1+AC4, ADR-0020). A run, resume or explore is asked to stop through its run's
    * control/cancel.json, so its cases end cancelled and nothing is published; if it still runs after the grace its
    * process group gets SIGTERM, then SIGKILL. Fetch, plan, publish and bug carry no statuses and get SIGTERM at once.
@@ -732,6 +797,12 @@ export async function startConsole(options: {
       return;
     }
     // REQ-WEB-12/AC1: /p/<slug>/t/<ticket>/jobs starts work on a ticket as a job (ADR-0020).
+    // REQ-WEB-13/AC2+AC5+AC6: /p/<slug>/jobs starts a project job: doctor, its recommendation, the connection test,
+    // the setup plan, and the installation a person confirmed after reading that plan.
+    if (parts.length === 3 && parts[0] === "p" && parts[2] === "jobs") {
+      await startProjectJob(res, parts[1] ?? "", form);
+      return;
+    }
     if (parts.length === 5 && parts[0] === "p" && parts[2] === "t" && parts[4] === "jobs") {
       await startFromForm(res, parts[1] ?? "", parts[3] ?? "", form);
       return;
@@ -913,7 +984,14 @@ export async function startConsole(options: {
       return;
     }
     if (t === undefined) {
-      send(res, 200, ticketsPage(slug, await consoleTickets(root)));
+      send(
+        res,
+        200,
+        ticketsPage(slug, await consoleTickets(root)).replace(
+          "</body>",
+          `${options.jobs === undefined ? "" : healthForms(slug, csrfOf(req) ?? "")}</body>`,
+        ),
+      );
       return;
     }
     if (t !== "t" || !TicketKeySchema.safeParse(ticket).success) {

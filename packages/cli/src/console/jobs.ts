@@ -1,7 +1,7 @@
 import { execFile, spawn as nodeSpawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { closeSync, constants as fsConstants, openSync } from "node:fs";
-import { lstat, mkdir, open, rename, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -102,6 +102,13 @@ export interface JobForm {
   readonly pr?: string | undefined;
   /** `qj bug --cases`: comma-separated case ids. */
   readonly cases?: string | undefined;
+  /**
+   * A project job's variant: `doctor` (none), `recommend` or `online` for `qj doctor`; `check` (the plan) or `install`
+   * (after a person confirmed that plan) for `qj setup`.
+   */
+  readonly variant?: string | undefined;
+  /** `qj setup` install: the hash of the plan the person read (from that check job's output). */
+  readonly planHash?: string | undefined;
 }
 
 const invalid = (message: string): never => {
@@ -143,6 +150,23 @@ const gitRef = (ref: string): boolean =>
  */
 export function jobArgs(command: JobCommand, form: JobForm): string[] {
   JobCommandSchema.parse(command);
+  // REQ-WEB-13: project jobs take no ticket; only these variants, never a free option.
+  if (command === "doctor") {
+    const variant = form.variant ?? "";
+    if (variant === "") return [];
+    if (variant === "recommend" || variant === "online") return [`--${variant}`];
+    return invalid("Doctor checks the project, or recommends, or tests the connections (online).");
+  }
+  if (command === "setup") {
+    if (form.variant === "check") return ["--check"];
+    // The installation a person confirmed after reading the plan (licences accepted on their behalf, as listed).
+    if (form.variant === "install") {
+      if (!/^[0-9a-f]{64}$/.test(form.planHash ?? ""))
+        return invalid("Tools are installed only from the plan a finished check printed.");
+      return ["--yes", `--plan-hash=${form.planHash ?? ""}`];
+    }
+    return invalid("Setup shows its plan first (check), then installs it after a confirmation.");
+  }
   const ticket = TicketKeySchema.safeParse(form.ticket);
   if (!ticket.success) return invalid("The ticket is a Jira key like SHOP-482.");
   const args: string[] = [ticket.data];
@@ -168,6 +192,41 @@ export function jobArgs(command: JobCommand, form: JobForm): string[] {
     args.push(`--cases=${form.cases}`);
   }
   return args;
+}
+
+/**
+ * The hash of the tools plan a finished `qj setup --check` job of the project printed (REQ-WEB-13/AC6), so an
+ * installation is bound to the plan the person read: setup then installs nothing if the plan changed.
+ *
+ * @param qjHome - The QAJitsu home.
+ * @param slug - The project.
+ * @param id - The check job's id, as the Install form sends it.
+ * @returns the hash, or why that job is not a plan to install from
+ */
+export async function setupPlanHash(
+  qjHome: string,
+  slug: string,
+  id: string,
+): Promise<{ readonly ok: true; readonly hash: string } | { readonly ok: false; readonly reason: string }> {
+  const refused = { ok: false, reason: "Install from the page of a tools check that ended well." } as const;
+  let paths: JobPaths;
+  try {
+    paths = jobPaths(qjHome, slug, id);
+  } catch {
+    return refused;
+  }
+  const stored = (await readJobs(qjHome)).find((j) => j.project === slug && j.id === id);
+  const job = stored?.job;
+  if (
+    stored?.problem !== undefined ||
+    job?.command !== "setup" ||
+    job.args.join(" ") !== "--check" ||
+    stored?.state?.end?.code !== 0
+  )
+    return refused;
+  const output = await readFile(paths.output, "utf8").catch(() => "");
+  const hash = [...output.matchAll(/^Plan hash: ([0-9a-f]{64})$/gm)].at(-1)?.[1];
+  return hash === undefined ? refused : { ok: true, hash };
 }
 
 /** A job with what the console can tell about its process. */
@@ -292,7 +351,9 @@ async function startNow(input: Parameters<typeof startJob>[0]): Promise<StartRes
       j.project === input.slug &&
       j.job?.command === input.command &&
       j.job.ticket === ticket &&
-      j.job.runId === runId,
+      j.job.runId === runId &&
+      // A project job (doctor, setup) is the same work only with the same options: a check may run beside a plan.
+      (ticket !== undefined || j.job.args.join("\0") === args.join("\0")),
   );
   if (same) return { ok: false, reason: `The same work already runs as job ${describe(same)}.` };
   if (input.runDir !== undefined)

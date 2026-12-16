@@ -232,6 +232,8 @@ After installing, every tool is smoke-tested; nothing that failed is reported re
 - `--ignore-check <check>`: do not stop on this precheck (`virtualisation`, `memory`, `disk`, `system image`;
   repeatable). It is still printed, marked as ignored. Meant for building an image on a machine without KVM for hosts
   that have it: with `virtualisation` ignored the smoke test does not check the emulator's acceleration.
+- `--plan-hash <sha256>`: install only if the plan is still the one `--check` printed as `Plan hash:` (the web
+  console's Install uses it); a changed plan installs nothing and exits `2`
 
 `.qa/toolchain.yaml` (per project) and `~/.qajitsu/toolchain.yaml` (per machine; the project wins key by key):
 `versions` (`java`, `android.platform`, `android.build_tools`, `appium`, `uiautomator2`, `xcuitest`, `xcode`),
@@ -1048,7 +1050,12 @@ services' and the hooks' logs, filtered by level, case and text, with each one d
 every step; a hold is not counted against the attempt's time, a cancel ends it, and no control changes a result. A
 run starts unpaused (a pause left from before is removed), a hold longer than 30 minutes stops the case (never PASSED),
 a held case is not healed, and the verdict names each held case with how long it was held. Only a console with
-buttons offers the controls. A job's state describes its process; results and statuses stay on the run's pages. Starting the
+buttons offers the controls. A project's page has a Health section (REQ-WEB-13/AC5, AC6): Check the project,
+Recommendations and Test connections run `qajitsu doctor`, `doctor --recommend` and `doctor --online` as jobs (the
+connection test refuses hosts outside the allowlist and production hosts as the CLI does), and Check tools runs
+`qajitsu setup --check`. Tools are installed only from the page of a finished tool check, after the person ticks that
+they read its plan: the install runs `setup --yes --plan-hash=<hash>` with the hash that check printed, so nothing is
+installed if the plan changed since. Steps that need sudo cannot ask for a password in a job. A job's state describes its process; results and statuses stay on the run's pages. Starting the
 same work twice, a run another process holds, or more jobs than the machine allows (two that drive a browser or a
 device, six in all by default) is refused with the reason, never queued.
 

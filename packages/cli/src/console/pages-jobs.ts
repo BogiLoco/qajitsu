@@ -113,7 +113,15 @@ export function jobPage(
           job.liveness === "not-responding" ? `<input type="hidden" name="confirm" value="1">` : ""
         }<button type="submit">Cancel</button></form>`
       : "";
-  const body = `<table>${rows}</table>${
+  // REQ-WEB-13/AC6: after a tools plan (setup --check) that ended well, installing exactly that plan, confirmed.
+  const install =
+    csrf !== undefined &&
+    job.job?.command === "setup" &&
+    job.job.args.join(" ") === "--check" &&
+    job.state?.end?.code === 0
+      ? `<section class="question"><h2>Install</h2><form method="post" action="/p/${seg(job.project)}/jobs"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="command" value="setup"><input type="hidden" name="variant" value="install"><input type="hidden" name="plan" value="${esc(job.id)}"><label><input type="checkbox" name="confirm" value="1" required> I read the plan below: install these tools and accept the licences it lists</label> <button type="submit">Install these tools</button></form><p class="muted">Steps that need administrator rights (sudo) cannot ask for a password here and fail with what to run in a terminal; on a machine with password-less sudo they run as root. Nothing is installed if the plan changed since this check.</p></section>`
+      : "";
+  const body = `<table>${rows}</table>${install}${
     answerSent ? `<p class="muted">Answer sent; the job takes it within a second.</p>` : ""
   }${csrf === undefined || question === undefined ? "" : questionSection(job, question, csrf)}${cancel}${results}<h2>Output</h2>${
     scan === "unscanned"
@@ -177,4 +185,15 @@ export function manualSection(
     })
     .join("");
   return `<section class="question"><h2>Waiting for a person</h2><ul>${items}</ul></section>`;
+}
+
+/**
+ * A project's health (REQ-WEB-13/AC2+AC5+AC6): `qj doctor`, its recommendations, the connection test (`--online`) and
+ * the plan of the tools `qj setup` would install, each as a job. Installing comes only from a setup plan's page.
+ */
+export function healthForms(slug: string, csrf: string): string {
+  const action = `/p/${seg(slug)}/jobs`;
+  const form = (command: string, variant: string, label: string) =>
+    `<form method="post" action="${action}"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="command" value="${command}"><input type="hidden" name="variant" value="${variant}"><button type="submit">${esc(label)}</button></form>`;
+  return `<section><h2>Health</h2>${form("doctor", "", "Check the project")}${form("doctor", "recommend", "Recommendations")}${form("doctor", "online", "Test connections")}${form("setup", "check", "Check tools")}<p class="muted">Each runs as the matching qj command. Installing tools is offered on the page of a tools check, after its plan.</p></section>`;
 }

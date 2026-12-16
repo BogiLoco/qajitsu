@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { ToolchainFile } from "./config.js";
@@ -74,6 +75,11 @@ export interface SetupOptions extends PlanOptions {
    * for hosts that have it). They are still reported, marked as ignored.
    */
   readonly ignoreChecks?: readonly string[];
+  /**
+   * The {@link planHash} of the plan a person read (`qj setup --check`). When the plan now differs, setup stops
+   * before changing anything (REQ-WEB-13/AC6).
+   */
+  readonly planHash?: string;
 }
 
 /** Inputs of {@link runSetup}. */
@@ -366,6 +372,14 @@ export async function runSetup(input: SetupInput): Promise<SetupReport> {
   const { steps, prechecks, detected } = await planToolchain(input);
   const changing = changingSteps(steps);
   if (input.options.check === true) return { steps, prechecks, results: [], licences: [] };
+  if (input.options.planHash !== undefined && input.options.planHash !== planHash(steps))
+    return {
+      steps,
+      prechecks,
+      results: [],
+      licences: [],
+      stopped: "The plan changed since it was read; nothing was installed. Check the tools again.",
+    };
   const ignored = new Set(input.options.ignoreChecks ?? []);
   const blocking = prechecks.filter(
     (p) => !p.ok && !ignored.has(p.name) && p.tools.some((t) => changing.some((s) => s.tool === t)),
@@ -466,6 +480,26 @@ export async function runSetup(input: SetupInput): Promise<SetupReport> {
 export function setupExitCode(report: SetupReport): number {
   if (report.stopped !== undefined) return 2;
   return report.results.every((r) => r.status === "ready") ? 0 : 1;
+}
+
+/**
+ * SHA-256 of a setup plan: what each step installs, from where, under which licence and where to. It binds an
+ * installation to the plan a person read (`qj setup --check` prints it; `qj setup --yes --plan-hash` checks it).
+ *
+ * @param steps the plan's steps
+ * @returns the hash, 64 hex characters
+ */
+export function planHash(steps: readonly PlanStep[]): string {
+  const canonical = steps.map((s) => [
+    s.tool,
+    s.action,
+    s.version,
+    s.source,
+    s.licence,
+    [...s.parts],
+    s.path ?? null,
+  ]);
+  return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
 }
 
 /** Every tool id, for `--only` and `--skip` validation. */
