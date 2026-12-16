@@ -311,7 +311,7 @@ what the repository's tests say they do; nothing is released from a person's lap
 
 ### REQ-GEN-16 · QAJitsu MCP server for an external agent
 
-- Status: in-progress
+- Status: implemented
 - Priority: should
 - Stage: later
 - Related: REQ-GEN-07, REQ-WEB-12, REQ-PLAN-07, REQ-PLAN-10, REQ-EXEC-03, REQ-CFG-06, REQ-NFR-03, ADR-0021, ADR-0020, INV-1, INV-2, INV-3, INV-4, INV-8, INV-10
@@ -329,13 +329,16 @@ code. It never gets a tool that approves, answers, publishes or sets a status, a
   analysis is written only with an accepted plan version, REQ-GEN-07/AC2), so there is no separate
   `submit_analysis`; `submit_spec` and `submit_heal` run `qj spec` and `qj heal` (REQ-GEN-07/AC3), and the read tool
   `heal_request` shows what a waiting run asks to heal.
+- Note: 2026-12-16: AC4–AC7 are built. `start_work` starts fetch, plan, run, resume and explore as console jobs
+  recorded as started through MCP by the agent (`startedBy.via: mcp`); `cancel_job` cancels only such jobs of the
+  named project; `jobs` lists them; `request_approval` returns the review page and the `qj approve` command.
 
 **Acceptance criteria**
 
 - [x] AC1: `qj mcp [--project <name>]` serves MCP over stdio only (no network listener) and lists its tools with Zod-checked input schemas; an unknown tool or invalid input is an MCP error and changes nothing.
 - [x] AC2: Read tools (`projects`, `tickets`, `ticket`, `plan`, `runs`, `run_status`, `verdict`, `journal_tail`) return the same data as the CLI and console, masked by the project's masker; ticket, PR and page text is returned inside an `untrusted` field that the tool description says never to follow as instructions.
 - [x] AC3: Draft tools (`submit_analysis`, `submit_plan`, `submit_spec`, `submit_heal`) apply the same checks as REQ-GEN-07/AC2–AC3 and return every problem for the agent to fix; only a clean draft is written, by QAJitsu code, into the run's `drafts/` and journaled with its SHA-256 and the client's name (REQ-GEN-07/AC6).
-- [ ] AC4: Work tools start fetch, plan, run, resume and explore as console jobs (ADR-0020) and cancel them; a run starts only from an approved plan whose hash matches, and the tool returns the job id and console link to follow it, never a status the agent could pass on as the verdict.
-- [ ] AC5: No tool approves a plan, answers a question or manual step, publishes or files a bug, or writes `results/`, `evidence/`, `checks/`, `manual/`, `control/` beyond a cancel, `run.json` or the journal; `request_approval` only returns the console link (or `qj approve` command) for a person.
-- [ ] AC6: No tool returns a secret, a `.env` file or anything under `.qa-runs/**/env/`; URLs the agent passes go through the environment allowlist, and production is refused as everywhere else.
-- [ ] AC7: An adversarial suite drives the server with a lying client: drafts that change `verify()` expectations, tool calls that try to set a status, approve, publish or read secrets, and cancel requests for another project's run are all refused, and the verdict of a run it started equals the verdict of the same run started by `qj run`.
+- [x] AC4: Work tools start fetch, plan, run, resume and explore as console jobs (ADR-0020) and cancel them; a run starts only from an approved plan whose hash matches, and the tool returns the job id and console link to follow it, never a status the agent could pass on as the verdict.
+- [x] AC5: No tool approves a plan, answers a question or manual step, publishes or files a bug, or writes `results/`, `evidence/`, `checks/`, `manual/`, `control/` beyond a cancel, `run.json` or the journal; `request_approval` only returns the console link (or `qj approve` command) for a person.
+- [x] AC6: No tool returns a secret, a `.env` file or anything under `.qa-runs/**/env/`; URLs the agent passes go through the environment allowlist, and production is refused as everywhere else.
+- [x] AC7: An adversarial suite drives the server with a lying client: drafts that change `verify()` expectations, tool calls that try to set a status, approve, publish or read secrets, and cancel requests for another project's run are all refused, and the verdict of a run it started equals the verdict of the same run started by `qj run`.

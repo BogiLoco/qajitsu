@@ -85,6 +85,8 @@ export async function createDemoPipeline(
     transformSpec?: (caseId: string, code: string) => string;
     /** Runs after approval and the specs, right before `qj run` (e.g. to record a `qj env up` environment). */
     beforeRun?: (runDir: string) => Promise<void>;
+    /** The arguments of the run instead of `run <ticket>`, e.g. those a console job was started with. */
+    runArgs?: (runDir: string) => Promise<string[]>;
     /** Extra top-level lines of `.qa/qa.project.yaml`, e.g. an approval flow. */
     config?: readonly string[];
     /** Answers of the model approver when the approval flow has a model step. */
@@ -197,7 +199,7 @@ export async function createDemoPipeline(
       else await copyFile(specFixture(ticket, id), target);
     }
     await options.beforeRun?.(runDir);
-    return run(["run", ticket]);
+    return run(options.runArgs ? await options.runArgs(runDir) : ["run", ticket]);
   };
   const cleanup = async () => {
     await shop.close();

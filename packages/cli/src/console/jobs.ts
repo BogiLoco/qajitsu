@@ -591,6 +591,8 @@ export function startJob(input: {
   /** The project's folder, for the jobs that read files of the project (knowledge add). */
   readonly projectDir?: string;
   readonly user: string;
+  /** Who starts it: a person in the console (default) or an external agent through MCP. */
+  readonly via?: "console" | "mcp";
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly cwd: string;
   readonly now: () => Date;
@@ -664,7 +666,7 @@ async function startNow(input: Parameters<typeof startJob>[0]): Promise<StartRes
     args,
     ...(ticket === undefined ? {} : { ticket }),
     ...(runId === undefined ? {} : { runId }),
-    startedBy: { via: "console", user: input.user },
+    startedBy: { via: input.via ?? "console", user: input.user },
     startedAt: input.now().toISOString(),
     pid: 1,
   });
@@ -685,7 +687,12 @@ async function startNow(input: Parameters<typeof startJob>[0]): Promise<StartRes
         input.command,
         ...args,
       ],
-      { cwd: input.cwd, env: { ...input.env, QAJITSU_JOB_DIR: paths.dir }, logFd },
+      {
+        cwd: input.cwd,
+        // QAJITSU_JOB_VIA is set here only, never from a form: an agent's job reads its goal as data (REQ-GEN-16).
+        env: { ...input.env, QAJITSU_JOB_DIR: paths.dir, QAJITSU_JOB_VIA: input.via ?? "console" },
+        logFd,
+      },
     ).pid;
   } finally {
     closeSync(logFd);

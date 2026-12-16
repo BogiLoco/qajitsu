@@ -4,7 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDemoPipeline } from "../../../tests/support/cli-pipeline.js";
-import { createQajitsuMcpServer, DRAFT_TOOLS, READ_TOOLS } from "./server.js";
+import { createQajitsuMcpServer, DRAFT_TOOLS, READ_TOOLS, WORK_TOOLS } from "./server.js";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -16,7 +16,22 @@ const setup = async () => {
   const p = await createDemoPipeline();
   cleanups.push(p.cleanup);
   await p.run(["fetch", "DEMO-1"]);
-  const server = createQajitsuMcpServer({ env: {}, userHome: p.home });
+  /** What the work tools started: the CLI arguments of each job, and the signals sent. */
+  const spawned: (readonly string[])[] = [];
+  const killed: [number, string][] = [];
+  const server = createQajitsuMcpServer({
+    env: {},
+    userHome: p.home,
+    jobs: {
+      spawn: (_cmd, args) => {
+        spawned.push(args);
+        return { pid: 424242 };
+      },
+      processStart: () => Date.now(),
+      kill: (pid, signal) => killed.push([pid, signal]),
+      binPath: "/opt/qj/bin.js",
+    },
+  });
   const [a, b] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test-client", version: "1.0.0" });
   await Promise.all([server.connect(a), client.connect(b)]);
@@ -37,7 +52,7 @@ const setup = async () => {
       json: r.isError === true ? undefined : (JSON.parse(text) as unknown),
     };
   };
-  return { p, client, call };
+  return { p, client, call, spawned, killed };
 };
 
 const ANALYSIS = {
@@ -54,7 +69,7 @@ describe("QAJitsu MCP server (REQ-GEN-16)", () => {
   it("REQ-GEN-16/AC1: lists its read and draft tools, each with an input schema; nothing that approves, publishes or sets a status", async () => {
     const s = await setup();
     const { tools } = await s.client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual([...READ_TOOLS, ...DRAFT_TOOLS].sort());
+    expect(tools.map((t) => t.name).sort()).toEqual([...READ_TOOLS, ...DRAFT_TOOLS, ...WORK_TOOLS].sort());
     expect([...DRAFT_TOOLS].sort()).toEqual(["submit_heal", "submit_plan", "submit_spec"]);
     for (const t of tools) expect(t.inputSchema.type).toBe("object");
     expect(tools.map((t) => t.name).join(" ")).not.toMatch(/approve|publish|answer|bug|status_set|write/);
@@ -220,5 +235,126 @@ describe("QAJitsu MCP server (REQ-GEN-16)", () => {
     };
     expect(r.accepted).toBe(false);
     expect(r.output).toContain("not waiting for a heal");
+  }, 240_000);
+
+  it("REQ-GEN-16/AC4: start_work starts fetch and plan as console jobs recorded as the agent's, with the job id and no status", async () => {
+    const s = await setup();
+    const r = await s.call("start_work", { project: "demo", ticket: "DEMO-1", command: "plan" });
+    expect(r.isError).toBe(false);
+    const json = r.json as Record<string, unknown>;
+    expect(json).toMatchObject({ started: true, command: "plan", ticket: "DEMO-1" });
+    expect(String(json["job"])).toMatch(/^\d{8}-\d{6}-[a-z0-9]+$/);
+    expect(String(json["note"])).toMatch(/not a result/);
+    expect(r.text).not.toMatch(/PASSED|FAILED|"status"/);
+    expect(s.spawned[0]).toEqual(["/opt/qj/bin.js", "--project", "demo", "plan", "DEMO-1"]);
+    const listed = await s.call("jobs", { project: "demo" });
+    const jobs = listed.json as {
+      job: string;
+      startedBy: { via: string; user: string };
+      state: string;
+    }[];
+    expect(jobs[0]).toMatchObject({ job: json["job"], startedBy: { via: "mcp", user: "mcp:test-client" } });
+    // The same work twice is refused, as in the console.
+    const again = await s.call("start_work", { project: "demo", ticket: "DEMO-1", command: "plan" });
+    expect(again.isError).toBe(true);
+    expect(again.text).toMatch(/already runs/);
+  }, 240_000);
+
+  it("REQ-GEN-16/AC4 + INV-3: a run starts only from an approved plan whose hash matches", async () => {
+    const s = await setup();
+    const none = await s.call("start_work", { project: "demo", ticket: "DEMO-1", command: "run" });
+    expect(none.isError).toBe(true);
+    expect(none.text).toMatch(/no approved plan/i);
+    const plan = JSON.parse(
+      await readFile(new URL("../../../fixtures/plans/demo-1-draft.json", import.meta.url), "utf8"),
+    ) as Record<string, unknown>;
+    await s.call("submit_plan", { project: "demo", ticket: "DEMO-1", plan, analysis: ANALYSIS });
+    expect((await s.p.run(["approve", "DEMO-1", "--version", "1"])).exitCode).toBe(0);
+    const approved = join(s.p.runDir, "plan", "plan.approved.yaml");
+    const text = await readFile(approved, "utf8");
+    await writeFile(approved, `${text}\n# changed after approval\n`);
+    const tampered = await s.call("start_work", { project: "demo", ticket: "DEMO-1", command: "run" });
+    expect(tampered.isError).toBe(true);
+    expect(tampered.text).toMatch(/changed after approval/);
+    expect(s.spawned).toEqual([]);
+    await writeFile(approved, text);
+    const ok = await s.call("start_work", { project: "demo", ticket: "DEMO-1", command: "run" });
+    expect(ok.isError).toBe(false);
+    const runId = s.p.runDir.split("/").at(-1) ?? "";
+    expect(s.spawned[0]).toEqual(["/opt/qj/bin.js", "--project", "demo", "run", "DEMO-1", `--run=${runId}`]);
+  }, 240_000);
+
+  it("REQ-GEN-16/AC6: an environment outside the allowlist or marked production is refused before anything starts", async () => {
+    const s = await setup();
+    const outside = await s.call("start_work", {
+      project: "demo",
+      ticket: "DEMO-1",
+      command: "explore",
+      goal: "the cart",
+      env: "https://shop.example.com",
+    });
+    expect(outside.isError).toBe(true);
+    expect(outside.text).toMatch(/not in environments.allowlist/);
+    const local = await readFile(join(s.p.project, ".qa", "envs", "local.yaml"), "utf8");
+    await writeFile(join(s.p.project, ".qa", "envs", "prod.yaml"), `${local}production: true\n`);
+    const prod = await s.call("start_work", {
+      project: "demo",
+      ticket: "DEMO-1",
+      command: "explore",
+      goal: "the cart",
+      env: "prod",
+    });
+    expect(prod.isError).toBe(true);
+    expect(prod.text).toMatch(/Production environments are denied/);
+    // Fetch and plan reach no environment: one given is refused, not ignored.
+    expect(
+      (await s.call("start_work", { project: "demo", ticket: "DEMO-1", command: "fetch", env: "local" }))
+        .isError,
+    ).toBe(true);
+    expect(s.spawned).toEqual([]);
+  }, 240_000);
+
+  it("REQ-GEN-16/AC4+AC5: cancel_job asks the agent's run to stop through control/cancel.json and nothing else", async () => {
+    const s = await setup();
+    const plan = JSON.parse(
+      await readFile(new URL("../../../fixtures/plans/demo-1-draft.json", import.meta.url), "utf8"),
+    ) as Record<string, unknown>;
+    await s.call("submit_plan", { project: "demo", ticket: "DEMO-1", plan, analysis: ANALYSIS });
+    expect((await s.p.run(["approve", "DEMO-1", "--version", "1"])).exitCode).toBe(0);
+    const started = (await s.call("start_work", { project: "demo", ticket: "DEMO-1", command: "run" }))
+      .json as {
+      job: string;
+    };
+    const before = await readFile(join(s.p.runDir, "run.json"), "utf8");
+    const r = await s.call("cancel_job", { project: "demo", job: started.job });
+    expect(r.json).toMatchObject({ cancelled: true, how: "cancel-requested" });
+    expect(JSON.parse(await readFile(join(s.p.runDir, "control", "cancel.json"), "utf8"))).toMatchObject({
+      by: "mcp:test-client",
+    });
+    expect(await readFile(join(s.p.runDir, "run.json"), "utf8")).toBe(before);
+    expect(s.killed).toEqual([]);
+    // A job that is not the project's is not found.
+    expect((await s.call("cancel_job", { project: "other", job: started.job })).isError).toBe(true);
+  }, 240_000);
+
+  it("REQ-GEN-16/AC5: request_approval returns where a person approves and changes nothing", async () => {
+    const s = await setup();
+    const plan = JSON.parse(
+      await readFile(new URL("../../../fixtures/plans/demo-1-draft.json", import.meta.url), "utf8"),
+    ) as Record<string, unknown>;
+    await s.call("submit_plan", { project: "demo", ticket: "DEMO-1", plan, analysis: ANALYSIS });
+    const before = await readFile(join(s.p.runDir, "run.json"), "utf8");
+    const runId = s.p.runDir.split("/").at(-1) ?? "";
+    const r = (await s.call("request_approval", { project: "demo", ticket: "DEMO-1" })).json as Record<
+      string,
+      unknown
+    >;
+    expect(r).toMatchObject({
+      version: 1,
+      command: `qj --project demo approve DEMO-1 --run ${runId} --version 1`,
+    });
+    expect(String(r["note"])).toMatch(/cannot approve/);
+    expect(await readFile(join(s.p.runDir, "run.json"), "utf8")).toBe(before);
+    await expect(readFile(join(s.p.runDir, "plan", "plan.approved.yaml"), "utf8")).rejects.toThrow();
   }, 240_000);
 });

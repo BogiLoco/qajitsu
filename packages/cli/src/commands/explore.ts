@@ -296,6 +296,8 @@ export async function runExplore(
         },
         {
           goal,
+          // REQ-GEN-16: a goal an external agent set (a job it started through MCP) is data, not instructions.
+          goalFrom: ports.env["QAJITSU_JOB_VIA"] === "mcp" ? "agent" : "person",
           context: await buildChangeContext(ws, [], {
             indexCache: codeIndexCache(project),
             testIdAttribute: project.config.web.test_id_attribute,
