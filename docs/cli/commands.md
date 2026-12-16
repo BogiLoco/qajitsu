@@ -1055,7 +1055,13 @@ Recommendations and Test connections run `qajitsu doctor`, `doctor --recommend` 
 connection test refuses hosts outside the allowlist and production hosts as the CLI does), and Check tools runs
 `qajitsu setup --check`. Tools are installed only from the page of a finished tool check, after the person ticks that
 they read its plan: the install runs `setup --yes --plan-hash=<hash>` with the hash that check printed, so nothing is
-installed if the plan changed since. Steps that need sudo cannot ask for a password in a job. A job's state describes its process; results and statuses stay on the run's pages. Starting the
+installed if the plan changed since. Steps that need sudo cannot ask for a password in a job. A project's Secrets page
+(REQ-WEB-13/AC4) lists every `secret://` reference of its `.qa/` files with where it is used and whether it resolves
+(the console reads only the environment and `.env.local`, never a secret manager), and never shows a value. An `env`
+secret not set in the console's environment can be replaced: the value goes into the project's `.env.local`
+(atomically, mode 0600, its other lines kept), only when git ignores that file and it is not a link. A value is one line
+without a single quote (Compose, which also reads the file, would end it there), and variables that change how
+programs run (`PATH`, `NODE_*`, `LD_*`, `QAJITSU_*` and similar) are never written from the console. A job's state describes its process; results and statuses stay on the run's pages. Starting the
 same work twice, a run another process holds, or more jobs than the machine allows (two that drive a browser or a
 device, six in all by default) is refused with the reason, never queued.
 

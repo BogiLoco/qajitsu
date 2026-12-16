@@ -60,6 +60,8 @@ import { ticketStages } from "./stages.js";
 import { LIVE_JS, liveProgress, liveScreenshot } from "./live.js";
 import { livePage } from "./pages-live.js";
 import { projectMaskers } from "./project-masker.js";
+import { secretsPage } from "./pages-secrets.js";
+import { projectSecrets, replaceEnvSecret } from "./secrets.js";
 import { filterLog, readRunLog, runLogFiles } from "./logs.js";
 import { logsPage } from "./pages-logs.js";
 import { writeControlFile } from "../commands/cancel-request.js";
@@ -210,6 +212,8 @@ export async function startConsole(options: {
     /** How long a cancelled run or explore may take to stop before SIGTERM (60 s), then SIGKILL (15 s later). */
     readonly cancelGraceMs?: number;
   };
+  /** Whether git ignores a project's `.env.local` before a secret is written to it (replaced in tests). */
+  readonly secretsGitIgnored?: (projectDir: string) => Promise<boolean | undefined>;
 }): Promise<ConsoleServer> {
   const qjHome = qajitsuHome(options.env, options.userHome);
   const now = options.now ?? (() => new Date());
@@ -796,6 +800,34 @@ export async function startConsole(options: {
       await cancelFromForm(res, parts[1] ?? "", parts[2] ?? "", form);
       return;
     }
+    // REQ-WEB-13/AC4: /p/<slug>/secrets replaces an env secret's value in .env.local; never shown back.
+    if (parts.length === 3 && parts[0] === "p" && parts[2] === "secrets") {
+      const slug = parts[1] ?? "";
+      const back = `/p/${encodeURIComponent(slug)}/secrets`;
+      if (options.jobs === undefined || (await projectRoot(slug)) === undefined) {
+        send(res, 404, notFoundPage("Not found."));
+        return;
+      }
+      const result = await replaceEnvSecret({
+        env: options.env,
+        userHome: options.userHome,
+        slug,
+        ref: form.get("ref") ?? "",
+        value: form.get("value") ?? "",
+        ...(options.secretsGitIgnored ? { gitIgnored: options.secretsGitIgnored } : {}),
+      });
+      if (!result.ok) {
+        send(res, 400, actionPage("Replace", back, false, result.reason));
+        return;
+      }
+      maskFor.forget(slug);
+      res.writeHead(303, {
+        location: `${prefix}${back}?replaced=${encodeURIComponent(result.name)}`,
+        "cache-control": "no-store",
+      });
+      res.end();
+      return;
+    }
     // REQ-WEB-12/AC1: /p/<slug>/t/<ticket>/jobs starts work on a ticket as a job (ADR-0020).
     // REQ-WEB-13/AC2+AC5+AC6: /p/<slug>/jobs starts a project job: doctor, its recommendation, the connection test,
     // the setup plan, and the installation a person confirmed after reading that plan.
@@ -989,7 +1021,25 @@ export async function startConsole(options: {
         200,
         ticketsPage(slug, await consoleTickets(root)).replace(
           "</body>",
-          `${options.jobs === undefined ? "" : healthForms(slug, csrfOf(req) ?? "")}</body>`,
+          `<p><a href="/p/${encodeURIComponent(slug)}/secrets">Secrets</a></p>${options.jobs === undefined ? "" : healthForms(slug, csrfOf(req) ?? "")}</body>`,
+        ),
+      );
+      return;
+    }
+    // REQ-WEB-13/AC4: the project's secret references, whether they resolve, never a value.
+    if (t === "secrets" && parts.length === 3) {
+      const secrets = (await projectSecrets(options.env, options.userHome, slug)) ?? [];
+      const replaced = url.searchParams.get("replaced") ?? "";
+      // Masked like every project page: a value pasted into the configuration by mistake is not shown either.
+      const mask = await maskFor(slug);
+      send(
+        res,
+        200,
+        mask(
+          secretsPage(slug, secrets, {
+            csrf: options.jobs === undefined ? undefined : (csrfOf(req) ?? ""),
+            replaced: /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(replaced) ? replaced : undefined,
+          }),
         ),
       );
       return;
