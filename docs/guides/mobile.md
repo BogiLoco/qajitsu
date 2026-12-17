@@ -117,7 +117,8 @@ App binaries come from CI for exactly the analysed commit (REQ-ENV-06/AC1): the 
 Actions run or GitLab pipeline of that SHA with the named artifact (GitLab: job name). Downloads go to the
 run's `env/app/`, which cleanup removes.
 
-When you have only a test build and no access to the app's code (REQ-EXEC-23), point `app` at a local file, at a
+When you have only a test build and no access to the app's code (REQ-EXEC-23), set `code: { access: none }` and point
+`app` at a local file (`qj doctor` checks that it is there), at a
 download (its host must be in `environments.allowlist`, and its SHA-256 must match `sha256` or the mobile cases are
 BLOCKED with both values), or at the app already installed on the device (`source: installed`). The run records the
 app id, where it came from, its SHA-256 and, when the SDK's `aapt2` (or `adb` for an installed app) can read it, its

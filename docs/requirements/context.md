@@ -164,6 +164,7 @@ Some companies will not share source code. The project chooses how much of the c
 - [x] AC2: With `metadata` or `none`, no repository content is fetched, cached or sent to any model; a test on the fetch layer proves it.
 - [x] AC3: Features that need code (diff coverage, fix verification REQ-VER-11, mutation check REQ-VER-14) are switched off with a clear message instead of failing silently.
 - [x] AC4: The access level is recorded in `run.json` and shown in the report header.
+- [x] AC5: In a project without application repositories, `qj fetch` that finds no change names the setting for black-box testing (`code: { access: none }`) and how to add a repository, not `--pr`, `--mr` or `--ref`, which cannot work there.
 
 ### REQ-CTX-11 · Context fragments
 
