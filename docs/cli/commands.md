@@ -1054,9 +1054,11 @@ you make one (ADR-0020).
 
 A ticket's page starts work (REQ-WEB-12, ADR-0020): fetch (with a `repo=ref` or a pull or merge request), plan, run
 (with an environment) and resume, each as the matching `qajitsu` command in the background, under the person who
-started the console. Every page lists the jobs that run and the latest that ended; a job's page shows its command, its
-state in words ("running", "waiting for you", "ended (exit 0)", "failed (exit 3)", "interrupted") and its log, masked
-again for display. A running job's page has a Cancel button: a run, resume or explore is asked to stop through its run's
+started the console. Every page lists the jobs that run and the latest that ended, a running run with a link to its
+live view; a job's page shows its command, its state in words ("running", "waiting for you", "ended (exit 0)", "failed
+(exit 3)", "interrupted") and its log, masked again for display. A run or resume whose process died (after a crash or a
+restart of the machine) shows as interrupted with a Resume button, which starts `qajitsu resume` on that run as a new
+job. A running job's page has a Cancel button: a run, resume or explore is asked to stop through its run's
 `control/cancel.json` (its cases end cancelled, nothing is published; see `qajitsu cancel`) and its process group gets
 SIGTERM if it still runs after 60 seconds, SIGKILL 15 seconds later; fetch, plan, publish and bug are stopped with
 SIGTERM at once. Only a job alive by its own pid and start time is signalled; one that does not respond asks first.
@@ -1125,8 +1127,11 @@ services' and the hooks' logs, filtered by level, case and text, with each one d
 (never inside one), Next step lets exactly one step or case through, Resume goes on, and a pace waits between them. They are written to the run's `control/step.json`, which the run reads before
 every step; a hold is not counted against the attempt's time, a cancel ends it, and no control changes a result. A
 run starts unpaused (a pause left from before is removed), a hold longer than 30 minutes stops the case (never PASSED),
-a held case is not healed, and the verdict names each held case with how long it was held. Only a console with
-buttons offers the controls. A project's page has a Health section (REQ-WEB-13/AC5, AC6): Check the project,
+a held case is not healed, and the verdict names each held case with how long it was held. A running exploratory
+session's page has the same controls for its actions (Pause, Next action, Resume, a pace): the session reads them
+before every action, starts unpaused, adds the time it was held back to its time box (at most 30 minutes over the whole session, so pausing never keeps
+a session and its browser and environment much past its box), and ends as cancelled when a
+pause is left longer than 30 minutes. Only a console with buttons offers the controls. A project's page has a Health section (REQ-WEB-13/AC5, AC6): Check the project,
 Recommendations and Test connections run `qajitsu doctor`, `doctor --recommend` and `doctor --online` as jobs (the
 connection test refuses hosts outside the allowlist and production hosts as the CLI does), and Check tools runs
 `qajitsu setup --check`. Tools are installed only from the page of a finished tool check, after the person ticks that

@@ -1,4 +1,4 @@
-import { appendFile, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -32,6 +32,12 @@ const setup = async () => {
     env: { DEMO_USER_PASSWORD: PASSWORD },
     userHome: p.home,
     token: "fictional-explore-token-0123456789abcd",
+    // A console with buttons (REQ-WEB-05/AC7 step controls need them).
+    actions: {
+      approve: () => Promise.resolve({ ok: false, output: "" }),
+      revise: () => Promise.resolve({ ok: false, output: "" }),
+      edit: () => Promise.resolve({ ok: false, output: "" }),
+    },
     jobs: {
       user: "qa-lead",
       spawn: (_cmd, args) => {
@@ -118,6 +124,58 @@ describe("exploratory sessions in the console (REQ-WEB-14)", () => {
       expect(refused.status).toBe(409);
     }
     expect(s.spawned).toHaveLength(1);
+  }, 300_000);
+
+  it("REQ-WEB-05/AC7: a running session's page pauses it, lets one action through and sets a pace; the controls lead back to it", async () => {
+    const s = await setup();
+    const journal = join(s.p.runDir, "journal", "events.jsonl");
+    await appendFile(
+      journal,
+      `${JSON.stringify(ev("2026-12-16T10:00:00.000Z", "explore.start", { session: "S01", goal: "checkout" }))}\n`,
+    );
+    const running = await s.text(`${s.base}/explore/S01`);
+    expect(running).toContain("<h2>Actions</h2>");
+    expect(running).toContain("Running. Pace: 0 ms.");
+    expect(running).toMatch(
+      new RegExp(
+        `action="[^"]*${s.base}/step"><input type="hidden" name="csrf" value="[^"]+"><input type="hidden" name="session" value="S01"><input type="hidden" name="action" value="pause"><button type="submit">Pause</button>`,
+      ),
+    );
+    const step = (fields: [string, string][]) =>
+      s.post(`${s.base}/step`, [["csrf", s.csrf], ["session", "S01"], ...fields]);
+    const paused = await step([["action", "pause"]]);
+    expect(paused.status).toBe(303);
+    expect(paused.headers.get("location")).toMatch(new RegExp(`${s.base}/explore/S01$`));
+    expect(await step([["action", "next"]])).toHaveProperty("status", 303);
+    expect(
+      await step([
+        ["action", "pace"],
+        ["pace", "1000"],
+      ]),
+    ).toHaveProperty("status", 303);
+    expect(JSON.parse(await readFile(join(s.p.runDir, "control", "step.json"), "utf8"))).toMatchObject({
+      paused: true,
+      next: 1,
+      paceMs: 1000,
+      by: "qa-lead",
+    });
+    const held = await s.text(`${s.base}/explore/S01`);
+    expect(held).toContain("Paused. Pace: 1000 ms.");
+    expect(held).toContain(">Next action</button>");
+    expect(held).toContain(">Resume</button>");
+    // A session id that is not one leads back to the run's live view, never elsewhere.
+    const odd = await s.post(`${s.base}/step`, [
+      ["csrf", s.csrf],
+      ["session", "../../x"],
+      ["action", "resume"],
+    ]);
+    expect(odd.headers.get("location")).toMatch(new RegExp(`${s.base}/live$`));
+    // An ended session has no controls.
+    await appendFile(
+      journal,
+      `${JSON.stringify(ev("2026-12-16T10:05:00.000Z", "explore.end", { session: "S01", endReason: "finished" }))}\n`,
+    );
+    expect(await s.text(`${s.base}/explore/S01`)).not.toContain("<h2>Actions</h2>");
   }, 300_000);
 
   it("REQ-WEB-14/AC2+AC3+AC4: a running session shows its latest screenshot, current action and observations; once ended an observation is proposed as a case", async () => {

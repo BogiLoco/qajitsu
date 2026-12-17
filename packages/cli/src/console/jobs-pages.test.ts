@@ -111,6 +111,43 @@ describe("console jobs: pages (REQ-WEB-12)", () => {
     expect(s.spawned).toHaveLength(1);
   }, 240_000);
 
+  it("REQ-WEB-12/AC2+AC4: the tray on every page lists the job with a link to its run's live view; a job whose process died offers to resume its run", async () => {
+    const s = await setup();
+    const RUN = "20261003-1046-aaaa";
+    const csrf = await s.csrfFrom("/p/demo/t/DEMO-1");
+    const location =
+      (await s.post("/p/demo/t/DEMO-1/jobs", { csrf, command: "run", run: RUN })).headers.get("location") ??
+      "";
+    const id = location.split("/").at(-1) ?? "";
+    for (const path of ["/", "/p/demo", "/p/demo/t/DEMO-1"]) {
+      const html = await (await s.get(path)).text();
+      expect(html).toContain(
+        '<aside class="jobs"><strong>Jobs</strong> <span class="muted">(1 running)</span>',
+      );
+      expect(html).toMatch(new RegExp(`href="[^"]*/jobs/demo/${id}">demo: run DEMO-1</a>`));
+      expect(html).toMatch(new RegExp(`href="[^"]*/p/demo/t/DEMO-1/r/${RUN}/live">live</a>`));
+    }
+    // A running job offers no resume.
+    expect(await (await s.get(`/jobs/demo/${id}`)).text()).not.toContain('value="resume"');
+    const record = JSON.parse(await readFile(jobPaths(s.qjHome, "demo", id).record, "utf8")) as {
+      pid: number;
+    };
+    s.alive.delete(record.pid);
+    const dead = await (await s.get(`/jobs/demo/${id}`)).text();
+    expect(dead).toContain("interrupted");
+    expect(dead).toMatch(
+      new RegExp(
+        `action="[^"]*/p/demo/t/DEMO-1/jobs"><input type="hidden" name="csrf" value="[^"]+"><input type="hidden" name="command" value="resume"><input type="hidden" name="run" value="${RUN}"><button type="submit">Resume</button>`,
+      ),
+    );
+    // The tray no longer links the live view of a job that is gone.
+    expect(await (await s.get("/p/demo")).text()).not.toMatch(/r\/20261003-1046-aaaa\/live">live/);
+    // Resume starts qj resume on the same run, as a new job.
+    const resumed = await s.post("/p/demo/t/DEMO-1/jobs", { csrf, command: "resume", run: RUN });
+    expect(resumed.status).toBe(303);
+    expect(s.spawned.at(-1)?.args.slice(-3)).toEqual(["resume", "DEMO-1", `--run=${RUN}`]);
+  }, 120_000);
+
   it("REQ-WEB-12/AC7 + INV-1: an ended job shows its exit code, never a test status; a failed one says it failed", async () => {
     const s = await setup();
     const csrf = await s.csrfFrom("/p/demo/t/DEMO-1");

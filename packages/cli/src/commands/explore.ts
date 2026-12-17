@@ -1,6 +1,6 @@
 import { assertLedgerTrusted } from "../budget-admission.js";
 import { httpCredentialsFor } from "../http-auth.js";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { runUsage, saveRunUsage } from "../run-usage.js";
 import { createLocalEvidenceStore } from "@qajitsu/adapter-evidence-local";
 import { createRemoteEnvProvider, loginAccounts } from "@qajitsu/adapter-env-remote";
@@ -28,6 +28,8 @@ import { createMasker } from "@qajitsu/steps";
 import type { RuntimePorts } from "../adapters.js";
 import { codeIndexCache, openSession, type ModelPorts, type RunSession } from "../session.js";
 import { watchCancel } from "./cancel-watch.js";
+import { startSessionClock } from "./explore-clock.js";
+import { controlStepPause, MAX_HOLD_MS } from "./step-control.js";
 import { printable } from "./cli-terminal.js";
 import { checkOption, checklistLine, sessionClaims } from "./explore-checklist.js";
 import { createExploreTools } from "./explore-tools.js";
@@ -175,6 +177,11 @@ export async function runExplore(
     await mkdir(dir, { recursive: true });
     const store = createLocalEvidenceStore(ws.path("explore", id, "evidence"));
     const startedAt = ports.now().toISOString();
+    // REQ-WEB-05/AC7: a pause left from before this session (a run, a person who left) holds nothing, and it is cleared
+    // before the session is announced, so a pause pressed on its page from then on is kept. A linked control folder
+    // is not touched (the console never writes through one either).
+    const controlDir = await lstat(ws.path("control")).catch(() => undefined);
+    if (controlDir?.isDirectory() === true) await rm(ws.path("control", "step.json"), { force: true });
     events.emit("explore", SYSTEM, "explore.start", {
       session: id,
       goal,
@@ -253,20 +260,12 @@ export async function runExplore(
         if (line !== undefined) io.write(`${printable(masker.maskText(line))}\n`);
       },
     };
-    const recorder = createExploreTools({
-      driver: await browser.driver(),
-      store,
-      mask: (t) => masker.maskText(t),
-      events: watched,
-      maxSteps,
-      accounts,
-      now: ports.now,
-    });
-    // REQ-EXEC-15/AC5: the time box is a timer in code, not a request to the model.
     const timeBox = new AbortController();
-    const timer = setTimeout(() => {
+    // REQ-EXEC-15/AC5 + REQ-WEB-05/AC7: the time box waits while a person holds the session, at most MAX_HOLD_MS over
+    // the whole session, so no pause pattern keeps the browser, environment and accounts beyond box plus that.
+    const clock = startSessionClock(minutes * 60_000, MAX_HOLD_MS, () => {
       timeBox.abort();
-    }, minutes * 60_000);
+    });
     // REQ-WEB-12/AC4 (ADR-0020): a person's control/cancel.json stops the session like its time box, and says so.
     const cancelWatch = watchCancel(ws, session.events, ports.now);
     cancelWatch.cancel.signal.addEventListener(
@@ -276,6 +275,41 @@ export async function runExplore(
       },
       { once: true },
     );
+    // REQ-WEB-05/AC7: the run's step controls (control/step.json, set from the console) hold the session before its
+    // next action, let one action through, or wait between actions. A pause left longer than the hold limit stops it.
+    // Set from the step controls when a pause was left longer than the hold limit.
+    const held = { leftPaused: false };
+    const aborted = (): boolean => timeBox.signal.aborted;
+    const stepControls = controlStepPause(ws.dir, {
+      events: session.events,
+      signal: timeBox.signal,
+      onHoldStart: () => {
+        clock.holdStarted();
+      },
+      onHold: (_caseId, heldMs) => {
+        clock.holdEnded(heldMs);
+      },
+    });
+    const beforeAction = async (id: string, action: string): Promise<"continue" | "stop"> => {
+      if (aborted()) return "stop";
+      const go = await stepControls({ caseId: "explore", stepId: id, action, expected: "" });
+      if (go === "stop" && !aborted()) {
+        held.leftPaused = true;
+        timeBox.abort();
+      }
+      return go;
+    };
+    const recorder = createExploreTools({
+      beforeAction,
+      driver: await browser.driver(),
+      store,
+      mask: (t) => masker.maskText(t),
+      events: watched,
+      maxSteps,
+      accounts,
+      now: ports.now,
+    });
+    // REQ-EXEC-15/AC5: the time box is a timer in code, not a request to the model.
     let endReason: ExploreSession["endReason"] = "finished";
     let summary = "";
     let report: ExplorerReport | undefined;
@@ -317,10 +351,10 @@ export async function runExplore(
       report = result;
       summary = masker.maskText(result.summary);
       if (recorder.exhausted()) endReason = "step-budget";
-      if (cancelWatch.cancel.signal.aborted) endReason = "cancelled";
+      if (cancelWatch.cancel.signal.aborted || held.leftPaused) endReason = "cancelled";
       await saveRunUsage(ws, usage);
     } catch (e) {
-      if (cancelWatch.cancel.signal.aborted) endReason = "cancelled";
+      if (cancelWatch.cancel.signal.aborted || held.leftPaused) endReason = "cancelled";
       else if (timeBox.signal.aborted) endReason = "time-box";
       else if (recorder.exhausted()) endReason = "step-budget";
       else {
@@ -330,7 +364,7 @@ export async function runExplore(
           .slice(0, 2000);
       }
     } finally {
-      clearTimeout(timer);
+      clock.stop();
       await cancelWatch.settle();
     }
     // Session recordings, written by the trusted parent with hashes in the manifest (REQ-EXEC-15/AC2).

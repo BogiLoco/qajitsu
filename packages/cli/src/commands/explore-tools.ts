@@ -68,6 +68,11 @@ export function createExploreTools(ctx: {
   readonly maxSteps: number;
   readonly accounts: readonly string[];
   readonly now: () => Date;
+  /**
+   * Asked before every action (REQ-WEB-05/AC7): the session's step controls hold here (pause, next step, pace);
+   * "stop" ends the session instead of acting.
+   */
+  readonly beforeAction?: ((id: string, action: string) => Promise<"continue" | "stop">) | undefined;
 }): ExploreRecorder {
   const actions: ExploreAction[] = [];
   const observations: Observation[] = [];
@@ -97,6 +102,8 @@ export function createExploreTools(ctx: {
       return "STEP BUDGET USED: stop exploring now and answer with the JSON answer: the checklist, findings and summary.";
     }
     const id = `A${String(actions.length + 1).padStart(2, "0")}`;
+    if (ctx.beforeAction !== undefined && (await ctx.beforeAction(id, action)) === "stop")
+      return "STOPPED: the session was stopped; do not act any more and answer with the JSON answer now.";
     let error: string | undefined;
     try {
       await perform();

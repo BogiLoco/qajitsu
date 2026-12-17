@@ -295,6 +295,54 @@ describe("qajitsu explore (REQ-EXEC-15)", () => {
     );
   }, 120_000);
 
+  it("REQ-WEB-05/AC7: the console's step controls hold a session before its next action, let one through, and a cancel still ends it", async () => {
+    const { run, runDir } = await pipeline();
+    const journal = join(runDir, "journal", "events.jsonl");
+    const control = join(runDir, "control");
+    // A pause left from before the session holds nothing.
+    await mkdir(control, { recursive: true });
+    await writeFile(join(control, "step.json"), JSON.stringify({ paused: true, next: 0, paceMs: 0 }), {
+      mode: 0o600,
+    });
+    const count = async (text: string): Promise<number> =>
+      (await readFile(journal, "utf8").catch(() => "")).split(text).length - 1;
+    const until = async (text: string, n = 1): Promise<void> => {
+      for (let i = 0; i < 1200 && (await count(text)) < n; i += 1)
+        await new Promise((r) => setTimeout(r, 50));
+      expect(await count(text)).toBeGreaterThanOrEqual(n);
+    };
+    const set = (value: object) =>
+      writeFile(join(control, "step.json"), JSON.stringify({ ...value, by: "qa-lead" }), { mode: 0o600 });
+    const looping: Turn[] = [{ tools: [{ name: "explore_goto", input: { path: "/app/products" } }] }];
+    const session = run(
+      ["explore", "DEMO-4", "--goal", "Wander", "--time-box", "10", "--max-steps", "1000"],
+      {
+        script: looping,
+      },
+    );
+    await until('"event":"explore.action"');
+    await set({ paused: true, next: 0, paceMs: 0 });
+    await until('"event":"step.paused"');
+    const held = await count('"event":"explore.action"');
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(await count('"event":"explore.action"')).toBe(held);
+    // Next step lets exactly one action through, then the session holds again.
+    await set({ paused: true, next: 1, paceMs: 0 });
+    await until('"event":"explore.action"', held + 1);
+    await until('"event":"step.paused"', 2);
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(await count('"event":"explore.action"')).toBe(held + 1);
+    // A cancel ends a held session at once; it says it was cancelled.
+    await writeFile(
+      join(control, "cancel.json"),
+      JSON.stringify({ by: "qa-lead", at: new Date().toISOString() }),
+    );
+    const result = await session;
+    expect(result.exitCode, result.err).toBe(0);
+    expect((await sessionOf(runDir)).endReason).toBe("cancelled");
+    expect(await readFile(journal, "utf8")).toContain('"event":"step.next"');
+  }, 180_000);
+
   it("REQ-EXEC-15/AC4: an observation becomes a draft case in a new plan version, cited as its source; nothing runs before approval", async () => {
     const { run, runDir } = await pipeline("BUG_CHECKOUT_BUTTON_DISABLED");
     await run(["explore", "DEMO-4", "--goal", "Check checkout"], { script: CHECKOUT });

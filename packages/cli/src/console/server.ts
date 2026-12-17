@@ -1296,7 +1296,11 @@ export async function startConsole(options: {
       send(res, 404, notFoundPage("No such run."));
       return;
     }
-    const back = `/p/${encodeURIComponent(slug)}/t/${encodeURIComponent(ticket)}/r/${encodeURIComponent(runId)}/live`;
+    // From a session's page (REQ-WEB-05/AC7) the controls lead back to that session; the run's live view otherwise.
+    const session = form.get("session") ?? "";
+    const back = `/p/${encodeURIComponent(slug)}/t/${encodeURIComponent(ticket)}/r/${encodeURIComponent(runId)}/${
+      /^S\d{2,3}$/.test(session) ? `explore/${session}` : "live"
+    }`;
     const current = await readStepControl(runDir);
     const action = form.get("action");
     const pace = Number(form.get("pace") ?? "");
@@ -2256,6 +2260,8 @@ export async function startConsole(options: {
             runId,
             maskStrings(mask, live),
             options.jobs === undefined ? undefined : (csrfOf(req) ?? ""),
+            // REQ-WEB-05/AC7: a running session's step controls (its run's control/step.json).
+            options.actions === undefined || !live.running ? undefined : await readStepControl(runDir),
           ),
         ),
       );
