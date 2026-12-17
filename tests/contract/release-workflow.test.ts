@@ -244,6 +244,35 @@ describe("the release workflow (REQ-GEN-15/AC1+AC2)", () => {
     expect(config.fixed).toEqual([["@qajitsu/*"]]);
   });
 
+  it("REQ-GEN-15/AC1: every pending changeset names a package of the workspace, or the version pull request is never opened", () => {
+    // `changeset version` stops at the first unknown name, after the tests passed: `@qajitsu/runner-api` for
+    // `@qajitsu/adapter-runner-api` kept every release of 2026-12-17 from opening the version pull request.
+    const packageDirs = (dir: string): string[] =>
+      readdirSync(join(root, dir), { withFileTypes: true }).flatMap((e) =>
+        !e.isDirectory() || e.name === "node_modules"
+          ? []
+          : existsSync(join(root, dir, e.name, "package.json"))
+            ? [join(dir, e.name)]
+            : packageDirs(join(dir, e.name)),
+      );
+    const names = new Set(
+      packageDirs("packages").map(
+        (d) => (JSON.parse(readFileSync(join(root, d, "package.json"), "utf8")) as { name: string }).name,
+      ),
+    );
+    expect(names.has("@qajitsu/adapter-runner-api")).toBe(true);
+    const unknown = readdirSync(join(root, ".changeset"))
+      .filter((f) => f.endsWith(".md") && f !== "README.md")
+      .flatMap((f) => {
+        const front =
+          /^---\n([\s\S]*?)\n---/.exec(readFileSync(join(root, ".changeset", f), "utf8"))?.[1] ?? "";
+        return Object.keys((parse(front) as Record<string, unknown> | null) ?? {})
+          .filter((name) => !names.has(name))
+          .map((name) => `${f}: ${name}`);
+      });
+    expect(unknown).toEqual([]);
+  });
+
   it("REQ-GEN-15/AC2+AC3: publishing is guarded, from a clean build, after an inspection, by pnpm, then tagged", () => {
     const parts = (scripts["release"] ?? "").split("&&").map((s) => s.trim());
     expect(parts).toEqual([

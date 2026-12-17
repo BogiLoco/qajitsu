@@ -1,7 +1,7 @@
 ---
 "@qajitsu/steps": patch
-"@qajitsu/runner-api": patch
-"@qajitsu/runner-web": patch
+"@qajitsu/adapter-runner-api": patch
+"@qajitsu/adapter-runner-web": patch
 ---
 
 Mobile step and failure screenshots now black out the fields an account secret or a code was typed into (REQ-EXEC-67/AC4):
