@@ -1151,7 +1151,12 @@ hooks; credentials appear only as `secret://` references, replaced on the Secret
 health path and version path, only when runs may reach it, and shows the outcome, the deployed version and the time of
 the check. A profile is edited as its YAML with a diff, the schema check and a confirmation, like a settings section; a
 profile holding a value that looks like a secret is read-only, a new secret-like value is refused, and a production
-profile stays production from the console. A job's state describes its process; results and statuses stay on the run's pages. Starting the
+profile stays production from the console. When a profile is built locally, the page's Built locally section starts
+`qj env up <ticket> [--run <id>]` as a job held in the foreground (never `--detach`), shows each start as starting, up
+(with its address), stopped or BLOCKED with the reason and the logs `qj env up` named, links to the job's start-up
+output and the run's masked service logs, and offers Stop (cancels the job, which tears the environment down) and
+Restart (stops it, waits for it to end, then starts the same `qj env up` again); provided profiles offer only Check
+now. Starting, stopping and restarting need the tester role in the team console. A job's state describes its process; results and statuses stay on the run's pages. Starting the
 same work twice, a run another process holds, or more jobs than the machine allows (two that drive a browser or a
 device, six in all by default) is refused with the reason, never queued.
 

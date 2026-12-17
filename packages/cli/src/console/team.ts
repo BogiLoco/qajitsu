@@ -164,7 +164,7 @@ export function requiredRole(
   // Adding a project (`/add-project`) and anything outside /p/<slug> that changes something.
   if (parts[0] !== "p") {
     if (method !== "POST") return undefined;
-    if (parts[0] === "jobs" && parts[3] === "cancel" && parts[1] !== undefined)
+    if (parts[0] === "jobs" && (parts[3] === "cancel" || parts[3] === "restart") && parts[1] !== undefined)
       return { project: parts[1], role: "tester" };
     if (parts[0] === "jobs" && parts[3] === "answer" && parts[1] !== undefined)
       return { project: parts[1], role: "tester" };
@@ -183,6 +183,8 @@ export function requiredRole(
     if (command === "knowledge" && form?.get("variant") === "remove") return { project, role: "approver" };
     return { project, role: "tester" };
   }
+  // Starting a run's environment locally (REQ-WEB-06/AC3) is a tester's work, as a run is.
+  if (section === "local-env") return { project, role: "tester" };
   if (section === "settings" || section === "envs" || section === "secrets")
     return { project, role: "admin" };
   if (section === "t") {

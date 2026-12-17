@@ -85,6 +85,7 @@ import { detectedProjectPage, newProjectPage } from "./pages-add-project.js";
 import { secretsPage } from "./pages-secrets.js";
 import { settingsPage, settingsPreviewPage } from "./pages-settings.js";
 import { environmentsPage } from "./pages-environments.js";
+import { localEnvJobs } from "./local-env.js";
 import { agentActivity, readRunEvents } from "./agent-activity.js";
 import { agentActivityPage } from "./pages-agent-activity.js";
 import { exploreLive, exploreSessions, sessionScreenshot } from "./explore.js";
@@ -207,6 +208,7 @@ const TICKET_COMMANDS: readonly string[] = [
   "reproduce",
   "export",
   "baseline",
+  "env",
 ];
 
 /** The commands a project's page starts as jobs (REQ-WEB-13, REQ-WEB-15/AC1). */
@@ -300,6 +302,8 @@ export async function startConsole(options: {
     readonly kill?: (pid: number, signal: NodeJS.Signals) => void;
     /** How long a cancelled run or explore may take to stop before SIGTERM (60 s), then SIGKILL (15 s later). */
     readonly cancelGraceMs?: number;
+    /** How often a restart looks whether the stopped environment has ended (1 s). */
+    readonly restartPollMs?: number;
   };
   /** Whether git ignores a project's `.env.local` before a secret is written to it (replaced in tests). */
   readonly secretsGitIgnored?: (projectDir: string) => Promise<boolean | undefined>;
@@ -573,6 +577,8 @@ export async function startConsole(options: {
   };
 
   const cancelTimers = new Map<string, NodeJS.Timeout>();
+  /** Set by close(): no timer starts a job after the console is gone. */
+  let closed = false;
 
   /**
    * The run folder a run, resume or explore job holds: the job's run (or the ticket's latest) whose `run.lock` names
@@ -1103,6 +1109,100 @@ export async function startConsole(options: {
   };
 
   /**
+   * Restarts an environment built locally (REQ-WEB-06/AC3): its `env up` job is stopped as Ctrl+C stops it (SIGTERM;
+   * env up then stops its containers and processes), and once the job has ended the same `env up` starts again as a
+   * new job. Only a job alive by its own pid and start time is signalled; the wait is two minutes at most.
+   */
+  const restartFromForm = async (res: ServerResponse, slug: string, id: string): Promise<void> => {
+    jobsCache = undefined;
+    const job = JobIdSchema.safeParse(id).success
+      ? (await jobs()).find((j) => j.project === slug && j.id === id)
+      : undefined;
+    const back = `/p/${encodeURIComponent(slug)}/envs`;
+    const record = job?.job;
+    const jobOptions = options.jobs;
+    if (jobOptions === undefined || record?.command !== "env" || record.ticket === undefined) {
+      send(res, 404, notFoundPage("No such environment job."));
+      return;
+    }
+    if (job?.liveness !== "running" && job?.liveness !== "waiting") {
+      send(res, 409, actionPage("Restart", back, false, "The environment is not running; start it again."));
+      return;
+    }
+    const key = `restart:${slug}/${id}`;
+    // One restart at a time: a second click while the job is stopping starts nothing more.
+    if (cancelTimers.has(key) || closed) {
+      res.writeHead(303, {
+        location: `${prefix}${back}?restarting=${encodeURIComponent(id)}`,
+        "cache-control": "no-store",
+      });
+      res.end();
+      return;
+    }
+    const kill = jobOptions.kill ?? ((pid: number, signal: NodeJS.Signals) => process.kill(pid, signal));
+    if (record.pid > 1 && record.pid !== process.pid)
+      try {
+        kill(-record.pid, "SIGTERM");
+      } catch {
+        // Gone in between.
+      }
+    // Who restarts it is decided now, inside the request; the later start runs from a timer.
+    const user = who();
+    const ticket = record.ticket;
+    const runId = record.runId;
+    const root = await projectRoot(slug);
+    const since = Date.now();
+    const later = (): void => {
+      if (closed) return;
+      const old = cancelTimers.get(key);
+      if (old !== undefined) clearTimeout(old);
+      const timer = setTimeout(() => {
+        void (async () => {
+          jobsCache = undefined;
+          const current = (await jobs()).find((j) => j.project === slug && j.id === id);
+          if (current?.liveness === "running" || current?.liveness === "waiting") {
+            // Still stopping: wait on, two minutes at most (the stopped job then shows as running; Restart again).
+            if (Date.now() - since < 120_000) later();
+            else cancelTimers.delete(key);
+            return;
+          }
+          // A console that closed meanwhile starts nothing: an environment nobody watches is what AC3 avoids.
+          if (closed) return;
+          await startJob({
+            qjHome,
+            slug,
+            command: "env",
+            form: { ticket, run: runId, variant: "up" },
+            ...(root !== undefined && runId !== undefined ? { runDir: join(root, ticket, runId) } : {}),
+            user,
+            env: options.env,
+            cwd: options.userHome,
+            now,
+            random: Math.random,
+            ...(jobOptions.maxJobs === undefined ? {} : { maxJobs: jobOptions.maxJobs }),
+            ...(jobOptions.spawn ? { spawn: jobOptions.spawn } : {}),
+            ...(jobOptions.processStart ? { processStart: jobOptions.processStart } : {}),
+            ...(jobOptions.binPath ? { binPath: jobOptions.binPath } : {}),
+          });
+          jobsCache = undefined;
+        })()
+          .catch(() => undefined)
+          .finally(() => {
+            if (cancelTimers.get(key) === timer) cancelTimers.delete(key);
+          });
+      }, jobOptions.restartPollMs ?? 1_000);
+      timer.unref();
+      cancelTimers.set(key, timer);
+    };
+    later();
+    res.writeHead(303, {
+      location: `${prefix}${back}?restarting=${encodeURIComponent(id)}`,
+      "cache-control": "no-store",
+    });
+    res.end();
+  };
+
+  /**
    * Answers a job's question (REQ-WEB-12/AC6, ADR-0020): only the question the job waits on now, by its own pid and
    * start time, and only an answer that question offers; the reply is the person's, as if typed in the terminal.
    */
@@ -1376,6 +1476,33 @@ export async function startConsole(options: {
     // REQ-WEB-12/AC6: /jobs/<slug>/<id>/answer answers the question the job waits on (ADR-0020).
     if (parts.length === 4 && parts[0] === "jobs" && parts[3] === "answer") {
       await answerFromForm(res, parts[1] ?? "", parts[2] ?? "", form);
+      return;
+    }
+    // REQ-WEB-06/AC3: /jobs/<slug>/<id>/restart restarts an environment built locally.
+    if (parts.length === 4 && parts[0] === "jobs" && parts[3] === "restart") {
+      await restartFromForm(res, parts[1] ?? "", parts[2] ?? "");
+      return;
+    }
+    // REQ-WEB-06/AC3: /p/<slug>/local-env starts a run's environment locally (qj env up as a job).
+    if (parts.length === 3 && parts[0] === "p" && parts[2] === "local-env") {
+      const ticket = form.get("ticket")?.trim() ?? "";
+      if (!TicketKeySchema.safeParse(ticket).success) {
+        send(
+          res,
+          400,
+          actionPage(
+            "Start",
+            `/p/${encodeURIComponent(parts[1] ?? "")}/envs`,
+            false,
+            "The ticket is a Jira key like SHOP-482.",
+          ),
+        );
+        return;
+      }
+      const start = new URLSearchParams(form);
+      start.set("command", "env");
+      start.set("variant", "up");
+      await startFromForm(res, parts[1] ?? "", ticket, start);
       return;
     }
     // REQ-WEB-12/AC1+AC4: /jobs/<slug>/<id>/cancel stops a job (ADR-0020).
@@ -1867,6 +1994,32 @@ export async function startConsole(options: {
         return;
       }
       const mask = await maskFor(slug);
+      // REQ-WEB-06/AC3+AC4: the environments started locally from the console, with their service logs.
+      const root = await projectRoot(slug);
+      const local = await Promise.all(
+        (await localEnvJobs(qjHome, slug, await jobs())).map(async (j) => {
+          // A job without --run built the ticket's latest run.
+          const runId =
+            j.runId ??
+            (root === undefined || j.ticket === undefined
+              ? undefined
+              : // A run index that does not read leaves the job without a run, never fails the page.
+                (
+                  await readRunIndex(root, TicketKeySchema.parse(j.ticket)).catch(() => ({
+                    latest: undefined,
+                  }))
+                ).latest);
+          // REQ-WEB-06/AC4 + INV-8: what env up printed is masked as text, before it becomes HTML.
+          return {
+            ...maskStrings(mask, j),
+            runId,
+            logFiles:
+              root === undefined || j.ticket === undefined || runId === undefined
+                ? []
+                : await runLogFiles(join(root, j.ticket, runId)),
+          };
+        }),
+      );
       const checks = new Map(
         envs.environments.flatMap((e) => {
           const c = envChecks.get(`${slug}/${e.name}`);
@@ -1881,6 +2034,8 @@ export async function startConsole(options: {
             csrf: options.jobs === undefined ? undefined : (csrfOf(req) ?? ""),
             mask,
             checks,
+            local,
+            restarting: url.searchParams.get("restarting") ?? undefined,
           }),
         ),
       );
@@ -2275,6 +2430,7 @@ export async function startConsole(options: {
         : `${publicUrl.origin}${prefix}/`,
     port,
     close: async () => {
+      closed = true;
       for (const timer of cancelTimers.values()) clearTimeout(timer);
       for (const timer of streams) clearInterval(timer);
       streams.clear();

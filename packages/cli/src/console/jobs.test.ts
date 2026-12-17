@@ -281,6 +281,23 @@ describe("console jobs: workflows of a ticket and run (REQ-WEB-15)", () => {
       expect(() => jobArgs("feedback", { ticket: "DEMO-1", ...bad }), JSON.stringify(bad)).toThrow();
   });
 
+  it("REQ-WEB-06/AC3: a local environment starts as qj env up held by its job, never detached and with no other option", () => {
+    expect(jobArgs("env", { ticket: "DEMO-1", variant: "up" })).toEqual(["up", "DEMO-1"]);
+    expect(jobArgs("env", { ticket: "DEMO-1", variant: "up", run: RUN })).toEqual([
+      "up",
+      "DEMO-1",
+      `--run=${RUN}`,
+    ]);
+    for (const form of [
+      { ticket: "DEMO-1" },
+      { ticket: "DEMO-1", variant: "down" },
+      { ticket: "DEMO-1", variant: "up", env: "prod" },
+      { ticket: "DEMO-1", variant: "up", run: "../x" },
+      { ticket: "DEMO-1", variant: "up", goal: "--detach" },
+    ])
+      expect(() => jobArgs("env", form)).toThrow();
+  });
+
   it("REQ-WEB-14/AC3: an observation is reported as a bug through qj explore bug, never with --yes or a goal", () => {
     expect(
       jobArgs("explore", { ticket: "DEMO-1", variant: "bug", run: RUN, session: "S01", observation: "O2" }),
