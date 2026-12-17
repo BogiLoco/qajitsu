@@ -195,6 +195,14 @@ export async function discoverChanges(options: {
     }
   }
 
+  // REQ-CTX-10/AC5: --pr, --mr and --ref all need a configured repository.
+  if (appRepos.length === 0)
+    throw new ConfigError(
+      "CHANGE_NOT_FOUND",
+      `The project has no application repository, so there is no change of ${ticket.key} to look for. ` +
+        "To test without the code, set code: { access: none } in .qa/qa.project.yaml; to test a change, add the repository under code_hosts and repos.",
+      { ticket: ticket.key, tried, skippedLinks },
+    );
   throw new ConfigError(
     "CHANGE_NOT_FOUND",
     `No PR/MR or branch for ${ticket.key} was found (tried: ${tried.join(", ")}). ` +

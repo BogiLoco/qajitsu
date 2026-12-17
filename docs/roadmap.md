@@ -86,7 +86,7 @@ Author agent, `@qajitsu/steps`, the API runner, evidence, publish gates and the 
 <!-- prettier-ignore-start -->
 <!-- req-stage:3 -->
 - [REQ-CTX-06](requirements/context.md#req-ctx-06--test-repository-awareness) Test repository awareness (should, implemented, AC 5/5)
-- [REQ-CTX-10](requirements/context.md#req-ctx-10--code-access-levels) Code access levels (must, implemented, AC 4/4)
+- [REQ-CTX-10](requirements/context.md#req-ctx-10--code-access-levels) Code access levels (must, implemented, AC 5/5)
 - [REQ-ENV-01](requirements/environment.md#req-env-01--provided-environment) Provided environment (must, implemented, AC 3/3)
 - [REQ-ENV-02](requirements/environment.md#req-env-02--deployed-version-check) Deployed version check (should, implemented, AC 3/3)
 - [REQ-ENV-07](requirements/environment.md#req-env-07--default-environment-selection) Default environment selection (should, implemented, AC 3/3)
@@ -341,7 +341,7 @@ the evidence bundle as pipeline artifacts.
 - [REQ-EXEC-20](requirements/execution.md#req-exec-20--several-different-mobile-devices) Several different mobile devices (should, implemented, AC 5/5)
 - [REQ-EXEC-21](requirements/execution.md#req-exec-21--selectors-for-any-web-or-mobile-application) Selectors for any web or mobile application (must, implemented, AC 7/7)
 - [REQ-EXEC-22](requirements/execution.md#req-exec-22--snapshot-of-the-running-application-for-the-author-and-the-healer) Snapshot of the running application for the author and the healer (must, implemented, AC 10/10)
-- [REQ-EXEC-23](requirements/execution.md#req-exec-23--mobile-app-without-access-to-its-code) Mobile app without access to its code (should, implemented, AC 3/3)
+- [REQ-EXEC-23](requirements/execution.md#req-exec-23--mobile-app-without-access-to-its-code) Mobile app without access to its code (should, implemented, AC 4/4)
 - [REQ-EXEC-24](requirements/execution.md#req-exec-24--exploratory-sessions-of-command-line-tools) Exploratory sessions of command-line tools (should, implemented, AC 11/11)
 - [REQ-EXEC-25](requirements/execution.md#req-exec-25--grounded-reports-of-exploratory-sessions) Grounded reports of exploratory sessions (should, implemented, AC 10/10)
 - [REQ-EXEC-26](requirements/execution.md#req-exec-26--poor-network-conditions) Poor network conditions (could, proposed, AC 0/2)

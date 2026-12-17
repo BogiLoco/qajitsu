@@ -1,4 +1,4 @@
-import { chmod, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, chmod, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseDocument } from "yaml";
 import { afterEach, describe, expect, it } from "vitest";
@@ -102,6 +102,24 @@ describe("versions in doctor (REQ-GEN-03/AC4+AC5)", () => {
     expect(r.out).toMatch(
       /✔ android app +built in the shop worktree of each run: node android\/build\.mjs → android\/app\.apk/,
     );
+  }, 120_000);
+
+  it("REQ-EXEC-23/AC4: an app file that is not there fails with the path; one that is there passes", async () => {
+    const p = await createBuildProject();
+    cleanups.push(p.cleanup);
+    const yaml = join(p.project, ".qa", "qa.project.yaml");
+    await writeFile(
+      yaml,
+      `${await readFile(yaml, "utf8")}\nmobile:\n  android: { app: { source: file, path: builds/app.apk }, app_id: a.b }\n`,
+    );
+    const file = join(p.project, "builds", "app.apk");
+    const missing = await p.run(["doctor"]);
+    expect(missing.out).toContain(`✘ android app: file ${file} not found`);
+    await mkdir(join(p.project, "builds"));
+    await writeFile(file, "apk");
+    const present = await p.run(["doctor"]);
+    expect(present.out).toMatch(/✔ android app +file builds\/app\.apk/);
+    expect(present.out).not.toContain("✘ android app");
   }, 120_000);
 });
 

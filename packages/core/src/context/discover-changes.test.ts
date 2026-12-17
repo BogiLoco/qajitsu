@@ -202,6 +202,20 @@ describe("discoverChanges (REQ-CTX-03)", () => {
     });
   });
 
+  it("REQ-CTX-10/AC5: without application repositories the message names code.access none, not a PR", async () => {
+    const error: unknown = await discoverChanges({
+      ticket: ticket(),
+      config: { ...config, repos: {} },
+      codeHosts: {},
+      logger,
+    }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: "CHANGE_NOT_FOUND" });
+    const { message } = error as Error;
+    expect(message).toContain("code: { access: none }");
+    expect(message).toContain("repos");
+    expect(message).not.toContain("--pr");
+  });
+
   it("a missing code host instance is a configuration error", async () => {
     await expect(
       discoverChanges({

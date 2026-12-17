@@ -1,6 +1,6 @@
 import { readFile, readdir, stat } from "node:fs/promises";
 import { devNull } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { readDeployedSha } from "@qajitsu/adapter-env-remote";
 import {
   RunRecordSchema,
@@ -160,6 +160,22 @@ export async function appVersions(
   const apps = [["android app", config.mobile?.android?.app] as const];
   for (const [name, app] of apps) {
     if (!app) continue;
+    // REQ-EXEC-23/AC4: the same place `qj run` takes the file from.
+    if (app.source === "file") {
+      const file = isAbsolute(app.path) ? app.path : join(project.projectDir, app.path);
+      const found = await stat(file).then(
+        (s) => s.isFile() || s.isDirectory(),
+        () => false,
+      );
+      if (!found) {
+        lines.push({
+          name,
+          ok: false,
+          detail: `file ${file} not found; put the app there or correct mobile.android.app.path`,
+        });
+        continue;
+      }
+    }
     lines.push({
       name,
       ok: true,
