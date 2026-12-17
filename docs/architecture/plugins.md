@@ -75,6 +75,7 @@ of them before any adapter moves out of the core installation.
 | [Azure Blob attachment store](#azure-blob-attachment-store) | attachment store | AttachmentStore | idea | plugin | official open source |
 | [Other immutable storage](#other-immutable-storage) | evidence archive | EvidenceArchive | idea | plugin | official commercial |
 | [Slack and Microsoft Teams](#slack-and-microsoft-teams) | notifier | Notifier | exists | plugin | official open source |
+| [E-mail notifications](#e-mail-notifications) | notifier | Notifier | exists | plugin | official open source |
 | [Model providers](#model-providers) | model provider | ModelProvider | exists | core | official open source |
 | [OpenTelemetry export](#opentelemetry-export) | telemetry | new TelemetryExporter (ADR only if a backend needs more than OTLP) | exists | core | official open source |
 | [MCP tool servers](#mcp-tool-servers) | tool | new ToolPlugin (ADR before implementation) | exists | plugin | community |
@@ -878,6 +879,21 @@ of them before any adapter moves out of the core installation.
 - Placement: plugin
 - Names: Slack, Microsoft Teams
 - Notes: ADR-0022. Core writes the messages into an outbox; the plugin only formats and posts them. Run summaries as a publisher (REQ-OBS-13) still need the publisher gap closed.
+
+### E-mail notifications
+
+- Type: notifier
+- Interface: Notifier
+- Status: exists
+- Package: packages/adapters/notify-email
+- Requirements: REQ-PUB-12
+- Dependencies: nodemailer (MIT-0, no dependencies, about 2 MB)
+- Hosts: the channel's SMTP server from `notifications.channels` (`host`, `port`)
+- Secrets: SMTP password
+- Tier: official open source
+- Placement: plugin
+- Names: SMTP e-mail
+- Notes: ADR-0022. Plain-text mail of the core's title, lines and link; no HTML, no attachment. STARTTLS (default) or TLS with certificate checks and TLS 1.2 or newer; an unencrypted connection only to a server on this machine. Addresses are single mailboxes and every header value is one line, so a message cannot add a recipient or a header.
 
 ## Models
 

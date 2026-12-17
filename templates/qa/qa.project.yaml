@@ -139,12 +139,15 @@ test_types: [api, web]
 # messages: { base_url: https://webhook.site, email_domain: email.webhook.site, api_key: secret://env/WEBHOOKSITE_KEY, timeout_s: 120 }
 # The project's console (REQ-WEB-17/AC3): Jira comments and notifications link the run there, e.g. a team console.
 # console_url: https://qa.example.com
-# Notifications (REQ-PUB-12): Slack, Microsoft Teams or a webhook hear when something waits for a person and when a
-# run ends. Messages are written by code, masked, and retried from an outbox; the webhook URL is a secret.
+# Notifications (REQ-PUB-12): Slack, Microsoft Teams, e-mail or a webhook hear when something waits for a person and
+# when a run ends. Messages are written by code, masked, and retried from an outbox; the webhook URL and the SMTP
+# password are secrets.
 # notifications:
 #   console_url: http://127.0.0.1:4173
 #   channels:
 #     - { name: qa-team, type: slack, url: secret://env/SLACK_WEBHOOK_URL }   # on: [plan-approval, run-ended]
+#     - { name: qa-mail, type: email, host: smtp.example.com, username: qa-bot, password: secret://env/SMTP_PASSWORD,
+#         from: qa-bot@example.com, to: [qa-team@example.com] }   # port: 587, security: starttls (or tls)
 # Existing manual test cases linked to tickets, imported by `qj fetch` for the planner (REQ-CTX-08):
 # test_cases:
 #   - { type: testrail, base_url: https://example.testrail.io, user: qa@example.com, token: secret://env/TESTRAIL_KEY, project_id: 1 }

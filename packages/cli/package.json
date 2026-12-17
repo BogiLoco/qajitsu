@@ -72,6 +72,7 @@
     "@qajitsu/adapter-knowledge-confluence": "workspace:*",
     "@qajitsu/adapter-knowledge-lancedb": "workspace:*",
     "@qajitsu/adapter-messages-webhooksite": "workspace:*",
+    "@qajitsu/adapter-notify-email": "workspace:*",
     "@qajitsu/adapter-notify-webhook": "workspace:*",
     "@qajitsu/adapter-publish-jira": "workspace:*",
     "@qajitsu/adapter-runner-api": "workspace:*",

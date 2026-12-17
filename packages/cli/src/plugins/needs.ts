@@ -45,7 +45,11 @@ export function pluginNeeds(
     if (config.secrets[cli]) need("secrets-cli", `secrets.${cli}`);
   if (config.messages !== undefined)
     need("messages-webhooksite", `messages.provider: ${config.messages.provider}`);
-  if (config.notifications.channels.length > 0) need("notify-webhook", "notifications.channels");
+  for (const channel of config.notifications.channels)
+    need(
+      channel.type === "email" ? "notify-email" : "notify-webhook",
+      `notifications.channels.${channel.name}.type: ${channel.type}`,
+    );
   for (const [i, source] of config.test_cases.entries())
     if (source.type !== "file") need("testcases", `test_cases[${String(i)}].type: ${source.type}`);
   if (config.archive !== undefined) need("evidence-s3", `archive.type: ${config.archive.type}`);

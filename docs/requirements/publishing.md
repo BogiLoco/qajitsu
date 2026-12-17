@@ -164,16 +164,17 @@ A decision per ticket; REQ-PUB-09 is the readiness of a whole release.
 
 ### REQ-PUB-12 · Notifications
 
-- Status: in-progress
+- Status: implemented
 - Priority: should
 - Stage: later
 - Related: REQ-WEB-12, REQ-FLOW-04, REQ-GEN-11, REQ-CFG-06, INV-6, INV-8
 - Note: accepted by the owner on 2026-12-06 with the web console plan: what waits for a person reaches them where they
-  are. AC1 is open for e-mail: Slack, Microsoft Teams and webhooks are implemented (notify-webhook plugin, ADR-0022).
+  are. Slack, Microsoft Teams and webhooks through the notify-webhook plugin, e-mail through the notify-email plugin
+  (SMTP), ADR-0022.
 
 **Acceptance criteria**
 
-- [ ] AC1: A project can notify Slack, Microsoft Teams, e-mail or a webhook when something waits for a person (a plan
+- [x] AC1: A project can notify Slack, Microsoft Teams, e-mail or a webhook when something waits for a person (a plan
       to approve, a manual step, a publish preview, a question to the ticket's author) and when a run ends.
 - [x] AC2: A message names the project, the ticket and what is needed, links to the item in the console, and takes its
       counts and statuses from the computed results.

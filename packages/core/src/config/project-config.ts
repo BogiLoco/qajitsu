@@ -274,6 +274,21 @@ const SandboxCommand = z.union([
 export const WEB_ENGINES = ["chromium", "firefox", "webkit"] as const;
 /** Branded browsers installed on the machine, run through Chromium's engine (REQ-EXEC-66/AC1). */
 export const WEB_CHANNELS = ["chrome", "chrome-beta", "msedge", "msedge-beta"] as const;
+/** What every notification channel has: its name and the events it is told about (REQ-PUB-12). */
+const channelBase = {
+  /** A name for logs and the outbox, e.g. `qa-team`. */
+  name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
+  /** What the channel is told; default: everything. */
+  on: z
+    .array(z.enum(NOTIFICATION_EVENTS))
+    .min(1)
+    .default([...NOTIFICATION_EVENTS]),
+};
+/** One mailbox, no display name, no list and no line break. */
+const MAIL_ADDRESS = /^[^\s@<>,;"]{1,64}@[A-Za-z0-9.-]{1,253}$/;
+/** This machine's own addresses. */
+const LOOPBACK = /^(localhost|127\.0\.0\.1|::1|\[::1\])$/;
+
 /** A browser QAJitsu can start on this machine: an engine or a branded channel. */
 export type LocalBrowser = (typeof WEB_ENGINES)[number] | (typeof WEB_CHANNELS)[number];
 /**
@@ -870,17 +885,37 @@ export const ProjectConfigSchema = z.strictObject({
       console_url: z.url({ protocol: /^https?$/ }).optional(),
       channels: z
         .array(
-          z.strictObject({
-            /** A name for logs and the outbox, e.g. `qa-team`. */
-            name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
-            type: z.enum(["slack", "teams", "webhook"]),
-            url: SecretRef,
-            /** What the channel is told; default: everything. */
-            on: z
-              .array(z.enum(NOTIFICATION_EVENTS))
-              .min(1)
-              .default([...NOTIFICATION_EVENTS]),
-          }),
+          z.discriminatedUnion("type", [
+            z.strictObject({
+              ...channelBase,
+              type: z.enum(["slack", "teams", "webhook"]),
+              url: SecretRef,
+            }),
+            z
+              .strictObject({
+                ...channelBase,
+                /** E-mail over SMTP through the notify-email plugin (REQ-PUB-12/AC1). */
+                type: z.literal("email"),
+                /** The SMTP server's host name or address, e.g. `smtp.example.com`. */
+                host: z.string().regex(/^[A-Za-z0-9.:[\]-]{1,253}$/),
+                port: z.int().min(1).max(65535).default(587),
+                /** `starttls` (default) or `tls` encrypt the connection; `none` is only for a server on this machine. */
+                security: z.enum(["starttls", "tls", "none"]).default("starttls"),
+                username: z.string().min(1).max(200).optional(),
+                /** The SMTP password: always a `secret://` reference, never a value. */
+                password: SecretRef.optional(),
+                from: z.string().regex(MAIL_ADDRESS),
+                to: z.array(z.string().regex(MAIL_ADDRESS)).min(1).max(50),
+              })
+              .refine((c) => (c.username === undefined) === (c.password === undefined), {
+                message: "username and password go together",
+                path: ["password"],
+              })
+              .refine((c) => c.security !== "none" || LOOPBACK.test(c.host), {
+                message: "security none is only for an SMTP server on this machine",
+                path: ["security"],
+              }),
+          ]),
         )
         .max(20)
         .default([])

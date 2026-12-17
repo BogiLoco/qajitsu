@@ -1167,7 +1167,7 @@ run folder looks like this:
 | `.qa/baselines/`                              | approved screenshots for visual checks, written only by `qj baseline accept`; `visual: { threshold, color_threshold }` in `qa.project.yaml`                                                                                                                                                                                                                   |
 | `locales:` in `qa.project.yaml`               | locales and time zones cases can run in (`{ name: pl-PL, timezone: Europe/Warsaw }`); a plan case lists its own                                                                                                                                                                                                                                               |
 | `messages:` in `qa.project.yaml`              | message capture for e-mails, SMS gateways and webhooks: `base_url` (webhook.site or self-hosted, must be on `environments.allowlist`), `email_domain`, `api_key: secret://...`, `timeout_s`                                                                                                                                                                   |
-| `notifications:` in `qa.project.yaml`         | Slack, Microsoft Teams or webhook channels told when a plan, manual step, publish preview or author question waits for a person and when a run ends: `channels: [{ name, type, url: secret://..., on }]`, `console_url` for the links                                                                                                                         |
+| `notifications:` in `qa.project.yaml`         | Slack, Microsoft Teams, e-mail or webhook channels told when a plan, manual step, publish preview or author question waits for a person and when a run ends: `channels: [{ name, type, url: secret://..., on }]` (e-mail: SMTP `host`, `from`, `to`, `password: secret://...`), `console_url` for the links                                                   |
 | `console_url` in `qa.project.yaml`            | the project's console (a team console's address): Jira comments and notifications link the run there                                                                                                                                                                                                                                                          |
 | `test_cases:` in `qa.project.yaml`            | existing manual test cases imported by `qj fetch`: `{ type: xray, client_id, client_secret }`, `{ type: zephyr, token }`, `{ type: testrail, base_url, user, token, project_id }` or `{ type: file, path: cases.csv }` (`.csv` or `.xlsx`; columns id, ticket, title, step, expected)                                                                         |
 | `.qa/toolchain.yaml`                          | tool versions for this project, private mirrors (npm with a `secret://` token, Playwright, Java, Android, Homebrew), proxy and company CA for `qj setup`; `~/.qajitsu/toolchain.yaml` holds the same for the machine                                                                                                                                          |
@@ -1209,7 +1209,7 @@ locales: [{ name: pl-PL, timezone: Europe/Warsaw }, { name: de-DE, timezone: Eur
 visual: { threshold: 0.01 }
 messages: { base_url: https://webhook.site, api_key: secret://env/WEBHOOKSITE_KEY } # e-mail, SMS, webhooks
 manual: { timeout_s: 900 } # how long a run waits for a person at a manual step
-notifications: # Slack, Teams or a webhook: what waits for a person, and every run's end
+notifications: # Slack, Teams, e-mail or a webhook: what waits for a person, and every run's end
   console_url: http://127.0.0.1:4173
   channels: [{ name: qa-team, type: slack, url: secret://env/SLACK_WEBHOOK_URL }]
 budget: { max_minutes: 30, max_cost_usd: 5 }
@@ -1456,7 +1456,7 @@ verification: { auditor: optional, canary: true, triage: on } # auditor_delivery
 - **Regression suite from tickets.** `qj promote` proposes the PASSED cases of a run as a PR/MR to your tests
   repository: the exact specs that passed (hash checked against the runner record and the journal) and the approved
   plan's expectations; nothing is pushed without your confirmation.
-- **Notifications.** Slack, Microsoft Teams or any webhook hear when a plan waits for approval, a manual step or a
+- **Notifications.** Slack, Microsoft Teams, e-mail (SMTP) or any webhook hear when a plan waits for approval, a manual step or a
   publish preview waits for a person, the plan has questions for the ticket's author, and when a run ends, with counts
   computed from the results and a link into the console. Messages are written by code and masked, wait in an outbox
   and are retried; a channel that is down never changes or delays a run. `notifications:` in `qa.project.yaml`.

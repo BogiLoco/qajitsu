@@ -36,7 +36,11 @@ constraints shape it:
   only. `notifications.console_url` is the base of the links; without it a message names the console path.
 - **First plugin:** `@qajitsu/adapter-notify-webhook` with three types: `slack` (incoming webhook), `teams`
   (Workflows/incoming webhook) and `webhook` (the message as JSON). Its hosts are the configured URL's host only; it
-  sends no file and follows no redirect. E-mail needs SMTP and comes as its own plugin.
+  sends no file and follows no redirect. E-mail needs SMTP and comes as its own plugin,
+  `@qajitsu/adapter-notify-email` (type `email`: SMTP host, port, security, sender, recipients and the password as a
+  `secret://` reference), added 2026-12-17. Its SMTP connection is a socket, not a fetch, so it sits outside the plugin
+  fetch gate: its only destination is the `host` and `port` a person wrote in `qa.project.yaml`, which lies outside the
+  run workspace agents can write, and an unencrypted connection is allowed only to this machine.
 
 ## Consequences
 
