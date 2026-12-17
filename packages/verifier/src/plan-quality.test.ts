@@ -308,6 +308,83 @@ describe("concrete expected values (REQ-PLAN-09)", () => {
     ).toEqual([]);
   });
 
+  describe("REQ-EXEC-22/AC11: only the first screen of a native app was recorded", () => {
+    const start = {
+      where: "app:start",
+      platform: "android" as const,
+      elements: [{ testid: "open-checkout", role: "Button", text: "Checkout" }],
+    };
+    const flagsOf = (
+      state: Record<string, unknown>,
+      options: Parameters<typeof checkPlanExpectations>[1] = { snapshot: [start] },
+    ) =>
+      checkPlanExpectations(
+        plan([{ expect: { description: "d", elements: { "testid:checkout-title": state } } }], "mobile"),
+        options,
+      );
+
+    it.each([
+      [{ visible: true }],
+      [{ in_viewport: true }],
+      [{ text: "Checkout" }],
+      [{ value: "1" }],
+      [{ visible: true, enabled: false }],
+    ])("REQ-EXEC-22/AC11: %j proves the element is there: a warning, not a refusal", (state) => {
+      const flags = flagsOf(state);
+      expect(flags.map((f) => [f.kind, f.field])).toEqual([
+        ["later-screen", "elements.testid:checkout-title"],
+      ]);
+      expect(flags[0]?.reason).toContain("first screen");
+      expect(flags.every(isAdvisoryFlag)).toBe(true);
+    });
+
+    it.each([
+      [{ visible: false }],
+      [{ in_viewport: false }],
+      [{ visible: false, text: "Checkout" }],
+      [{ visible: true, in_viewport: false }],
+      [{ text: "" }],
+      [{ value: "" }],
+      [{ enabled: false }],
+      [{ checked: false }],
+      [{}],
+    ])("REQ-EXEC-22/AC11: %j could hold without the element: it still blocks", (state) => {
+      const flags = flagsOf(state);
+      expect(flags.map((f) => f.kind)).toEqual(["selector"]);
+      expect(flags.some(isAdvisoryFlag)).toBe(false);
+    });
+
+    it.each([
+      ["testid:android:id/content"],
+      ["role:button:Pay"],
+      ["testid:list >> text:Pay"],
+      ["testid:row >> nth:1"],
+    ])(
+      "REQ-EXEC-22/AC11: %s says nothing about a later screen or cannot work in an app: it still blocks",
+      (sel) => {
+        const flags = checkPlanExpectations(
+          plan([{ expect: { description: "d", elements: { [sel]: { visible: true } } } }], "mobile"),
+          { snapshot: [start] },
+        );
+        expect(flags.map((f) => f.kind)).toEqual(["selector"]);
+      },
+    );
+
+    it("REQ-EXEC-22/AC11: a second recorded screen or the app's own ids judge the name as before", () => {
+      const second = { ...start, where: "app:cart" };
+      expect(flagsOf({ visible: true }, { snapshot: [start, second] }).map((f) => f.kind)).toEqual([
+        "selector",
+      ]);
+      const ids = {
+        ...inventory,
+        selectors: [{ selector: "testid:cart-count", file: "Cart.java", platforms: ["android" as const] }],
+      } as unknown as typeof inventory;
+      expect(flagsOf({ visible: true }, { snapshot: [start], inventory: ids }).map((f) => f.kind)).toEqual([
+        "selector",
+      ]);
+    });
+  });
+
   it("REQ-EXEC-22/AC8: an expected text the recorded page shows differently is flagged for a person (dogfood 2026-10-25)", () => {
     const screens = [
       {

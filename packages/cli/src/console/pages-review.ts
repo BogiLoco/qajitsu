@@ -39,6 +39,7 @@ function caseCard(c: Case | undefined, mark: "" | "added" | "removed" | "changed
  * @param review - What to show.
  * @param csrf - The form token of the signed-in session.
  * @param planYaml - The version under review as YAML, for editing.
+ * @param flags - What code cannot check or asks to confirm, one line each; null when that could not be computed.
  */
 export function reviewPage(
   slug: string,
@@ -47,6 +48,7 @@ export function reviewPage(
   review: PlanReview,
   csrf: string,
   planYaml: string,
+  flags?: readonly string[] | null,
 ): string {
   const base = `/p/${seg(slug)}/t/${seg(ticket)}/r/${seg(runId)}`;
   const right = review.right;
@@ -108,6 +110,14 @@ export function reviewPage(
     right.open_questions.length === 0
       ? ""
       : `<section><h2>Open questions</h2><ul>${right.open_questions.map((q) => `<li><strong>${esc(q.id)}</strong> ${esc(q.question)}</li>`).join("")}</ul></section>`;
+  const confirm =
+    flags === undefined || flags?.length === 0
+      ? ""
+      : `<section><h2>Confirm before approving</h2>${
+          flags === null
+            ? `<p class="gap">The plan checks could not be run, so warnings may be missing here: review with qj plan or qj approve.</p>`
+            : `<ul>${flags.map((f) => `<li class="gap">${esc(f)}</li>`).join("")}</ul>`
+        }</section>`;
   const token = `<input type="hidden" name="csrf" value="${esc(csrf)}">`;
   const actions =
     review.approvedVersion !== undefined
@@ -127,7 +137,7 @@ export function reviewPage(
       [runId, base],
       ["plan review", `${base}/review`],
     ],
-    `${REVIEW_STYLE}<p>Versions: ${versionLinks}</p>${compare}${questions}<section><h2>Coverage (computed by code)</h2>${matrix}</section><section><h2>Changed but not tested</h2>${risks}</section><section><h2>Decide</h2>${actions}</section>`,
+    `${REVIEW_STYLE}<p>Versions: ${versionLinks}</p>${compare}${questions}<section><h2>Coverage (computed by code)</h2>${matrix}</section><section><h2>Changed but not tested</h2>${risks}</section>${confirm}<section><h2>Decide</h2>${actions}</section>`,
   );
 }
 

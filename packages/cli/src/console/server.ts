@@ -243,6 +243,8 @@ export interface ActionResult {
 
 /** What the console's buttons do (REQ-WEB-01/AC3): the same code as the CLI commands, with their rules. */
 export interface ConsoleActions {
+  /** What code cannot check or asks a person to confirm in a plan version, shown before its approve button. */
+  readonly flags?: (target: ActionTarget, version: number) => Promise<readonly string[]>;
   readonly approve: (
     target: ActionTarget,
     options: {
@@ -2285,7 +2287,12 @@ export async function startConsole(options: {
         join(root, ticket, runId, "plan", `plan.v${String(review.right.version)}.yaml`),
         "utf8",
       ).catch(() => "");
-      send(res, 200, reviewPage(slug, ticket, runId, review, csrfOf(req) ?? "", yaml));
+      // REQ-EXEC-22/AC11: the approver sees the warnings before the button; not being able to tell is said too.
+      const flags =
+        review.approvedVersion === undefined
+          ? await options.actions?.flags?.({ slug, ticket, runId }, review.right.version).catch(() => null)
+          : undefined;
+      send(res, 200, reviewPage(slug, ticket, runId, review, csrfOf(req) ?? "", yaml, flags));
       return;
     }
     if (kind === "plan" && rest.length === 1) {

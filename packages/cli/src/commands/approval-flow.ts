@@ -133,6 +133,8 @@ export async function runApprovalFlow(
     readonly planText: string;
     readonly context: ChangeContext;
     readonly flags: readonly string[];
+    /** What only a person can confirm (REQ-EXEC-22/AC11), one line each; a model step hands over. */
+    readonly toConfirm?: readonly string[];
     /** What no case covers (REQ-PLAN-14), one line each. */
     readonly gaps?: readonly string[];
     readonly person: string;
@@ -177,6 +179,7 @@ export async function runApprovalFlow(
       plan: input.plan,
       context: input.context,
       flags: input.flags,
+      toConfirm: input.toConfirm ?? [],
       gaps: input.gaps ?? [],
       modelRef,
     });
