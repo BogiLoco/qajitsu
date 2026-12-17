@@ -73,11 +73,13 @@ describe("Appium device driver (REQ-EXEC-06, REQ-EVD-03)", () => {
     expect(sourceTexts(SOURCE)).toBe("Cart: 1 item\ncart-count\nCheckout\ncheckout\nA & B");
   });
 
-  it("REQ-EXEC-22/AC11: a name no element has is not visible, and its text is an error, never an empty text", async () => {
+  it("REQ-EXEC-22/AC11 + REQ-EXEC-22/AC12: a name no element has is not visible, and its text is an error, never an empty text", async () => {
     const { client } = fakeClient();
     const missing = {
       isDisplayed: () => Promise.resolve(false),
       getText: () => Promise.reject(new Error("element wasn't found")),
+      isEnabled: () => Promise.reject(new Error("element wasn't found")),
+      getAttribute: () => Promise.reject(new Error("element wasn't found")),
     };
     const factory = createAppiumDeviceFactory({
       platform: "android",
@@ -92,6 +94,9 @@ describe("Appium device driver (REQ-EXEC-06, REQ-EVD-03)", () => {
     expect(await d.property("testid:chekout-title", "in_viewport")).toBe(false);
     await expect(d.property("testid:chekout-title", "text")).rejects.toThrow(/wasn't found/);
     await expect(d.property("testid:chekout-title", "value")).rejects.toThrow(/wasn't found/);
+    // REQ-EXEC-22/AC12: so "disabled" or "not checked" cannot pass for a made-up name either.
+    await expect(d.property("testid:chekout-title", "enabled")).rejects.toThrow(/wasn't found/);
+    await expect(d.property("testid:chekout-title", "checked")).rejects.toThrow(/wasn't found/);
   });
 
   it("REQ-EXEC-06 + REQ-EVD-03/AC2+AC3: drives the app; recording, masked device logs and page source on failure", async () => {
