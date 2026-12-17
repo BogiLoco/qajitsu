@@ -92,6 +92,32 @@ describe("provided environment (REQ-ENV-01, REQ-ENV-02, REQ-ENV-07, REQ-CFG-07)"
     expect(seen.every((p) => p.startsWith("/shop/"))).toBe(true);
   });
 
+  it("REQ-ENV-02/AC1: a version answer larger than 64 KB is not read, with or without its length", async () => {
+    const { qaDir, config } = await project(profileFor("http://127.0.0.1:9/shop"), {}, [
+      "http://127.0.0.1:9",
+    ]);
+    const env = await resolveEnvironment({ config, qaDir });
+    const big = JSON.stringify({ sha: "abcdef1234", pad: "x".repeat(70 * 1024) });
+    const declared = (() => Promise.resolve(new Response(big, { status: 200 }))) as typeof globalThis.fetch;
+    expect(await readDeployedSha(env, declared)).toBeUndefined();
+    // A streamed answer without a length stops being read past the limit.
+    const streamed = (() =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(c) {
+              for (let i = 0; i < 80; i += 1) c.enqueue(new TextEncoder().encode("x".repeat(1024)));
+              c.close();
+            },
+          }),
+          { status: 200 },
+        ),
+      )) as typeof globalThis.fetch;
+    expect(await readDeployedSha(env, streamed)).toBeUndefined();
+    const small = (() => Promise.resolve(Response.json({ sha: "ABCDEF1234" }))) as typeof globalThis.fetch;
+    expect(await readDeployedSha(env, small)).toBe("abcdef1234");
+  });
+
   it("REQ-ENV-01/AC1: an unreachable environment fails the health check", async () => {
     const { qaDir, config } = await project(profileFor("http://127.0.0.1:9"), {}, ["http://127.0.0.1:9"]);
     const env = await resolveEnvironment({ config, qaDir });

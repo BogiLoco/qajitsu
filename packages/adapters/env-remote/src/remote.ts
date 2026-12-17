@@ -57,6 +57,28 @@ export async function checkHealth(
   }
 }
 
+/** The largest version answer read. */
+const MAX_VERSION_BYTES = 64 * 1024;
+
+/** A response body as text, or undefined when it is larger than `max` bytes (reading stops there). */
+async function readCapped(res: Response, max: number): Promise<string | undefined> {
+  if (res.body === null) return "";
+  const reader: ReadableStreamDefaultReader<Uint8Array> = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      return undefined;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 /**
  * Reads the deployed commit SHA from the version endpoint (REQ-ENV-02/AC1).
  *
@@ -70,7 +92,11 @@ export async function readDeployedSha(
   try {
     const res = await call(env, fetch, env.versionPath);
     if (!res.ok) return undefined;
-    const body = (await res.json()) as Record<string, unknown>;
+    // A version answer is small: a larger body is not read (a slow or hostile endpoint cannot fill memory).
+    if (Number(res.headers.get("content-length") ?? "0") > MAX_VERSION_BYTES) return undefined;
+    const text = await readCapped(res, MAX_VERSION_BYTES);
+    if (text === undefined) return undefined;
+    const body = JSON.parse(text) as Record<string, unknown>;
     const value = body[env.profile.version_field];
     return typeof value === "string" && /^[0-9a-f]{7,64}$/i.test(value) ? value.toLowerCase() : undefined;
   } catch {

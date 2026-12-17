@@ -109,6 +109,7 @@ import { renderSheetXlsx } from "@qajitsu/report";
 import { maskStrings } from "./live.js";
 import {
   checkEnvironment,
+  ticketChange,
   projectOf,
   originOf,
   profileFile,
@@ -297,6 +298,8 @@ export async function startConsole(options: {
   readonly port?: number;
   /** The sign-in token; random by default (tests pass one). */
   readonly token?: string;
+  /** REQ-WEB-06/AC2: how often a watched Environments page re-checks (30 s; tests shorten it). */
+  readonly envWatchMs?: number;
   /** What the buttons do (REQ-WEB-01/AC3); without them the console only reads. */
   readonly actions?: ConsoleActions;
   /** The clock, for one-time sign-in links (replaced in tests). */
@@ -689,8 +692,39 @@ export async function startConsole(options: {
     res.end();
   };
 
+  /** REQ-WEB-06/AC2: how often a watched Environments page re-checks an environment. */
+  const ENV_WATCH_MS = options.envWatchMs ?? 30_000;
   /** REQ-WEB-06/AC2: the last "Check now" of each environment, by `<slug>/<profile>`; kept while the console runs. */
   const envChecks = new Map<string, EnvironmentCheck>();
+  /** Checks in flight by `<slug>/<profile>`: a check already running is joined, never started twice. */
+  const envChecking = new Map<string, Promise<EnvironmentCheck | undefined>>();
+  /** Checks an environment once at a time and keeps the result (REQ-WEB-06/AC2). */
+  const checkEnvOnce = (slug: string, name: string): Promise<EnvironmentCheck | undefined> => {
+    const key = `${slug}/${name}`;
+    const pending = envChecking.get(key);
+    if (pending !== undefined) return pending;
+    const started = checkEnvironment({
+      env: options.env,
+      userHome: options.userHome,
+      slug,
+      name,
+      fetch: options.envFetch ?? globalThis.fetch,
+      now,
+    })
+      .then((check) => {
+        if (check !== undefined) envChecks.set(key, check);
+        return check;
+      })
+      .finally(() => envChecking.delete(key));
+    envChecking.set(key, started);
+    return started;
+  };
+  /**
+   * Who watches a project's environments, until when (REQ-WEB-06/AC2): keyed by the signed-in session's form token and
+   * the project, set by a POST (never by a link), for an hour at most.
+   */
+  const envWatchers = new Map<string, number>();
+  const ENV_WATCH_FOR_MS = 60 * 60_000;
 
   /**
    * REQ-WEB-06/AC1+AC2: "Check now" of an environment, and a profile's edit previewed as a diff checked with the
@@ -715,15 +749,7 @@ export async function startConsole(options: {
       return;
     }
     if (step === "check") {
-      const check = await checkEnvironment({
-        env: options.env,
-        userHome: options.userHome,
-        slug,
-        name,
-        fetch: options.envFetch ?? globalThis.fetch,
-        now,
-      });
-      if (check !== undefined) envChecks.set(`${slug}/${name}`, check);
+      await checkEnvOnce(slug, name);
       res.writeHead(303, {
         location: `${prefix}${back}#${encodeURIComponent(name)}`,
         "cache-control": "no-store",
@@ -1533,6 +1559,23 @@ export async function startConsole(options: {
       await addProjectFromForm(req, res, parts[1], form);
       return;
     }
+    // REQ-WEB-06/AC2: /p/<slug>/envs/watch starts or stops watching the project's environments for this session.
+    if (parts.length === 4 && parts[0] === "p" && parts[2] === "envs" && parts[3] === "watch") {
+      const slug = parts[1] ?? "";
+      const token = csrfOf(req);
+      const back = `/p/${encodeURIComponent(slug)}/envs`;
+      if (options.jobs === undefined || token === undefined || (await projectRoot(slug)) === undefined) {
+        send(res, 404, notFoundPage("Not found."));
+        return;
+      }
+      for (const [k, until] of envWatchers) if (until <= now().getTime()) envWatchers.delete(k);
+      const key = `${token}\u0000${slug}`;
+      if (form.get("action") === "stop") envWatchers.delete(key);
+      else if (envWatchers.size < 1000) envWatchers.set(key, now().getTime() + ENV_WATCH_FOR_MS);
+      res.writeHead(303, { location: `${prefix}${back}`, "cache-control": "no-store" });
+      res.end();
+      return;
+    }
     // REQ-WEB-06: /p/<slug>/envs/<profile>/check|preview|save.
     if (parts.length === 5 && parts[0] === "p" && parts[2] === "envs") {
       await envFromForm(req, res, parts[1] ?? "", parts[3] ?? "", parts[4] ?? "", form);
@@ -2094,12 +2137,32 @@ export async function startConsole(options: {
           };
         }),
       );
+      // REQ-WEB-06/AC2: watching re-checks each environment runs may reach when its last check is older than the
+      // watch interval, as Check now would (same role, same allowlist); the page then reloads on that interval.
+      const canCheck = options.jobs !== undefined && atLeast(roleIn(slug), "admin");
+      const token = csrfOf(req);
+      const watchUntil = token === undefined ? undefined : envWatchers.get(`${token}\u0000${slug}`);
+      const watch = canCheck && watchUntil !== undefined && watchUntil > now().getTime();
+      if (watch)
+        await Promise.all(
+          envs.environments
+            .filter((e) => e.reachable.ok)
+            .filter((e) => {
+              const last = envChecks.get(`${slug}/${e.name}`);
+              return last === undefined || now().getTime() - Date.parse(last.at) >= ENV_WATCH_MS;
+            })
+            .map((e) => checkEnvOnce(slug, e.name)),
+        );
       const checks = new Map(
         envs.environments.flatMap((e) => {
           const c = envChecks.get(`${slug}/${e.name}`);
           return c === undefined ? [] : [[e.name, c] as const];
         }),
       );
+      // REQ-WEB-06/AC2 + REQ-ENV-02: the deployed version against a ticket's change (its latest run).
+      const ticketParam = url.searchParams.get("ticket") ?? "";
+      const change =
+        root === undefined || ticketParam === "" ? undefined : await ticketChange(root, ticketParam);
       send(
         res,
         200,
@@ -2110,6 +2173,16 @@ export async function startConsole(options: {
             checks,
             local,
             restarting: url.searchParams.get("restarting") ?? undefined,
+            watch: canCheck
+              ? {
+                  on: watch,
+                  everyMs: ENV_WATCH_MS,
+                  ...(watch ? { until: new Date(watchUntil).toISOString() } : {}),
+                }
+              : undefined,
+            compare: TicketKeySchema.safeParse(ticketParam).success
+              ? { ticket: ticketParam, change }
+              : undefined,
           }),
         ),
       );

@@ -114,6 +114,10 @@ The tester can look inside a run when they want to; by default the progress view
 - Stage: 6
 - Related: REQ-ENV-01, REQ-ENV-02, REQ-ENV-04, REQ-ENV-10, REQ-CFG-07, REQ-WEB-13
 - Note: accepted by the owner on 2026-12-06 with the web console plan.
+- Note: 2026-12-17: AC2 is built for each profile's health path (watching re-checks every 30 s; the deployed version is
+  compared with a ticket's change). A locally built environment's services are health-checked when it starts (a
+  failure is the BLOCKED reason, AC4) but not polled one by one while it runs, so AC2 stays open until the owner
+  decides whether that is needed.
 
 **Acceptance criteria**
 

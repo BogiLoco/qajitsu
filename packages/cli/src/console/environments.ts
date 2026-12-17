@@ -1,6 +1,6 @@
-import { readdir } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { checkHealth, readDeployedSha } from "@qajitsu/adapter-env-remote";
+import { checkHealth, compareDeployedSha, readDeployedSha } from "@qajitsu/adapter-env-remote";
 import {
   EnvProfileSchema,
   listProjects,
@@ -8,6 +8,9 @@ import {
   qajitsuHome,
   resolveEnvironment,
   type ProjectConfig,
+  RunRecordSchema,
+  TicketKeySchema,
+  readRunIndex,
 } from "@qajitsu/core";
 import { parse } from "yaml";
 import type { z } from "zod";
@@ -182,6 +185,56 @@ export async function checkEnvironment(input: {
   const version = health.ok ? await readDeployedSha(resolved, input.fetch).catch(() => undefined) : undefined;
   return { ...health, ...(version === undefined ? {} : { version }), at };
 }
+
+/** The change a ticket's latest run analysed (REQ-WEB-06/AC2): its run and the SHAs of its repositories. */
+export interface TicketChange {
+  readonly ticket: string;
+  readonly runId: string;
+  readonly shas: readonly string[];
+}
+
+/**
+ * The change of a ticket's latest run, as a run compares it with the deployed version (REQ-ENV-02): the SHAs of its
+ * repositories except the tests repository. Undefined when the ticket has no readable run.
+ *
+ * @param runsRoot - The project's runs folder.
+ * @param ticket - The ticket key (checked).
+ */
+export async function ticketChange(runsRoot: string, ticket: string): Promise<TicketChange | undefined> {
+  const key = TicketKeySchema.safeParse(ticket);
+  if (!key.success) return undefined;
+  const runId = (await readRunIndex(runsRoot, key.data).catch(() => undefined))?.latest;
+  if (runId === undefined) return undefined;
+  const raw = await readFile(join(runsRoot, key.data, runId, "run.json"), "utf8").catch(() => undefined);
+  const record = RunRecordSchema.safeParse(
+    raw === undefined
+      ? undefined
+      : (() => {
+          try {
+            return JSON.parse(raw) as unknown;
+          } catch {
+            return undefined;
+          }
+        })(),
+  );
+  if (!record.success) return undefined;
+  const shas = Object.values(record.data.repos)
+    .filter((r) => r.role !== "tests")
+    .map((r) => r.sha);
+  return { ticket: key.data, runId, shas };
+}
+
+/**
+ * Whether a deployed version runs a ticket's change (REQ-WEB-06/AC2, REQ-ENV-02): the same comparison a run makes.
+ *
+ * @param version - The deployed SHA from the version path, if any.
+ * @param change - The ticket's change.
+ */
+export const versionMatch = (
+  version: string | undefined,
+  change: TicketChange,
+): "match" | "mismatch" | "unknown" =>
+  change.shas.length === 0 ? "unknown" : compareDeployedSha(version, change.shas);
 
 /** The origin of a URL, or undefined. */
 export const originOf = (url: string | undefined): string | undefined => {
