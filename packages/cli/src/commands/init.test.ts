@@ -208,6 +208,32 @@ describe("qajitsu init (REQ-GEN-03/AC3)", () => {
     expect((await run(fresh, ["init", "other-app", "--yes", "--env-url", "not a url"])).exitCode).toBe(3);
   });
 
+  it("REQ-GEN-03/AC6: init warns when .env.local would be committed, and only then", async () => {
+    const home = await mkdtemp(join(tmpdir(), "qj-init-"));
+    dirs.push(home);
+    const warning = "Warning: .env.local is not ignored by git";
+    const tracked = join(home, "org", "tracked");
+    await mkdir(tracked, { recursive: true });
+    await gitExec(["init", "-q", tracked]);
+    const r = await run(tracked, ["init", "tracked", "--yes", "--env-url", "http://127.0.0.1:9000"]);
+    expect(r.exitCode).toBe(0);
+    expect(r.out).toContain(warning);
+    expect(r.out).toContain("add .env.local to .gitignore");
+    expect(await readdir(tracked)).not.toContain(".gitignore");
+    const ignored = join(home, "org", "ignored");
+    await mkdir(ignored, { recursive: true });
+    await gitExec(["init", "-q", ignored]);
+    await writeFile(join(ignored, ".gitignore"), ".env*\n");
+    const s = await run(ignored, ["init", "ignored", "--yes", "--env-url", "http://127.0.0.1:9000"]);
+    expect(s.exitCode).toBe(0);
+    expect(s.out).not.toContain(warning);
+    const plain = join(home, "plain");
+    await mkdir(plain, { recursive: true });
+    const p = await run(plain, ["init", "plain", "--yes", "--env-url", "http://127.0.0.1:9000"]);
+    expect(p.exitCode).toBe(0);
+    expect(p.out).not.toContain(warning);
+  });
+
   it("REQ-PRJ-02/AC1+AC2+AC4+AC6 + REQ-PRJ-03/AC1+AC2+AC4+AC5: init links an existing .qa/, use switches, projects lists; tickets pick their project", async () => {
     const root = await mkdtemp(join(tmpdir(), "qj-projects-"));
     dirs.push(root);

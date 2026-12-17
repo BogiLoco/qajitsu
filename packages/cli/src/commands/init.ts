@@ -34,6 +34,18 @@ const readSmall = async (path: string): Promise<string | undefined> => {
   return readFile(path, "utf8").catch(() => undefined);
 };
 
+/**
+ * REQ-GEN-03/AC6: whether git would pick up `.env.local` in `cwd`: true when it is not ignored, false when it is or
+ * when `cwd` is not in a git repository (or git cannot answer).
+ */
+const envFileTracked = (cwd: string): Promise<boolean> =>
+  new Promise((resolve) => {
+    execFile("git", ["-C", cwd, "check-ignore", "-q", ".env.local"], { timeout: 10_000 }, (e) => {
+      // 0: ignored; 1: not ignored; 128 and anything else: no repository or no answer.
+      resolve(e !== null && (e as { code?: unknown }).code === 1);
+    });
+  });
+
 const gitRemote = (cwd: string): Promise<string | undefined> =>
   new Promise((resolve) => {
     execFile("git", ["-C", cwd, "config", "--get", "remote.origin.url"], { timeout: 10_000 }, (e, out) => {
@@ -464,6 +476,10 @@ export async function runInit(
     if (d.composeFile && portless.length > 0)
       io.write(
         `${d.composeFile}: no port found for ${portless.join(", ")}; for --build add services and build to .qa/qa.project.yaml\n`,
+      );
+    if (await envFileTracked(io.cwd))
+      io.write(
+        "Warning: .env.local is not ignored by git; a commit would publish the secrets you put there, so add .env.local to .gitignore first.\n",
       );
     io.write(
       [

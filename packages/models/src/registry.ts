@@ -2,8 +2,8 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogle } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { ConfigError, type ModelProvider, type ProjectConfig } from "@qajitsu/core";
-import type { JSONValue, LanguageModel } from "ai";
+import { AdapterError, ConfigError, type ModelProvider, type ProjectConfig } from "@qajitsu/core";
+import { APICallError, wrapLanguageModel, type JSONValue, type LanguageModel } from "ai";
 import { createOllama } from "ai-sdk-ollama";
 import { patientFetch } from "./patient-fetch.js";
 import { hasBuiltInProfile, modelProfile, type ModelProfile } from "./capabilities.js";
@@ -55,6 +55,58 @@ export interface ModelRegistry extends ModelProvider {
 }
 
 type ProviderConfig = ProjectConfig["models"]["providers"][string];
+
+/**
+ * REQ-LLM-01/AC8: a provider that refuses the API key says which model and which secret reference, never the key.
+ * Other errors pass through unchanged.
+ */
+function refusedKey(
+  error: unknown,
+  id: string,
+  apiKeyRef: string | undefined,
+  apiKey: string | undefined,
+): unknown {
+  if (!APICallError.isInstance(error) || (error.statusCode !== 401 && error.statusCode !== 403)) return error;
+  const status = String(error.statusCode);
+  // Some providers repeat the key they refused, in part or whole: the whole key never travels on.
+  const said = apiKey ? error.message.split(apiKey).join("[key]") : error.message;
+  const where = apiKeyRef === undefined ? "no api_key is configured for its provider" : `check ${apiKeyRef}`;
+  return new AdapterError(
+    "MODEL_KEY_REFUSED",
+    `${id} refused the API key (HTTP ${status}): ${where}, then run 'qj doctor --models'. The provider said: ${said}`,
+    { model: id, status: error.statusCode, ...(apiKeyRef === undefined ? {} : { api_key: apiKeyRef }) },
+  );
+}
+
+/** The model with refused keys turned into {@link refusedKey}'s error, for calls and streams alike. */
+function guardKey(
+  model: LanguageModel,
+  id: string,
+  apiKeyRef: string | undefined,
+  apiKey: string | undefined,
+): LanguageModel {
+  if (typeof model === "string") return model;
+  return wrapLanguageModel({
+    model,
+    middleware: {
+      specificationVersion: "v4",
+      wrapGenerate: async ({ doGenerate }) => {
+        try {
+          return await doGenerate();
+        } catch (error) {
+          throw refusedKey(error, id, apiKeyRef, apiKey);
+        }
+      },
+      wrapStream: async ({ doStream }) => {
+        try {
+          return await doStream();
+        } catch (error) {
+          throw refusedKey(error, id, apiKeyRef, apiKey);
+        }
+      },
+    },
+  });
+}
 
 /**
  * Creates the model registry from `models` in `.qa/qa.project.yaml` (REQ-LLM-01, REQ-LLM-02).
@@ -139,7 +191,7 @@ export function createModelRegistry(options: {
     };
   };
 
-  const build = async (
+  const buildRaw = async (
     alias: string,
     provider: ProviderConfig,
     model: string,
@@ -192,6 +244,16 @@ export function createModelRegistry(options: {
           }).languageModel(model),
         };
     }
+  };
+
+  const build = async (
+    alias: string,
+    provider: ProviderConfig,
+    model: string,
+  ): Promise<{ readonly model: LanguageModel; readonly batch?: ModelBatch }> => {
+    const built = await buildRaw(alias, provider, model);
+    const apiKey = provider.api_key === undefined ? undefined : await resolveSecret(provider.api_key);
+    return { ...built, model: guardKey(built.model, `${alias}/${model}`, provider.api_key, apiKey) };
   };
 
   const gatewayCache = options.gatewayCache ?? memoryGatewayCache();

@@ -80,6 +80,9 @@ local: { type: ollama, base_url: http://localhost:11434, timeout_s: 900 }
 `qajitsu doctor --models` probes every role and lists missing capabilities. A role refuses a model without a
 capability it needs (tools, structured output, vision for the auditor, context window).
 
+A provider that refuses the API key (HTTP 401 or 403) stops with `MODEL_KEY_REFUSED`: the message names the model,
+the status and the secret reference of the provider's `api_key` (never the key itself) and points to `qj doctor --models`.
+
 ## Cloud providers: what is verified (REQ-LLM-01)
 
 The Anthropic path is checked against the published Claude Messages API documentation, without a key or network
