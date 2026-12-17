@@ -1,4 +1,9 @@
-import type { ConsoleEnvironments, EnvironmentCheck } from "./environments.js";
+import {
+  versionMatch,
+  type ConsoleEnvironments,
+  type EnvironmentCheck,
+  type TicketChange,
+} from "./environments.js";
 import type { LocalEnvJob } from "./local-env.js";
 import { esc, page } from "./pages.js";
 
@@ -24,6 +29,10 @@ export function environmentsPage(
     readonly local?: readonly (LocalEnvJob & { readonly logFiles: readonly string[] })[];
     /** The job a restart was just asked for. */
     readonly restarting?: string | undefined;
+    /** Watching (REQ-WEB-06/AC2): offered when the person may check; on, the page re-checks and reloads. */
+    readonly watch?: { readonly on: boolean; readonly everyMs: number; readonly until?: string } | undefined;
+    /** The ticket whose change the deployed versions are compared with, and that change when it has a run. */
+    readonly compare?: { readonly ticket: string; readonly change: TicketChange | undefined } | undefined;
   },
 ): string {
   const base = `/p/${seg(slug)}/envs`;
@@ -42,7 +51,7 @@ export function environmentsPage(
       const last =
         check === undefined
           ? `<span class="muted">not checked yet</span>`
-          : `${check.ok ? "healthy" : "not healthy"}: ${esc(check.detail)}${check.version === undefined ? "" : `, version <code>${esc(check.version)}</code>`} <span class="muted">(${esc(check.at)})</span>`;
+          : `${check.ok ? "healthy" : "not healthy"}: ${esc(check.detail)}${check.version === undefined ? "" : `, version <code>${esc(check.version)}</code>`} <span class="muted">(checked ${esc(check.at)})</span>${matchText(check, options.compare)}`;
       const rows = [
         ["Mode", `${e.mode}${e.isDefault ? " · default" : ""}${e.production ? " · production" : ""}`],
         ["Address", e.baseUrl ?? ""],
@@ -65,13 +74,41 @@ export function environmentsPage(
     })
     .join("");
   const localSection = localBuilds(slug, envs, options);
+  const watchForm =
+    options.watch === undefined
+      ? ""
+      : `<form method="get" action="${base}"><label>Compare with the change of <input name="ticket" value="${esc(options.compare?.ticket ?? "")}" placeholder="SHOP-482" size="12"></label> <button type="submit">Compare</button></form><form method="post" action="${base}/watch"><input type="hidden" name="csrf" value="${esc(options.csrf ?? "")}"><input type="hidden" name="action" value="${options.watch.on ? "stop" : "start"}"><button type="submit">${options.watch.on ? "Stop watching" : "Watch"}</button></form>${
+          options.watch.on
+            ? `<p class="muted">Watching until ${esc(options.watch.until ?? "")}: each environment runs may reach is checked again every ${esc(String(Math.round(options.watch.everyMs / 1000)))} s while this page is open.</p>`
+            : `<p class="muted">Watch re-checks every ${esc(String(Math.round(options.watch.everyMs / 1000)))} s for an hour while this page is open.</p>`
+        }`;
   return page(
     `${slug} · environments`,
     [[slug, `/p/${seg(slug)}`]],
-    `${hooks}${localSection}<p class="muted">Credentials appear only as secret:// references; replace their values on the <a href="/p/${seg(slug)}/secrets">Secrets</a> page. Check now asks the health and version paths, only of an environment runs may reach.</p>${
+    `${hooks}${watchForm}${localSection}<p class="muted">Credentials appear only as secret:// references; replace their values on the <a href="/p/${seg(slug)}/secrets">Secrets</a> page. Check now asks the health and version paths, only of an environment runs may reach.</p>${
       envs.environments.length === 0 ? `<p class="muted">No profiles in .qa/envs/.</p>` : sections
     }`,
+    options.watch?.on === true
+      ? `<meta http-equiv="refresh" content="${String(Math.max(5, Math.round(options.watch.everyMs / 1000)))}">`
+      : "",
   );
+}
+
+/** Whether a checked environment runs the compared ticket's change (REQ-WEB-06/AC2, REQ-ENV-02). */
+function matchText(
+  check: EnvironmentCheck,
+  compare: { readonly ticket: string; readonly change: TicketChange | undefined } | undefined,
+): string {
+  if (compare === undefined) return "";
+  if (compare.change === undefined)
+    return `<br><span class="muted">${esc(compare.ticket)} has no run to compare with.</span>`;
+  const result = versionMatch(check.version, compare.change);
+  const change = compare.change.shas.map((s) => s.slice(0, 12)).join(", ");
+  return result === "match"
+    ? `<br>runs the change of ${esc(compare.ticket)} (<code>${esc(change)}</code>, run ${esc(compare.change.runId)})`
+    : result === "mismatch"
+      ? `<br><strong>does not run the change of ${esc(compare.ticket)}</strong> (<code>${esc(change)}</code>, run ${esc(compare.change.runId)})`
+      : `<br><span class="muted">whether it runs the change of ${esc(compare.ticket)} is unknown: no deployed version (version_path) to compare.</span>`;
 }
 
 /** What a local environment job shows as its state. */

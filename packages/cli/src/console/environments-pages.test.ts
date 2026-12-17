@@ -36,9 +36,14 @@ const setup = async (
     readonly config?: readonly string[];
     /** Lines of the project's `.env.local`, written before the console starts. */
     readonly envLocal?: string;
+    /** How often a watched page re-checks (REQ-WEB-06/AC2). */
+    readonly envWatchMs?: number;
+    /** Run the demo pipeline first, so the ticket has a run with its change. */
+    readonly executed?: boolean;
   } = {},
 ) => {
   const p = await createDemoPipeline({ config: options.config ?? [] });
+  if (options.executed === true) await p.executed();
   const spawned: (readonly string[])[] = [];
   cleanups.push(p.cleanup);
   const qaDir = join(p.project, ".qa");
@@ -51,6 +56,7 @@ const setup = async (
     token: TOKEN,
     now: () => new Date("2026-12-16T10:00:00.000Z"),
     ...(options.fetch ? { envFetch: options.fetch } : {}),
+    ...(options.envWatchMs === undefined ? {} : { envWatchMs: options.envWatchMs }),
     ...(options.jobs === false
       ? {}
       : {
@@ -133,6 +139,108 @@ describe("console environments page (REQ-WEB-06)", () => {
     expect(page).toMatch(/not healthy: not checked: [^<]*allowlist/);
     expect(called.some((u) => u.includes("elsewhere.example.test"))).toBe(false);
     expect(called.some((u) => u.endsWith("/health"))).toBe(true);
+  });
+
+  it("REQ-WEB-06/AC2: watching re-checks health and version on its interval and compares the deployed version with a ticket's change", async () => {
+    const called: string[] = [];
+    let deployed = "";
+    let release: (() => void) | undefined;
+    const fakeFetch: typeof globalThis.fetch = async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      called.push(url);
+      // While `release` is set, health answers wait for it (a slow environment).
+      if (release !== undefined && url.endsWith("/health")) await new Promise<void>((r) => (release = r));
+      return url.endsWith("/version")
+        ? Response.json({ sha: deployed })
+        : new Response("ok", { status: 200 });
+    };
+    const s = await setup({ fetch: fakeFetch, envWatchMs: 0, executed: true });
+    await writeFile(s.file, `${await readFile(s.file, "utf8")}version_path: /version\n`);
+    // Profiles runs may not reach are never called, watched or not.
+    await writeFile(
+      join(s.qaDir, "envs", "elsewhere.yaml"),
+      "base_url: https://elsewhere.example.test\naccounts: {}\n",
+    );
+    await writeFile(
+      join(s.qaDir, "envs", "prod.yaml"),
+      "base_url: https://shop.example.test\nproduction: true\naccounts: {}\n",
+    );
+    const record = JSON.parse(await readFile(join(s.p.runDir, "run.json"), "utf8")) as {
+      repos: Record<string, { sha: string; role?: string }>;
+    };
+    const sha = Object.values(record.repos).find((r) => r.role !== "tests")?.sha ?? "";
+    expect(sha).toMatch(/^[0-9a-f]{7,40}$/);
+    deployed = sha;
+    // Without watching, nothing is checked by opening the page; a link alone never starts watching.
+    const plain = await s.get("/p/demo/envs?watch=1");
+    expect(plain).toContain("not checked yet");
+    expect(plain).toContain(">Watch</button>");
+    expect(plain).not.toContain('http-equiv="refresh"');
+    expect(called).toHaveLength(0);
+    // Watch is a POST of the signed-in session: the page then checks at once, says until when, and reloads.
+    expect(
+      (
+        await s.post("/p/demo/envs/watch", [
+          ["csrf", s.csrf],
+          ["action", "start"],
+        ])
+      ).status,
+    ).toBe(303);
+    const watched = await s.get("/p/demo/envs?ticket=DEMO-1");
+    expect(watched).toContain('http-equiv="refresh" content="5"');
+    expect(watched).toContain("Watching until 2026-12-16T11:00:00.000Z");
+    expect(watched).toContain(">Stop watching</button>");
+    expect(watched).toContain(`version <code>${sha}</code>`);
+    expect(watched).toContain("(checked 2026-12-16T10:00:00.000Z)");
+    expect(watched).toContain(`runs the change of DEMO-1 (<code>${sha.slice(0, 12)}</code>`);
+    expect(called.filter((u) => u.endsWith("/health"))).toHaveLength(1);
+    // A new deployment that is not the change shows as such on the next reload.
+    deployed = "0123456789abcdef0123";
+    expect(await s.get("/p/demo/envs?ticket=DEMO-1")).toContain(
+      "<strong>does not run the change of DEMO-1</strong>",
+    );
+    expect(called.filter((u) => u.endsWith("/health"))).toHaveLength(2);
+    // Reloads that overlap while an environment is slow share one check.
+    release = () => undefined;
+    const loads = [s.get("/p/demo/envs"), s.get("/p/demo/envs"), s.get("/p/demo/envs")];
+    for (let i = 0; i < 100 && called.filter((u) => u.endsWith("/health")).length < 3; i += 1)
+      await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(called.filter((u) => u.endsWith("/health"))).toHaveLength(3);
+    const done = release;
+    release = undefined;
+    done();
+    await Promise.all(loads);
+    expect(called.some((u) => u.includes("elsewhere.example.test") || u.includes("shop.example.test"))).toBe(
+      false,
+    );
+    // Stop watching: the page no longer checks or reloads.
+    await s.post("/p/demo/envs/watch", [
+      ["csrf", s.csrf],
+      ["action", "stop"],
+    ]);
+    const stopped = await s.get("/p/demo/envs");
+    expect(stopped).not.toContain('http-equiv="refresh"');
+    expect(called.filter((u) => u.endsWith("/health"))).toHaveLength(3);
+    // A ticket without a run, and a key that is not one, compare nothing.
+    expect(await s.get("/p/demo/envs?ticket=DEMO-9")).toContain("DEMO-9 has no run to compare with.");
+    expect(await s.get("/p/demo/envs?ticket=..%2Fx")).not.toContain("compare with.");
+  });
+
+  it("REQ-WEB-06/AC2: a console without buttons never checks on its own", async () => {
+    const called: string[] = [];
+    const s = await setup({
+      jobs: false,
+      fetch: (input) => {
+        called.push(input instanceof Request ? input.url : input.toString());
+        return Promise.resolve(new Response("ok"));
+      },
+      envWatchMs: 0,
+    });
+    const page = await s.get("/p/demo/envs?watch=1");
+    expect(page).not.toContain('http-equiv="refresh"');
+    expect(page).not.toContain(">Watch</button>");
+    expect(called).toHaveLength(0);
   });
 
   it("REQ-WEB-06/AC1: a profile's change is previewed as a diff and saved only after a confirmation", async () => {

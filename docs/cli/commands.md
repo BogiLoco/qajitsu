@@ -1161,7 +1161,11 @@ the profiles of `.qa/envs/` with their mode (built locally or provided), address
 allowlist and the production ban, with the reason when not), test account aliases, login and the setup and teardown
 hooks; credentials appear only as `secret://` references, replaced on the Secrets page. Check now asks an environment's
 health path and version path, only when runs may reach it, and shows the outcome, the deployed version and the time of
-the check. A profile is edited as its YAML with a diff, the schema check and a confirmation, like a settings section; a
+the check. Watch (a button, for that signed-in session, for an hour; a link alone never starts it) re-checks every
+environment runs may reach every 30 seconds while the page is open (it reloads itself; overlapping reloads share one
+check), and Compare with the change of a ticket shows whether each deployed version runs that ticket's change (its
+latest run's repositories, the comparison a run makes; unknown without a `version_path`). Watching needs the same role
+as Check now, and a console without buttons never checks on its own. A profile is edited as its YAML with a diff, the schema check and a confirmation, like a settings section; a
 profile holding a value that looks like a secret is read-only, a new secret-like value is refused, and a production
 profile stays production from the console. When a profile is built locally, the page's Built locally section starts
 `qj env up <ticket> [--run <id>]` as a job held in the foreground (never `--detach`), shows each start as starting, up
