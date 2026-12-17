@@ -254,7 +254,7 @@ export const LIVE_JS = `"use strict";
         const name = document.createElement("h4");
         name.textContent = o.caseId;
         const pre = document.createElement("pre");
-        pre.textContent = o.lines.join("\n");
+        pre.textContent = o.lines.join("\\n");
         block.append(name, pre);
         return block;
       }));

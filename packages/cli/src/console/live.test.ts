@@ -1,7 +1,9 @@
 import { mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { Script } from "node:vm";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDemoPipeline } from "../../../../tests/support/cli-pipeline.js";
+import { LIVE_JS } from "./live.js";
 import { livePage } from "./pages-live.js";
 import { startConsole } from "./server.js";
 import { readRunVerdict } from "./verdict-view.js";
@@ -42,6 +44,12 @@ const setup = async () => {
 };
 
 describe("the console's live view of a run (REQ-WEB-05)", () => {
+  it("REQ-WEB-05/AC1: the live view's script is valid JavaScript as the browser receives it (an escape in its source once broke it)", () => {
+    expect(() => new Script(LIVE_JS)).not.toThrow();
+    // Output lines are joined with a newline escape, not a line break inside a string.
+    expect(LIVE_JS).toContain('o.lines.join("\\n")');
+  });
+
   it("REQ-WEB-05/AC1+AC4: a finished run shows the computed statuses, masked, with the details panel closed; one script from the console", async () => {
     const s = await setup();
     const res = await s.get(`${s.base}/live`);
