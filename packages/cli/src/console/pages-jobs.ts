@@ -42,7 +42,15 @@ export function jobTray(jobs: readonly ConsoleJob[], max = 6): string {
   const items = shown
     .map(
       (j) =>
-        `<li><a href="/jobs/${seg(j.project)}/${seg(j.id)}">${esc(j.project)}: ${esc(label(j))}</a> <span class="muted">${esc(jobStateText(j))}</span></li>`,
+        `<li><a href="/jobs/${seg(j.project)}/${seg(j.id)}">${esc(j.project)}: ${esc(label(j))}</a> <span class="muted">${esc(jobStateText(j))}</span>${
+          // A running run with a known run links straight to its live view (REQ-WEB-12/AC2).
+          holding(j) &&
+          j.job?.ticket !== undefined &&
+          j.job.runId !== undefined &&
+          ["run", "resume", "explore"].includes(j.job.command)
+            ? ` <a href="/p/${seg(j.project)}/t/${seg(j.job.ticket)}/r/${seg(j.job.runId)}/live">live</a>`
+            : ""
+        }</li>`,
     )
     .join("");
   return `<aside class="jobs"><strong>Jobs</strong> <span class="muted">(${String(running.length)} running)</span><ul>${items}</ul></aside>`;
@@ -153,9 +161,18 @@ export function jobPage(
     job.state?.end?.code === 0
       ? `<section class="question"><h2>Install</h2><form method="post" action="/p/${seg(job.project)}/jobs"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="command" value="setup"><input type="hidden" name="variant" value="install"><input type="hidden" name="plan" value="${esc(job.id)}"><label><input type="checkbox" name="confirm" value="1" required> I read the plan below: install these tools and accept the licences it lists</label> <button type="submit">Install these tools</button></form><p class="muted">Steps that need administrator rights (sudo) cannot ask for a password here and fail with what to run in a terminal; on a machine with password-less sudo they run as root. Nothing is installed if the plan changed since this check.</p></section>`
       : "";
+  // REQ-WEB-12/AC4: a run whose job's process died is offered to resume, as qj resume would: it starts a new job.
+  const resume =
+    job.liveness === "interrupted" &&
+    csrf !== undefined &&
+    liveRun !== undefined &&
+    job.job?.ticket !== undefined &&
+    (job.job.command === "run" || job.job.command === "resume")
+      ? `<p>The job's process is gone; the run can go on from its last checkpoint.</p><form method="post" action="/p/${seg(job.project)}/t/${seg(job.job.ticket)}/jobs"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="command" value="resume"><input type="hidden" name="run" value="${esc(liveRun)}"><button type="submit">Resume</button></form>`
+      : "";
   const body = `<table>${rows}</table>${registered}${install}${
     answerSent ? `<p class="muted">Answer sent; the job takes it within a second.</p>` : ""
-  }${csrf === undefined || question === undefined ? "" : questionSection(job, question, csrf)}${cancel}${results}<h2>Output</h2>${
+  }${csrf === undefined || question === undefined ? "" : questionSection(job, question, csrf)}${cancel}${resume}${results}<h2>Output</h2>${
     scan === "unscanned"
       ? `<p class="muted">The log could not be scanned for credentials and is not shown.</p>`
       : ""

@@ -201,7 +201,7 @@ which are cheap, and why, before the monthly budget runs out.
 
 ### REQ-WEB-12 · Run the pipeline from the console
 
-- Status: in-progress
+- Status: implemented
 - Priority: must
 - Stage: 5
 - Related: REQ-WEB-01, REQ-WEB-05, REQ-WEB-07, REQ-FLOW-09, REQ-PRJ-04, REQ-EXEC-11, REQ-PUB-01, REQ-PUB-07, INV-1, INV-3, INV-9, ADR-0019
@@ -213,14 +213,14 @@ the decisions the CLI asks for.
 
 **Acceptance criteria**
 
-- [ ] AC1: From the console a person starts fetch (a ticket key, or a PR/MR URL with an optional ref), plan, run (with
+- [x] AC1: From the console a person starts fetch (a ticket key, or a PR/MR URL with an optional ref), plan, run (with
       the environment and the options the CLI offers), resume and cancel; each runs the same command with the same
       checks as the CLI and records that it was started from the console.
-- [ ] AC2: Started work runs as a background job of its project: closing the page or the browser does not stop it, and
+- [x] AC2: Started work runs as a background job of its project: closing the page or the browser does not stop it, and
       a job tray on every page lists running and recent jobs with their progress and a link to their live view.
-- [ ] AC3: Jobs of different projects run at the same time; within a project the CLI's run locks apply, and starting
+- [x] AC3: Jobs of different projects run at the same time; within a project the CLI's run locks apply, and starting
       work that is already running is refused with the reason instead of running it twice.
-- [ ] AC4: Cancel stops a job through the run's own cancel path and the run ends BLOCKED or NOT_RUN with the reason,
+- [x] AC4: Cancel stops a job through the run's own cancel path and the run ends BLOCKED or NOT_RUN with the reason,
       never PASSED; `qj cancel` does the same from a terminal. Jobs outlive a console restart and are shown again; a
       job whose process died is shown as interrupted with resume offered.
 - [x] AC5: The ticket page shows the stages (fetch, plan, approve, run, audit, publish) with the state of each, read
@@ -228,7 +228,7 @@ the decisions the CLI asks for.
 - [x] AC6: What the CLI asks a person is a form: a manual step the run waits for (as `qj answer`), the publish preview
       with its confirm button, bugs to create after similar open bugs are shown; nothing is approved, published or
       created without that confirmation.
-- [ ] AC7: A job's output passes the masking layer; a job that fails shows its error and exit code, never a success.
+- [x] AC7: A job's output passes the masking layer; a job that fails shows its error and exit code, never a success.
 
 ### REQ-WEB-13 · Projects and their settings from the console
 

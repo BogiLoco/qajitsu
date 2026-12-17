@@ -1054,9 +1054,11 @@ you make one (ADR-0020).
 
 A ticket's page starts work (REQ-WEB-12, ADR-0020): fetch (with a `repo=ref` or a pull or merge request), plan, run
 (with an environment) and resume, each as the matching `qajitsu` command in the background, under the person who
-started the console. Every page lists the jobs that run and the latest that ended; a job's page shows its command, its
-state in words ("running", "waiting for you", "ended (exit 0)", "failed (exit 3)", "interrupted") and its log, masked
-again for display. A running job's page has a Cancel button: a run, resume or explore is asked to stop through its run's
+started the console. Every page lists the jobs that run and the latest that ended, a running run with a link to its
+live view; a job's page shows its command, its state in words ("running", "waiting for you", "ended (exit 0)", "failed
+(exit 3)", "interrupted") and its log, masked again for display. A run or resume whose process died (after a crash or a
+restart of the machine) shows as interrupted with a Resume button, which starts `qajitsu resume` on that run as a new
+job. A running job's page has a Cancel button: a run, resume or explore is asked to stop through its run's
 `control/cancel.json` (its cases end cancelled, nothing is published; see `qajitsu cancel`) and its process group gets
 SIGTERM if it still runs after 60 seconds, SIGKILL 15 seconds later; fetch, plan, publish and bug are stopped with
 SIGTERM at once. Only a job alive by its own pid and start time is signalled; one that does not respond asks first.
