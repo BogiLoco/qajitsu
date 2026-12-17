@@ -30,6 +30,25 @@ const otherProject = async () => {
   return repo;
 };
 
+/**
+ * Tools as an installed machine reports them. Without it a test probes the real machine's tools, each with a 15 s
+ * limit: on a slow CI runner a few slow answers passed the 30 s test timeout (Release run of 2026-12-17).
+ */
+const installedTools = (cmd: string, args: readonly string[]): Promise<string | undefined> =>
+  Promise.resolve(
+    cmd === "docker" && args[0] === "compose"
+      ? "v2.29.0"
+      : cmd === "docker"
+        ? "Docker version 27.0.0, build abc1234"
+        : cmd === "git"
+          ? "git version 2.47.0"
+          : cmd === "java"
+            ? 'openjdk version "17.0.12" 2024-07-16'
+            : args.includes("--json")
+              ? "{}"
+              : "1.0.0",
+  );
+
 const run = async (
   cwd: string,
   args: string[],
@@ -55,7 +74,7 @@ const run = async (
       random: () => 0,
       fetch: globalThis.fetch,
       gitExec: () => Promise.resolve({ stdout: "", stderr: "" }),
-      ...(versionExec ? { versionExec } : {}),
+      versionExec: versionExec ?? installedTools,
     },
   })
     .exitOverride()
