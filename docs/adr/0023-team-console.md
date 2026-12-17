@@ -1,7 +1,7 @@
 # ADR-0023: The team console signs people in through OIDC and checks a role per project on every request
 
-- Status: proposed
-- Date: 2026-12-16
+- Status: accepted
+- Date: 2026-12-16 (accepted 2026-12-16)
 - Related: REQ-WEB-17, REQ-WEB-12, REQ-WEB-13, REQ-CI-07, REQ-SCALE-01, INV-1, INV-8, ADR-0019, ADR-0020
 
 ## Context

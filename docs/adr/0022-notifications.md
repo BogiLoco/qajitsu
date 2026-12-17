@@ -1,7 +1,7 @@
 # ADR-0022: Notifications go through an outbox and notifier plugins, with text computed by the core
 
-- Status: proposed
-- Date: 2026-12-16
+- Status: accepted
+- Date: 2026-12-16 (accepted 2026-12-16)
 - Related: REQ-PUB-12, REQ-GEN-11, REQ-GEN-14, REQ-WEB-12, REQ-FLOW-04, REQ-CFG-06, INV-6, INV-8, INV-12, ADR-0011,
   ADR-0015, ADR-0020
 
