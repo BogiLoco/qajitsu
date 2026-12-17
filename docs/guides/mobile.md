@@ -126,6 +126,11 @@ version; the report shows them next to "Code". Without code, `qj plan` also reco
 environment's web pages) for the planner, so plan expectations use the names the app shows. An iOS app uploaded to a
 device farm (`farm.app`) needs no repository either.
 
+Only the first screen is recorded. An element of a later screen that the plan expects to be there is a warning to
+confirm (shown with the plan and by `qj approve`): check its name, a step
+that looks for a name no element has cannot pass. An element the plan
+expects to be absent must be one the recorded screen or the code knows, because a misspelled name is always absent.
+
 ## Security notes
 
 - `app: { source: build }` runs the analysed branch's build script on this machine, so it only runs with

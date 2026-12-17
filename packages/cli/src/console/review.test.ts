@@ -115,6 +115,35 @@ describe("plan review in the console (REQ-WEB-07, REQ-WEB-01/AC3)", () => {
     );
   }, 240_000);
 
+  it("REQ-EXEC-22/AC11: what a person has to confirm is on the review page before the approve button; a failed check is said", async () => {
+    let fail = false;
+    const { base, get } = await setup((home) => ({
+      ...realActions(home),
+      flags: () =>
+        fail
+          ? Promise.reject(new Error("broken"))
+          : Promise.resolve(["TC-01 S2 testid:<title> is not on the app's first screen"]),
+    }));
+    const html = await (await get(`${base}/review`)).text();
+    expect(html).toContain("testid:&lt;title&gt; is not on the app");
+    expect(html.indexOf("Confirm before approving")).toBeGreaterThan(0);
+    expect(html.indexOf("Confirm before approving")).toBeLessThan(html.indexOf("Approve and freeze v1"));
+    fail = true;
+    expect(await (await get(`${base}/review`)).text()).toContain("The plan checks could not be run");
+  }, 240_000);
+
+  it("REQ-EXEC-22/AC11: the console's own checks are those of qj approve", async () => {
+    const { base, get, post, csrfOf, runDir } = await setup(realActions);
+    expect(await (await get(`${base}/review`)).text()).not.toContain("Confirm before approving");
+    const text = await readFile(join(runDir, "plan", "plan.v1.yaml"), "utf8");
+    const changed = text.replace(/total: 1\.01/, "total: TBD");
+    expect(changed).not.toBe(text);
+    await post(`${base}/edit`, { csrf: await csrfOf(), plan: changed });
+    const html = await (await get(`${base}/review`)).text();
+    expect(html).toContain("Approve and freeze v2");
+    expect(html).toMatch(/Confirm before approving<\/h2><ul><li class="gap">TC-01 S1/);
+  }, 240_000);
+
   it("REQ-WEB-01/AC3: a change needs the console's origin, the session's form token and a small form", async () => {
     const calls: string[] = [];
     const fake: ConsoleActions = {

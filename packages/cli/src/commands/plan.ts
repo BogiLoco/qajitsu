@@ -360,6 +360,21 @@ export async function planRisks(
   };
 }
 
+/** Flags one per line, without the review's marker. */
+const flagLines = (flags: readonly PlanFlag[]): string[] =>
+  formatPlanFlags(flags)
+    .split("\n")
+    .map((l) => l.replace(/^\s*!\s*/, ""))
+    .filter((l) => l !== "");
+
+/** What a person confirms against the recorded pages, for the review and the approval; empty without any. */
+const advisoryLines = (flags: readonly PlanFlag[]): string => {
+  const advisory = flags.filter((f) => isAdvisoryFlag(f));
+  return advisory.length === 0
+    ? ""
+    : `To confirm against the recorded pages, not blocking (${String(advisory.length)}):\n${formatPlanFlags(advisory)}\n`;
+};
+
 /** Records what was approved although code could not check it (REQ-PLAN-09/AC4). */
 async function recordPlanFlags(
   session: RunSession,
@@ -723,6 +738,8 @@ export async function runPlan(
       io.write(
         `Plan v${String(next.version)} from ${draftBy}: ${String(next.cases.length)} case(s), ${String(next.open_questions.length)} open question(s), waiting for a person's review\n${ws.path("plan", `plan.v${String(next.version)}.md`)}\n`,
       );
+      // REQ-EXEC-22/AC11: the person reviewing the version sees what only they can confirm.
+      io.write(advisoryLines(flagsOf(next)));
       await tellPlanWaits(session, ports, next);
       return 0;
     }
@@ -773,15 +790,11 @@ export async function runPlan(
       // REQ-PLAN-09/AC3: what code cannot check, next to the plan.
       const flags = flagsOf(current);
       const blocking = flags.filter((f) => !isAdvisoryFlag(f));
-      const advisory = flags.filter((f) => isAdvisoryFlag(f));
       if (blocking.length > 0)
         io.write(
           `Cannot be checked as written (${String(blocking.length)}):\n${formatPlanFlags(blocking)}\n`,
         );
-      if (advisory.length > 0)
-        io.write(
-          `To confirm against the recorded pages, not blocking (${String(advisory.length)}):\n${formatPlanFlags(advisory)}\n`,
-        );
+      io.write(advisoryLines(flags));
       // REQ-PLAN-14/AC3: what of the ticket and the change no case covers, next to the plan.
       const gaps = gapsOf(current);
       // REQ-PLAN-16, REQ-LLM-14/AC2: what code found in this version, for the plan and agent metrics.
@@ -971,6 +984,26 @@ export async function applyPlanEdit(
   }
 }
 
+/**
+ * What code cannot check or asks a person to confirm in a plan version, for the console's review before its approve
+ * button (REQ-EXEC-22/AC11), by the checks `qj approve` runs.
+ */
+export async function planFlagsForReview(
+  rawKey: string,
+  options: { readonly run: string; readonly version: number },
+  io: CommandIO,
+  ports: RuntimePorts & ModelPorts,
+): Promise<string[]> {
+  const masker = ports.masker ?? createMasker();
+  const session = await openSession(rawKey, options.run, io.cwd, ports, masker);
+  const { plan } = await readPlan(session.ws, options.version);
+  const context = await buildChangeContext(session.ws, [], {
+    indexCache: codeIndexCache(session.project),
+    testIdAttribute: session.project.config.web.test_id_attribute,
+  });
+  return flagLines((await planFlagsOf(session, context))(plan)).map((l) => masker.maskText(l));
+}
+
 /** Options of `qajitsu approve`. */
 export interface ApproveOptions {
   readonly run?: string | undefined;
@@ -1043,7 +1076,9 @@ export async function runApprove(
     }
     // REQ-PLAN-09/AC4: expectations code cannot check need an explicit confirmation.
     // Advisory flags are shown with the plan; only expectations code cannot check block the approval.
-    const flags = (await planFlagsOf(session, context))(plan).filter((f) => !isAdvisoryFlag(f));
+    const allFlags = (await planFlagsOf(session, context))(plan);
+    const flags = allFlags.filter((f) => !isAdvisoryFlag(f));
+    io.write(advisoryLines(allFlags));
     // REQ-PLAN-14/AC4: what no case covers needs its own confirmation.
     const gaps = (await coverageOf(session, context))(plan);
     const checkPerson = (): void => {
@@ -1074,10 +1109,8 @@ export async function runApprove(
       plan,
       planText: text,
       context,
-      flags: formatPlanFlags(flags)
-        .split("\n")
-        .map((l) => l.replace(/^\s*!\s*/, ""))
-        .filter((l) => l !== ""),
+      flags: flagLines(flags),
+      toConfirm: flagLines(allFlags.filter((f) => f.kind === "later-screen")),
       gaps: gapLines(gaps),
       person: approver,
       asPerson: options.person === true,
@@ -1101,7 +1134,8 @@ export async function runApprove(
       "plan.approved",
       { ...approval },
     );
-    await recordPlanFlags(session, flags, flow.approver);
+    // The warnings the approval showed are kept with the confirmed flags, each with its kind (REQ-EXEC-22/AC11).
+    await recordPlanFlags(session, allFlags, flow.approver);
     await recordCoverageGaps(session, gaps, flow.approver);
     await comment?.(
       "approval-frozen",

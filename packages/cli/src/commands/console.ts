@@ -13,7 +13,7 @@ import {
 import type { ModelPorts } from "../session.js";
 import type { CommandIO } from "./fetch.js";
 import { runAnswer } from "./manual.js";
-import { applyPlanEdit, runApprove, runPlan } from "./plan.js";
+import { applyPlanEdit, planFlagsForReview, runApprove, runPlan } from "./plan.js";
 import type { RunPorts } from "./run.js";
 
 /**
@@ -60,6 +60,15 @@ export function consoleActions(ports: RuntimePorts & ModelPorts, user: string): 
     return next;
   };
   return {
+    flags: async (target, version) => {
+      let flags: string[] = [];
+      const result = await on(target, async (io, p) => {
+        flags = await planFlagsForReview(target.ticket, { run: target.runId, version }, io, p);
+        return 0;
+      });
+      if (!result.ok) throw new QajitsuError("PLAN_FLAGS_UNKNOWN", result.output);
+      return flags;
+    },
     approve: (target, o) =>
       serial(target, () =>
         on(target, (io, p) =>

@@ -16,6 +16,7 @@ export type PlanFlagKind =
   | "selector"
   | "account"
   | "recorded-text"
+  | "later-screen"
   | "dialog"
   | "record";
 
@@ -28,6 +29,35 @@ export interface PlanFlag {
   readonly field?: string | undefined;
   readonly value?: unknown;
   readonly reason: string;
+}
+
+/**
+ * Whether a later screen of a native app can have an element of this name that says something about the app
+ * (REQ-EXEC-22/AC11): the kinds a plan may use there, as one selector. Android's own ids (`android:id/content`) are on
+ * every screen, so finding one proves nothing.
+ */
+const nativeName = (selector: string): boolean =>
+  /^(testid|label|text):/.test(selector) &&
+  !selector.includes(" >> ") &&
+  !selector.startsWith("testid:android:id/");
+
+/**
+ * Whether an expected state can only hold when the element is on the screen (REQ-EXEC-22/AC11). A missing element reads
+ * as not visible, so an expected absence holds for any made-up name; the other properties alone are not relied on.
+ */
+function provesPresence(
+  state:
+    | {
+        readonly visible?: boolean | undefined;
+        readonly in_viewport?: boolean | undefined;
+        readonly text?: string | undefined;
+        readonly value?: string | undefined;
+      }
+    | undefined,
+): boolean {
+  if (state === undefined || state.visible === false || state.in_viewport === false) return false;
+  const filled = (s: string | undefined): boolean => s !== undefined && s.trim() !== "";
+  return state.visible === true || state.in_viewport === true || filled(state.text) || filled(state.value);
 }
 
 /** Words that make a lower-case identifier a name standing in for a value (`expected_total`, `reduced_value`). */
@@ -347,10 +377,25 @@ export function checkPlanExpectations(
               `state.${path} needs the application's test hook, and no recorded page exposes one: check what the page shows with "elements" or "texts" instead`,
               `state.${path}`,
             );
+        // REQ-EXEC-22/AC11: of an app without its code only the first screen is known; later ones cannot be judged.
+        const firstScreenOnly =
+          c.type === "mobile" &&
+          recorded.every((x) => x.where === "app:start") &&
+          !(inventory?.selectors ?? []).some((x) =>
+            x.platforms.some((p) => target?.platforms.includes(p) === true),
+          );
         for (const sel of unknownSelectors(Object.keys(e.elements ?? {}), c.type, {
           screens: recorded,
           inventory: options.inventory,
-        }))
+        })) {
+          if (firstScreenOnly && nativeName(sel) && provesPresence(e.elements?.[sel])) {
+            flag(
+              "later-screen",
+              `${sel} is not on the app's first screen, the only one recorded: confirm that a later screen has an element of this name`,
+              `elements.${sel}`,
+            );
+            continue;
+          }
           flag(
             "selector",
             // Dogfood pass 2026-10-25: "testid:manifest" planned for the installable app.
@@ -359,6 +404,7 @@ export function checkPlanExpectations(
               : `${sel} matches no element recorded on the environment's pages`,
             `elements.${sel}`,
           );
+        }
         continue;
       }
       // A platform without any id in the code (e.g. its app is not in the repositories) cannot be judged.
@@ -482,10 +528,11 @@ export function formatNumericConversions(conversions: readonly NumericConversion
 /**
  * Whether a flag only asks a person to look (shown with the plan, never blocking approval): an expected text the
  * recorded pages show differently may be guessed, or may be what the change or an earlier step brings about, which
- * code cannot tell (CLI flow 2026-10-28: "Offline" after the step goes offline).
+ * code cannot tell (CLI flow 2026-10-28: "Offline" after the step goes offline). An element of an app's later screen
+ * (REQ-EXEC-22/AC11) may be misnamed; a step that looks for a name no element has cannot pass.
  */
 export function isAdvisoryFlag(flag: PlanFlag): boolean {
-  return flag.kind === "recorded-text";
+  return flag.kind === "recorded-text" || flag.kind === "later-screen";
 }
 
 /** The flags as lines for the review (REQ-PLAN-09/AC3). */

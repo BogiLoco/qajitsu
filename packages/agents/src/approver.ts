@@ -60,6 +60,8 @@ export async function runPlanApprover(
     readonly plan: Plan;
     readonly context: ChangeContext;
     readonly flags: readonly string[];
+    /** What only a person can confirm, e.g. names on screens nobody recorded (REQ-EXEC-22/AC11). */
+    readonly toConfirm?: readonly string[];
     /** What of the ticket and the change no case covers, computed by code (REQ-PLAN-14). */
     readonly gaps?: readonly string[];
     readonly modelRef: string;
@@ -87,6 +89,14 @@ export async function runPlanApprover(
     return {
       decision: "handover",
       reasons: [`code flagged ${String(input.flags.length)} expectation(s) it cannot check`, ...input.flags],
+      decidedBy: "code",
+      model: "code",
+    };
+  const toConfirm = input.toConfirm ?? [];
+  if (toConfirm.length > 0)
+    return {
+      decision: "handover",
+      reasons: [`${String(toConfirm.length)} expectation(s) need a person to confirm them`, ...toConfirm],
       decidedBy: "code",
       model: "code",
     };
