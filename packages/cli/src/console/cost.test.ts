@@ -1,9 +1,18 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { unzip, type SpendEntry } from "@qajitsu/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDemoPipeline } from "../../../../tests/support/cli-pipeline.js";
-import { costCsv, costReport, ticketCost } from "./cost.js";
+import {
+  costCsv,
+  costReport,
+  costTrend,
+  readRunTags,
+  releaseCost,
+  ticketCost,
+  type RunTags,
+} from "./cost.js";
 import { startConsole } from "./server.js";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -144,6 +153,114 @@ describe("cost view (REQ-WEB-11)", () => {
     ]);
   });
 
+  const TAGS = new Map<string, RunTags>([
+    ["DEMO-1/20261210-1000-aaaa", { labels: ["checkout"], components: ["cart"] }],
+    ["DEMO-3/20261120-0900-cccc", { labels: ["checkout"], components: ["search"] }],
+  ]);
+
+  it("REQ-WEB-11/AC4: label, component and release filters count only their tickets' runs; a run without a snapshot matches no label", () => {
+    const all = { period: "all", now: NOW, timeZone: "UTC" } as const;
+    const label = costReport(LEDGER, { ...all, filter: { label: "checkout", tags: TAGS } });
+    // DEMO-2 has no snapshot: it is never counted under a label.
+    expect(label.tickets.map((t) => [t.key, t.costUsd])).toEqual([
+      ["DEMO-3", 5],
+      ["DEMO-1", 1],
+    ]);
+    expect(label.total.activeMs).toBe(120_000);
+    const cart = costReport(LEDGER, { ...all, filter: { component: "cart", tags: TAGS } });
+    expect(cart.tickets.map((t) => t.key)).toEqual(["DEMO-1"]);
+    const release = costReport(LEDGER, {
+      ...all,
+      filter: { release: { name: "2.4", tickets: ["DEMO-2", "DEMO-3"] } },
+    });
+    expect(release.tickets.map((t) => t.key)).toEqual(["DEMO-2", "DEMO-3"]);
+    expect(release.total).toMatchObject({ costUsd: 5, unpricedCalls: 1, activeMs: 0 });
+    // The month against the budget always counts the whole project, whatever the filter or model.
+    expect(release.month.costUsd).toBe(1);
+    expect(costReport(LEDGER, { ...all, model: "openai:gpt-6" }).month).toMatchObject({
+      costUsd: 1,
+      unpricedCalls: 1,
+    });
+  });
+
+  it("REQ-WEB-11/AC4: the same spending compared over weeks, months and releases, unknown never zero", () => {
+    const months = costTrend(LEDGER, { by: "month", count: 3, now: NOW, timeZone: "UTC" });
+    expect(months.map((m) => [m.key, m.costUsd, m.unpricedCalls])).toEqual([
+      ["2026-12", 1, 1],
+      ["2026-11", 5, 0],
+      ["2026-10", 0, 0],
+    ]);
+    const weeks = costTrend(LEDGER, { by: "week", count: 2, now: NOW, timeZone: "UTC" });
+    // 7-day windows ending now, named by their first day: Dec 9-16 holds both December tickets.
+    expect(weeks.map((w) => [w.key, w.costUsd, w.unpricedCalls])).toEqual([
+      ["2026-12-09", 1, 1],
+      ["2026-12-02", 0, 0],
+    ]);
+    const gpt = costTrend(LEDGER, {
+      by: "month",
+      count: 2,
+      now: NOW,
+      timeZone: "UTC",
+      filter: { model: "openai:gpt-6" },
+    });
+    expect(gpt.map((m) => m.costUsd)).toEqual([0.3, 5]);
+    const releases = releaseCost(LEDGER, [
+      { name: "2.5", tickets: ["DEMO-2"] },
+      { name: "2.4", tickets: ["DEMO-1", "DEMO-3"] },
+    ]);
+    expect(releases.map((r) => [r.key, r.costUsd, r.unpricedCalls, r.runs.length])).toEqual([
+      ["2.5", 0, 1, 1],
+      ["2.4", 6, 0, 2],
+    ]);
+    const csv = costCsv(costReport(LEDGER, { period: "all", now: NOW, timeZone: "UTC" }), {
+      trend: { by: "release", rows: releases },
+    });
+    expect(csv).toContain('"release","2.5","unknown","1"');
+    expect(csv).toContain('"release","2.4","6","0"');
+  });
+
+  it("REQ-WEB-11/AC4: tags come from the newest runs' own snapshots inside the runs folder, never through a link out of it", async () => {
+    const root = await mkdtemp(join(tmpdir(), "qj-cost-tags-"));
+    const outside = await mkdtemp(join(tmpdir(), "qj-cost-out-"));
+    for (const dir of [root, outside]) cleanups.push(() => rm(dir, { recursive: true, force: true }));
+    const snap = (labels: string[]) =>
+      JSON.stringify({
+        key: "DEMO-1",
+        summary: "s",
+        description: "d",
+        issueType: "Story",
+        status: "Open",
+        labels,
+        components: [],
+        acceptanceCriteria: [],
+        comments: [],
+        linkedKeys: [],
+        attachments: [],
+        developmentLinks: [],
+      });
+    const write = async (dir: string, labels: string[]) => {
+      await mkdir(join(dir, "ticket"), { recursive: true });
+      await writeFile(join(dir, "ticket", "ticket.json"), snap(labels));
+    };
+    await write(join(root, "DEMO-1", "20261210-1000-aaaa"), ["old"]);
+    await write(join(root, "DEMO-2", "20261215-0900-bbbb"), ["new"]);
+    // A run folder that links out of the runs folder is not read.
+    await write(join(outside, "run"), ["leaked"]);
+    await mkdir(join(root, "DEMO-3"), { recursive: true });
+    await symlink(join(outside, "run"), join(root, "DEMO-3", "20261120-0900-cccc"));
+    const all = await readRunTags(root, LEDGER);
+    expect(all.truncated).toBe(false);
+    // The ledger is in time order: its last entry (DEMO-1's active time) makes DEMO-1 the newest run.
+    expect([...all.tags.entries()].map(([k, v]) => [k, v.labels])).toEqual([
+      ["DEMO-1/20261210-1000-aaaa", ["old"]],
+      ["DEMO-2/20261215-0900-bbbb", ["new"]],
+    ]);
+    // Past the limit the newest runs are kept, and the view says so.
+    const one = await readRunTags(root, LEDGER, { maxRuns: 1 });
+    expect(one.truncated).toBe(true);
+    expect([...one.tags.keys()]).toEqual(["DEMO-1/20261210-1000-aaaa"]);
+  });
+
   it("REQ-WEB-11/AC2: a ticket's cost by stage and role with models and tokens, its cases, healing calls and runs", () => {
     const t = ticketCost(LEDGER, "DEMO-1");
     expect(t.total).toEqual({ costUsd: 1, unpricedCalls: 0, tokens: 4400 });
@@ -169,6 +286,24 @@ describe("cost view (REQ-WEB-11)", () => {
     expect(csv).toContain('"ticket","DEMO-1","unknown","1"');
     expect(csv).toContain(`"'=HYPERLINK(1)"`);
     expect(csv).not.toContain(`"=HYPERLINK`);
+    // Release names are free text: a leading space, a full-width sign or a new line is never read as a formula either.
+    const names = costCsv(costReport([], { period: "all", now: NOW, timeZone: "UTC" }), {
+      trend: {
+        by: "release",
+        rows: [" =1+1", "\uff1d1+1", "\n=1", "-2"].map((key) => ({
+          key,
+          costUsd: 0,
+          unpricedCalls: 0,
+          tokens: 0,
+          calls: 0,
+          runs: [],
+        })),
+      },
+    });
+    expect(names).toContain(`"' =1+1"`);
+    expect(names).toContain(`"'\uff1d1+1"`);
+    expect(names).toContain(`"'\n=1"`);
+    expect(names).toContain(`"'-2"`);
   });
 
   it("REQ-WEB-11/AC1+AC3+AC4+AC5: the console shows the ledger's numbers, links the runs, exports CSV and XLSX, and changes nothing", async () => {
@@ -208,6 +343,54 @@ describe("cost view (REQ-WEB-11)", () => {
     );
     expect(sheet).toContain("DEMO-3");
     expect(sheet).toContain("<v>5</v>");
+    // REQ-WEB-11/AC4: labels and components from the runs' ticket snapshots, releases from qj release, compared and
+    // exported with the same filters.
+    const snapshot = (labels: string[], components: string[]) =>
+      JSON.stringify({
+        key: "DEMO-1",
+        summary: "s",
+        description: "d",
+        issueType: "Story",
+        status: "Ready for QA",
+        labels,
+        components,
+        acceptanceCriteria: [],
+        comments: [],
+        linkedKeys: [],
+        attachments: [],
+        developmentLinks: [],
+      });
+    await mkdir(join(root, "DEMO-1", "20261210-1000-aaaa", "ticket"), { recursive: true });
+    await writeFile(
+      join(root, "DEMO-1", "20261210-1000-aaaa", "ticket", "ticket.json"),
+      snapshot(["checkout"], ["cart"]),
+    );
+    const releases = join(p.home, ".qajitsu", "projects", "demo", "exports", "releases");
+    await mkdir(releases, { recursive: true });
+    await writeFile(
+      join(releases, "2.4.tickets.json"),
+      JSON.stringify({ name: "2.4", by: "fixVersion", date: "2026-12-12", tickets: ["DEMO-1", "DEMO-3"] }),
+    );
+    await writeFile(join(releases, "broken.tickets.json"), "{");
+    const filtered = await (await get("/p/demo/cost?period=all&label=checkout")).text();
+    expect(filtered).toContain("Label: <a");
+    expect(filtered).toContain("<strong>checkout</strong>");
+    expect(filtered).toContain("Component: ");
+    expect(filtered).toMatch(
+      /Release: <strong>all releases<\/strong> · <a href="[^"]*release=2\.4">2\.4<\/a>/,
+    );
+    expect(filtered).toMatch(/cost\/t\/DEMO-1">DEMO-1/);
+    expect(filtered).not.toMatch(/cost\/t\/DEMO-3">DEMO-3/);
+    expect(filtered).toMatch(/href="[^"]*\/p\/demo\/cost\.csv\?period=all&amp;by=month&amp;label=checkout"/);
+    // An unknown filter value shows the unfiltered view.
+    expect(await (await get("/p/demo/cost?period=all&label=nope")).text()).toMatch(/cost\/t\/DEMO-3">DEMO-3/);
+    const byRelease = await (await get("/p/demo/cost?period=all&by=release")).text();
+    expect(byRelease).toContain("<h2>Releases</h2>");
+    expect(byRelease).toMatch(/<td>2\.4<\/td><td>\$6\.00<\/td>/);
+    const filteredCsv = await (await get("/p/demo/cost.csv?period=all&by=release&release=2.4")).text();
+    expect(filteredCsv).toContain('"ticket","DEMO-3","5"');
+    expect(filteredCsv).not.toContain('"ticket","DEMO-2"');
+    expect(filteredCsv).toContain('"release","2.4","6"');
     // A ledger that does not parse shows why instead of numbers.
     await writeFile(ledger, "not json\n");
     const broken = await get("/p/demo/cost");

@@ -1,4 +1,5 @@
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { readJsonNoFollow } from "../private-file.js";
 import { join } from "node:path";
 import { createFilePublisher } from "@qajitsu/adapter-files";
 import type * as JiraPublishPlugin from "@qajitsu/adapter-publish-jira";
@@ -36,6 +37,32 @@ import { openSession, registerConfiguredSecrets, type ModelPorts } from "../sess
 import { z } from "zod";
 import type { CommandIO } from "./fetch.js";
 import { computeVerdict } from "./verdict.js";
+
+/** `<exports>/releases/<name>.tickets.json` (REQ-WEB-11/AC4): the tickets `qj release` found for a release. */
+export const ReleaseTicketsSchema = z.strictObject({
+  name: z.string().min(1).max(200),
+  by: z.enum(["fixVersion", "sprint"]),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  tickets: z.array(TicketKeySchema).max(10_000),
+});
+/** The tickets of one release. */
+export type ReleaseTickets = z.infer<typeof ReleaseTicketsSchema>;
+
+/**
+ * The releases `qj release` recorded in a folder (REQ-WEB-11/AC4), the newest report first. A file that does not
+ * parse, or that is not a regular file, is left out.
+ *
+ * @param dir - `<exports>/releases`.
+ */
+export async function readReleaseTickets(dir: string): Promise<ReleaseTickets[]> {
+  const names = (await readdir(dir).catch(() => [] as string[])).filter((n) => n.endsWith(".tickets.json"));
+  const out: ReleaseTickets[] = [];
+  for (const n of names.slice(0, 2000)) {
+    const parsed = ReleaseTicketsSchema.safeParse(await readJsonNoFollow(join(dir, n), 1024 * 1024));
+    if (parsed.success) out.push(parsed.data);
+  }
+  return out.sort((a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name)).slice(0, 200);
+}
 
 /** Options of `qajitsu release`. */
 export interface ReleaseOptions {
@@ -225,6 +252,23 @@ export async function runRelease(
     const safe = name.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "") || "release";
     const file = join(outDir, `${options.sprint === true ? "sprint-" : ""}${safe}.md`);
     await writeFile(file, markdown);
+    // REQ-WEB-11/AC4: the tickets of the release, for the cost view per release.
+    await writeFile(
+      file.replace(/\.md$/, ".tickets.json"),
+      `${JSON.stringify(
+        {
+          name: masker.maskText(name),
+          by: model.by,
+          date: model.date,
+          tickets: tickets.flatMap((t) => {
+            const k = TicketKeySchema.safeParse(t.key);
+            return k.success ? [k.data] : [];
+          }),
+        } satisfies ReleaseTickets,
+        null,
+        2,
+      )}\n`,
+    );
     io.write(`${markdown}\nReport: ${file}\n`);
     const summary = summarizeRelease(model);
 

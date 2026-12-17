@@ -40,6 +40,12 @@ describe("qj release (REQ-PUB-09)", () => {
     expect(r.out).toContain("- DEMO-2: no executed run; not tested.");
     const report = join(p.home, ".qajitsu", "projects", "demo", "exports", "releases", "2.4.md");
     expect(await readFile(report, "utf8")).toContain("NOT READY");
+    // REQ-WEB-11/AC4: the release's tickets are recorded for the cost view per release.
+    expect(JSON.parse(await readFile(report.replace(/\.md$/, ".tickets.json"), "utf8"))).toMatchObject({
+      name: "2.4",
+      by: "fixVersion",
+      tickets: ["DEMO-1", "DEMO-2"],
+    });
 
     // By sprint only DEMO-1 belongs; an unknown version has no tickets and is not ready either.
     const sprint = await p.run(["release", "Sprint 12", "--sprint"]);

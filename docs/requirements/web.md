@@ -179,14 +179,14 @@ A chat panel beside the screens, aware of what the person is looking at (project
 
 ### REQ-WEB-11 · Cost view
 
-- Status: in-progress
+- Status: implemented
 - Priority: should
 - Stage: later
 - Related: REQ-WEB-01, REQ-FLOW-06, REQ-LLM-11, REQ-OBS-13, INV-6
 - Note: asked for by the owner on 2026-11-17, to be built after the MVP; REQ-FLOW-06 records the costs it needs.
-- Note: accepted by the owner on 2026-12-16 with the browser console plan ("cost view"). AC4 in progress: week, month
-  and all-time periods, a model filter and CSV/XLSX export are built; release periods and filters by component and label
-  need the ledger to record them first.
+- Note: accepted by the owner on 2026-12-16 with the browser console plan ("cost view"). AC4: labels and components
+  come from each run's ticket snapshot and releases from the tickets `qj release` records, so the ledger is unchanged;
+  the project filter is the project's own view.
 
 People who run QA, and those who pay for it, need to see where the money goes: which tests and tickets are expensive,
 which are cheap, and why, before the monthly budget runs out.
@@ -196,7 +196,7 @@ which are cheap, and why, before the monthly budget runs out.
 - [x] AC1: The console (REQ-WEB-01) shows the project's spending this month against its budget, the most and least expensive tickets and test cases, and the cost per model, role and stage, for a chosen period.
 - [x] AC2: A ticket or case shows what made it cost what it did: the stages and roles (analysis and plan for the ticket; writing, healing and auditing for each case), healing rounds and re-runs, each with tokens, model and price.
 - [x] AC3: Every number is computed by code from the run records (REQ-FLOW-06, REQ-LLM-11) and links to the runs behind it; a cost that cannot be priced shows as unknown, never as zero.
-- [ ] AC4: Views can be compared over time (week, month, release) and filtered by project, component, label and model; the same numbers can be exported (CSV, XLSX).
+- [x] AC4: Views can be compared over time (week, month, release) and filtered by project, component, label and model; the same numbers can be exported (CSV, XLSX).
 - [x] AC5: The view only describes: nothing in it changes a status, a plan or a budget; changing a budget is the matching config change, done explicitly.
 
 ### REQ-WEB-12 · Run the pipeline from the console
