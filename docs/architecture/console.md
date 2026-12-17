@@ -32,6 +32,26 @@ A job is a detached `qj` process started with an argument array, never a shell (
 - Its record lives in `<qjHome>/projects/<slug>/jobs/<job-id>/`: `job.json` (command, arguments, who started it,
   pid; never a secret value), `output.log` (shown through the masking layer), `state.json` (heartbeat, waiting,
   exit code) and `ask/` for questions.
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant C as Console
+    participant J as qj child process
+    participant F as Job folder and run files
+    B->>C: POST Run, with form token
+    C->>C: role and concurrency checks
+    C->>J: spawn detached, argument array, no shell
+    C->>F: job.json
+    J->>F: state.json heartbeat, output.log
+    J->>F: ask/1.json: publish preview
+    C-->>B: form with the question
+    B->>C: answer
+    C->>F: ask/1.reply.json
+    J->>F: exit code in state.json
+    C-->>B: job finished, output masked
+```
+
 - A question the command would ask in a terminal (the publish preview, a reconfirm, a step pause) is written to
   `ask/<n>.json` and shown as a form; the reply goes back as `ask/<n>.reply.json`. The command does not know it runs
   under the console.
@@ -71,6 +91,25 @@ is the same server with sign-in and roles (`team.ts`):
 - **Sign-in through OIDC**: authorization code flow with PKCE, state and nonce; the ID token is verified against the
   provider's keys (signature, issuer, audience, expiry, nonce). The person is the token's subject, named by e-mail
   only when the provider verified it. Sessions live on the server, at most 12 hours; a restart signs everyone out.
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant C as Team console
+    participant I as OIDC provider
+    B->>C: open a page, no session
+    C->>B: redirect with state, nonce, PKCE challenge, state cookie
+    B->>I: sign in
+    I->>B: redirect back with a code
+    B->>C: code and state
+    C->>I: exchange the code with the client secret and PKCE verifier
+    I-->>C: ID token
+    C->>C: verify signature, issuer, audience, expiry, nonce
+    C->>B: server-side session cookie, at most 12 hours
+    B->>C: a request
+    C->>C: role needed for this request vs the person's role in the project
+```
+
 - **Roles per project**: `viewer` reads; `tester` starts and cancels work and answers manual steps; `approver` also
   approves and edits plans, publishes, files bugs, promotes and accepts baselines; `admin` also changes settings,
   environments and secret values. Code decides the role a request needs before it runs (`requiredRole`), and a

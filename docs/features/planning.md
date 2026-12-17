@@ -102,6 +102,22 @@ quote, an imported case, an accepted exploratory finding or a map entry. Code th
 The planner gets one automatic round to fix findings; what remains is shown next to the plan, and approving it needs a
 separate confirmation that is recorded.
 
+```mermaid
+flowchart TD
+    A["agent: planner writes plan vN"] --> B["QAJitsu checks every case"]
+    B --> C{"Sources exist?"}
+    C -- "no: invented source" --> A
+    C -- "yes" --> E{"Values checkable?<br/>no placeholders, fields in OpenAPI,<br/>known test ids"}
+    E -- "findings, first time" --> A
+    E -- "findings after the retry" --> F["Listed as: cannot be checked as written"]
+    E -- "clean" --> G{"Coverage: every acceptance criterion<br/>and changed endpoint covered?"}
+    F --> G
+    G -- "gaps" --> H["Listed as: not covered by any case"]
+    G -- "complete" --> R["person: review"]
+    H --> R
+    R --> X["Approving with flags or gaps<br/>needs a separate, recorded confirmation"]
+```
+
 **Why.** A person reviewing a plan cannot verify every number by hand. Code can verify that every number came from
 somewhere and can be checked by a test, so the review focuses on whether the cases are the right ones.
 
@@ -133,6 +149,23 @@ questions or flagged values always go to a person. `flow: [model]` runs with no 
 computed, but every report says no person approved the plan, and `model_only: review` turns its PASSED results into
 NEEDS_REVIEW. Every decision is recorded with the hashes of the plan, prompt and answer, checked by the
 `approval-intact` gate and `qj audit verify` ([ADR-0010](../adr/0010-approval-flow-with-model-approvers.md)).
+
+```mermaid
+flowchart TD
+    V["Plan version ready"] --> Q{"Open questions or<br/>values code flagged?"}
+    Q -- "yes" --> P["person decides"]
+    Q -- "no" --> FL{"approval.flow"}
+    FL -- "person, the default" --> P
+    FL -- "model first" --> M["agent: model approver,<br/>another model than the planner"]
+    M -- "revise, with reasons" --> RV["Planner writes the next version"]
+    M -- "hand over" --> P
+    M -- "approve, flow model only" --> MO["Approved by a model:<br/>every report says so"]
+    M -- "approve, flow model then person" --> P
+    P -- "revise" --> RV
+    P -- "accept" --> FR["Frozen: plan.approved.yaml<br/>SHA-256 in run.json and the journal"]
+    MO --> FR
+    RV --> V
+```
 
 **Why.** The approved plan defines what "correct" means for the run, so a person must be able to stand behind it.
 A model approver saves that person routine reviews without ever hiding that a model made the call.

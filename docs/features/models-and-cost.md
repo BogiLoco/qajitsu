@@ -58,6 +58,20 @@ leaves the rest behind handles agents read with `read_context` and `search_conte
 parts, long tool loops are compacted only when the next step would not fit, and a model summary is the last resort,
 cached by input hash. Every call's input is journaled and `qj audit verify` can rebuild it.
 
+```mermaid
+flowchart TD
+    A["Model call for a role"] --> F["Typed fragments the role may see,<br/>untrusted text in marked data blocks"]
+    F --> B{"Fits the model's budget?"}
+    B -- "yes" --> W["Send whole"]
+    B -- "no" --> R["Rank by relevance to ticket and plan,<br/>trim logs and diffs keeping structure"]
+    R --> H["Rest behind handles:<br/>read_context, search_context"]
+    H --> S{"Still too large?"}
+    S -- "no" --> W
+    S -- "yes" --> M["Last resort: a model summary,<br/>cached by input hash"]
+    M --> W
+    W --> J["Snapshot in the journal,<br/>qj audit verify can rebuild the input"]
+```
+
 **Why.** Real tickets come with diffs and logs larger than any context window, and a model that silently loses half
 its input plans badly. Deterministic, journaled selection makes what each model saw explainable after the fact.
 
@@ -80,6 +94,21 @@ case or to the ticket. The limits are checked before a new run, before and after
 case. A stop never sets or raises a status: what ran is reported, the rest is NOT_RUN with the scope, amount and limit.
 Editing or deleting the ledger stops new runs until `qj budget --rebuild` regenerates it from the run journals
 ([ADR-0017](../adr/0017-spend-ledger.md)).
+
+```mermaid
+flowchart TD
+    S["New run: qj fetch, workflow pickup or CI"] --> L1{"Ticket and month<br/>under their limits?"}
+    L1 -- "no" --> X["Nothing starts, exit 2"]
+    L1 -- "yes" --> C["Before each model call"]
+    C --> L2{"Within the limits?"}
+    L2 -- "no" --> ST["Stage BLOCKED, cases without a spec NOT_RUN,<br/>with scope, amount, limit and period"]
+    L2 -- "yes" --> CALL["Call, then record it in the spend ledger"]
+    CALL --> CASE["Before each case: active minutes"]
+    CASE --> L3{"Within the limits?"}
+    L3 -- "no" --> ST
+    L3 -- "yes" --> RUN["Case runs"]
+    ST --> REP["Finished results reported and published,<br/>no status raised"]
+```
 
 **Why.** An agent loop that retries can spend a lot of money overnight. Limits enforced in code, on a ledger that the
 journals can prove, make the spend predictable and impossible to reset quietly.

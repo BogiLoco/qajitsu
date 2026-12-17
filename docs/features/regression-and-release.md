@@ -29,6 +29,21 @@ its ticket with the same sandboxed runners. The suite report (`exports/regressio
 `junit.xml`) names as regressions the cases that passed when promoted and fail now; packs that cannot be read never
 count as passed. The console runs regression packs as a job from the project's page.
 
+```mermaid
+flowchart TD
+    A["qj regression --env staging"] --> B["Check out the tests repository<br/>at its default ref"]
+    B --> C["For each pack: one run of its ticket"]
+    C --> H{"Spec and expectations match<br/>their SHA-256 in the pack?"}
+    H -- "no" --> BL["Case BLOCKED: changed since promotion"]
+    H -- "yes" --> R["Run unchanged, no models:<br/>no authoring, healing, audit or triage"]
+    R --> S{"Passed when promoted,<br/>fails now?"}
+    S -- "yes" --> RG["Named as a regression"]
+    S -- "no" --> OK["Same as before"]
+    BL --> REP["Suite report: regression.md, report.html, junit.xml"]
+    RG --> REP
+    OK --> REP
+```
+
 **Why.** A regression suite must be cheap, fast and deterministic, so it runs without models. And it must be the suite
 that was approved, so an edited spec or a changed expectation is caught, not run.
 
@@ -56,6 +71,23 @@ NEEDS_REVIEW and NOT_RUN cases, tickets never tested, and runs whose publish gat
 run is trusted and every case PASSED; a ticket without a run is never ready, and a run on an unconfirmed environment
 never counts as verified. The report is written to `exports/releases/` and, after a preview, can be posted to a ticket
 with `--publish`. The exit code is `1` when the release is not ready.
+
+```mermaid
+flowchart TD
+    A["qj release 2.4.0"] --> B["Tickets of the fix version from Jira"]
+    B --> C["For each ticket: its latest executed run"]
+    C --> D{"Has a run?"}
+    D -- "no" --> NR["Not ready: never tested"]
+    D -- "yes" --> G{"Publish gates pass and<br/>environment confirmed?"}
+    G -- "no" --> NU["Not ready: run not trusted"]
+    G -- "yes" --> P{"Every case PASSED?"}
+    P -- "no" --> NO["Not ready: open cases listed"]
+    P -- "yes" --> RD["Ready"]
+    NR --> REP["exports/releases/2.4.0.md,<br/>exit 1 when anything is not ready"]
+    NU --> REP
+    NO --> REP
+    RD --> REP
+```
 
 **Why.** "Are we ready to release?" is usually answered from memory in a meeting. A computed answer over every ticket,
 with the reasons for every "no", is faster and harder to argue with.

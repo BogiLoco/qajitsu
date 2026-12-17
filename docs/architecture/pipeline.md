@@ -39,18 +39,49 @@ and a second process is refused while that pid is alive.
 
 `qj run` (`runRun` in `packages/cli/src/commands/run.ts`) does the following, in this order:
 
+```mermaid
+sequenceDiagram
+    participant R as qj run
+    participant A as Author agent
+    participant E as Environment
+    participant P as Trusted parent and runners
+    participant V as Verifier
+    participant O as Outbox and telemetry
+    R->>R: admission: ledger, approved plan, context unchanged
+    R->>E: health and readiness, or build it
+    alt not healthy or not ready
+        R->>V: every case BLOCKED with the reason
+    else ready
+        R->>E: record what the app shows
+        R->>A: approved plan and recorded pages
+        A-->>R: specs
+        R->>R: static checks, typecheck: a bad spec is BLOCKED
+        loop lanes and matrix
+            R->>P: run case attempts
+            P->>E: calls, browsers, devices
+            P-->>R: results and evidence via steps
+        end
+        R->>V: auditor and canary, downgrade only
+    end
+    R->>V: compute verdict from files
+    V-->>R: statuses, then reports and hints
+    R->>V: seal, certificate when a key is set
+    R->>E: teardown and cleanup by policy
+    R->>O: run ended, telemetry
+```
+
 1. **Admission.** The spend ledger must match the journals (REQ-FLOW-06), the approved plan must be the one the
    journal recorded as approved (invariant 3), the environment and secrets must not have changed since approval
    (REQ-PRJ-06), and the chosen cases and live-view options are checked before anything starts.
-2. **Specs.** Code first records what the running application shows (each web case's pages, the first screen of a
+2. **Environment.** `--env <profile|URL>`, `--build` (Docker Compose from the change's worktree), or the environment
+   `qj env up` already started. Health, then readiness: the deployed commit must be the change or contain it,
+   migrations and feature flags as the profile says (REQ-ENV-02). Not healthy or not ready: every case is BLOCKED with
+   the reason and nothing runs.
+3. **Specs.** Code first records what the running application shows (each web case's pages, the first screen of a
    native app) and gives it to the author as untrusted data. The author agent then writes executable specs from the
    approved plan (`specs/`); with `--no-author` the specs an external agent handed in through `qj spec` are used
    instead ([ADR-0021](../adr/0021-mcp-server-for-external-agents.md)). Code checks every spec before it runs: they compile, they read expected values only through `plan.expect(...)` (invariant 4), and every planned
    expectation has a `verify()`. A spec that fails these checks makes its case BLOCKED.
-3. **Environment.** `--env <profile|URL>`, `--build` (Docker Compose from the change's worktree), or the environment
-   `qj env up` already started. Health, then readiness: the deployed commit must be the change or contain it,
-   migrations and feature flags as the profile says (REQ-ENV-02). Not healthy or not ready: every case is BLOCKED with
-   the reason and nothing runs.
 4. **Cases.** The trusted parent process performs every API call and drives every browser and device; the spec runs
    sandboxed and only asks it to act ([ADR-0004](../adr/0004-trusted-parent-drives-api-and-browser.md)). Lanes run
    API, web and mobile cases at once; the matrix repeats web cases per browser, viewport and locale. Each attempt

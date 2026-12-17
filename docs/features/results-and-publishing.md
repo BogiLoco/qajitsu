@@ -21,6 +21,20 @@ Commands: `qj evidence`, `qj publish`, `qj bug`, `qj logs` ([cli/publish.md](../
 
 Exit codes: `0` all passed, `1` any FAILED, `2` otherwise not all passed, `3` configuration or framework error.
 
+```mermaid
+flowchart TD
+    A["Case in the approved plan"] --> R{"Executed?"}
+    R -- "no" --> NR["NOT_RUN"]
+    R -- "yes" --> E{"Could it be judged?<br/>environment up, valid spec,<br/>device, budget"}
+    E -- "no" --> BL["BLOCKED"]
+    E -- "yes" --> M{"Every planned expectation<br/>verified and matched?"}
+    M -- "no, also on the retry" --> F["FAILED"]
+    M -- "only on a retry" --> FL["FLAKY"]
+    M -- "yes" --> EV{"Evidence complete, no heal,<br/>auditor and canary agree?"}
+    EV -- "no" --> NRV["NEEDS_REVIEW"]
+    EV -- "yes" --> P["PASSED"]
+```
+
 **Why.** A status that a model could set would be worth nothing. And "unknown" must never look like "passed": a
 crashed runner, missing evidence or a broken environment give BLOCKED, never PASSED.
 
@@ -81,6 +95,21 @@ the same run again updates its comment; a new run adds a new comment. Jira Cloud
 offline use; oversized attachments can go to S3-compatible storage with expiring links. Details:
 [cli/publish.md](../cli/publish.md), gates: [architecture/pipeline.md](../architecture/pipeline.md#publishing).
 
+```mermaid
+flowchart TD
+    A["qj publish SHOP-482"] --> B["Recompute statuses from disk,<br/>re-hash evidence and the approved plan"]
+    B --> G{"Publish gates pass?"}
+    G -- "no" --> X["Nothing published, the failed gate is named"]
+    G -- "yes" --> S{"Secret scan clean?"}
+    S -- "no" --> X
+    S -- "yes" --> PV["Preview of the comment"]
+    PV --> C{"person confirms?<br/>or --auto-publish in CI"}
+    C -- "no" --> X2["Exit 2, nothing published"]
+    C -- "yes" --> J["Post or update the Jira comment,<br/>attach the evidence zip"]
+    J --> T["Workflow: move the ticket by the computed result"]
+    PV -.-> N["Notification: a publish preview waits for a person"]
+```
+
 **Why.** The ticket is where the decision to ship is made. Putting a computed, gated, reproducible result there, and
 nothing a gate refused, is the point of the whole pipeline.
 
@@ -130,6 +159,26 @@ notifications:
       password: secret://env/SMTP_PASSWORD
       from: qa-bot@example.com
       to: [qa-team@example.com]
+```
+
+```mermaid
+sequenceDiagram
+    participant CMD as qj command or console job
+    participant O as Outbox
+    participant D as Delivery
+    participant PL as notify plugin
+    participant CH as Slack, Teams, webhook or SMTP
+    CMD->>O: message written by code, masked, one per channel
+    Note over CMD: the command goes on, it never waits
+    D->>O: due messages, after the command or every minute from a console
+    D->>PL: send, with a time limit
+    PL->>CH: post or mail
+    alt delivered
+        D->>O: move to sent
+    else failed
+        D->>O: keep with the error and the next attempt, backoff up to an hour
+        Note over D,O: after ten attempts it moves to failed and is logged
+    end
 ```
 
 **Why.** Most delays in QA are waiting: for an approval, an answer, a person to notice a run finished. A message at

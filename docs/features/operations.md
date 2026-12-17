@@ -16,6 +16,20 @@ chosen by `--project`, `QAJITSU_PROJECT`, the ticket's key prefix (`--jira-prefi
 another's files or knowledge base. `qj projects export|import` moves a project to another machine without secrets or
 runs; `qj status --all` shows the open work of every project.
 
+```mermaid
+flowchart TD
+    A["Any qj command"] --> P{"--project given?"}
+    P -- "yes" --> USE["Use that project"]
+    P -- "no" --> E{"QAJITSU_PROJECT set?"}
+    E -- "yes" --> USE
+    E -- "no" --> K{"Ticket key prefix<br/>matches a project?"}
+    K -- "yes" --> USE
+    K -- "no" --> AC{"Active project,<br/>set by qj use?"}
+    AC -- "yes" --> USE
+    AC -- "no" --> X["Exit 3, says how to pick one"]
+    USE --> PR["Printed first: Project: shop"]
+```
+
 **Why.** Consultants and QA teams test several systems, often for different clients. Mixing their runs, credentials or
 documentation would be a confidentiality problem, not just an inconvenience.
 
@@ -55,6 +69,17 @@ needs at the release's version, checked against published checksums and without 
 what it may do (types, network hosts, secrets), and the plugin guard holds it to that manifest before every load
 ([ADR-0011](../adr/0011-integrations-as-plugins.md), [ADR-0015](../adr/0015-plugin-guard.md)).
 
+```mermaid
+flowchart TD
+    A["qj doctor"] --> M{"A plugin the project's<br/>config needs is missing?"}
+    M -- "no" --> OK["Ready"]
+    M -- "yes" --> CMD["Prints: qj plugin add notify-email"]
+    CMD --> ADD["qj plugin add, qj setup or qj doctor --fix"]
+    ADD --> V["Download the release's version,<br/>check the published checksum,<br/>no install scripts"]
+    V --> L["Before every load: plugin guard<br/>holds it to its manifest"]
+    L --> OK
+```
+
 **Why.** A team that uses GitLab and file-based tickets should not install, update or trust the code for Jira,
 Vault and three browsers. Plugins keep the installation small and the attack surface to what is used.
 
@@ -65,6 +90,15 @@ CI, triggered by a label, a `/qa` comment, a manual job or a ticket. Approval go
 manual job, a `/qa approve v<N>` comment or Jenkins `input`. Results come back as a PR/MR comment and a status check,
 with JUnit and the run's artifacts. CI jobs use a throwaway QAJitsu home and cache the toolchain by its pinned versions
 ([guides/ci-cd.md](../guides/ci-cd.md)).
+
+```mermaid
+flowchart LR
+    T["Trigger: label, /qa comment,<br/>manual job or Jira"] --> PS["Plan step:<br/>fetch, plan, comment, status pending"]
+    PS --> AP{"Approval: protected environment,<br/>manual job, /qa approve, Jenkins input"}
+    AP -- "/qa revise" --> PS
+    AP -- "approved" --> RS["Run step:<br/>approve, run, export"]
+    RS --> OUT["PR comment, status check,<br/>JUnit, artifacts, exit code"]
+```
 
 **Why.** Testing a ticket should happen where its pull request lives, with the same approval rules as a person running
 it locally.

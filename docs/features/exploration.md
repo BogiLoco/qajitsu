@@ -19,6 +19,23 @@ explorer's own split of the goal) ends up done, with the actions that did it, or
 Code checks what the agent says: a summary before any action is rejected, every finding must cite real action ids, and
 an invented id is refused. Observations are proposals, never statuses: a session produces no PASSED or FAILED.
 
+```mermaid
+sequenceDiagram
+    participant AG as Explorer agent
+    participant Q as QAJitsu
+    participant APP as Application
+    AG->>Q: next action: click Add to cart
+    Q->>Q: inside time box, step budget and allowlist?
+    Q->>APP: perform the action
+    APP-->>Q: page after the action
+    Q->>Q: record action A7: screenshot, network, trace
+    Q-->>AG: what the page shows now, as untrusted data
+    AG->>Q: finding F1 cites actions A5 to A7
+    Q->>Q: every cited action exists? summary only after actions?
+    Q->>Q: session report: observations, findings, checklist
+    Note over AG,Q: observations are proposals, a session sets no status
+```
+
 **Why.** A model is good at noticing that something looks wrong, and just as good at describing testing it never did.
 Tying every claim to a recorded action keeps the first and removes the second.
 

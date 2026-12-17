@@ -17,6 +17,22 @@ log. Code reads the recorded traffic, so a failed step lists the requests that w
 allowlist refusals, CORS, redirects to login). Mixed cases combine API and UI. Android runs through Appium on an
 emulator QAJitsu starts; iOS through a device farm ([guides/mobile.md](../guides/mobile.md)).
 
+```mermaid
+sequenceDiagram
+    participant S as Spec, sandboxed
+    participant P as Trusted parent
+    participant A as Application under test
+    participant E as Steps: results and evidence
+    S->>P: step S1: POST /cart as user:standard
+    P->>A: the request, logged in by framework code
+    A-->>P: response
+    P->>E: request, response, SHA-256 in the manifest
+    P-->>S: the response
+    S->>P: verify S1 status against plan.expect
+    P->>E: assertion: expected from the plan, actual from the response
+    Note over S,E: the spec never calls the application itself and never writes a result
+```
+
 **Why.** A spec that performed its own calls could also fake them. Keeping every call in trusted code makes the
 evidence a record of what really reached the application.
 
@@ -62,6 +78,17 @@ until every expectation of the step holds or the time is up. Only the plan sets 
 report shows how long it took, and a check not met in time fails with the last observed value. A round that leaves
 out a planned check never counts as met.
 
+```mermaid
+flowchart TD
+    A["Step with wait: timeout 30 s, interval 2 s"] --> B["Send the request or check the page"]
+    B --> C["Record the round as evidence"]
+    C --> D{"Every planned expectation<br/>of the step holds?"}
+    D -- "yes" --> OK["Step passes, report shows how long it took"]
+    D -- "no" --> T{"Time left?"}
+    T -- "yes" --> W["Wait the interval"] --> B
+    T -- "no" --> F["Step FAILED with the last observed value"]
+```
+
 **Why.** Queues, emails and background jobs make "check once" flaky and "sleep 30 seconds" slow. A planned, recorded
 wait is neither, and it cannot become a way to skip an expectation.
 
@@ -98,6 +125,22 @@ stop being testable at their most important step.
 device, a printout). The run pauses and asks in the terminal, as a form in the console, or waits for `qj answer` in
 CI. The answer is recorded with the person's name and evidence; a failed answer is FAILED, no answer is BLOCKED.
 Agents can never answer one ([ADR-0008](../adr/0008-manual-step-outcomes.md)).
+
+```mermaid
+flowchart TD
+    A["Plan step: manual, with instructions"] --> B["Run pauses at the step"]
+    B --> C{"Where is the person?"}
+    C -- "terminal" --> T["Prompt in qj run"]
+    C -- "console" --> W["Form on the run's page"]
+    C -- "CI" --> Q["qj answer SHOP-482 ..."]
+    T --> R{"Answer"}
+    W --> R
+    Q --> R
+    R -- "done, with name and evidence" --> P["Step passes"]
+    R -- "failed" --> F["Case FAILED"]
+    R -- "no answer in time" --> BL["Case BLOCKED"]
+    N["An agent"] -. "can never answer" .-x R
+```
 
 **Why.** Some steps cannot be automated, and pretending they can either skips them or fakes them. A recorded human
 answer keeps the case honest and complete.

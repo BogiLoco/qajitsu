@@ -7,6 +7,7 @@ installation to a published result is in the [README](../../README.md#3-the-flow
 
 | Page                                                   | Features                                                                                                                                                                            |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [flows.md](flows.md)                                   | **everyday flows end to end**: setting up, one ticket from the terminal, the console, hands-off from Jira, CI, exploring first, triage, bug fixes, release, a team                  |
 | [planning.md](planning.md)                             | ticket and change snapshot, tests repository, imported manual cases, knowledge base, regression ideas from the map, traceable plans, test depth, approval flow                      |
 | [running-tests.md](running-tests.md)                   | API, web, mixed and mobile cases, real web pages, API bodies, waiting, test data, messages, manual steps, browser matrix, locales, visual regression, parallel lanes, live progress |
 | [environments.md](environments.md)                     | environment profiles, built environments, readiness for the ticket, local environments, contract validation                                                                         |

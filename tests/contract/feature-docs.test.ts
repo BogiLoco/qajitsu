@@ -1,6 +1,7 @@
 // The feature guide and the architecture pages (REQ-NFR-03/AC4): every feature says how it works and why it exists,
-// every page is in the index, every relative link resolves, and every `qj` command a page names exists. A page that
-// drifts from the CLI, or a feature written without its reason, fails here.
+// every page is in the index and has a diagram, every relative link resolves, and every `qj` command a page names
+// exists. A page that drifts from the CLI, or a feature written without its reason, fails here. The diagrams are
+// Mermaid, which GitHub renders; `flows.md` shows the everyday flows end to end, so it has flows, not features.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,7 +42,7 @@ describe("feature guide and architecture pages (REQ-NFR-03/AC4)", () => {
 
   it("REQ-NFR-03/AC4: every feature says how it works and why it exists, and every page gives use cases", () => {
     const missing: string[] = [];
-    for (const page of featurePages) {
+    for (const page of featurePages.filter((p) => p !== "flows.md")) {
       const text = read(`docs/features/${page}`);
       const sections = text.split(/\n## /).slice(1);
       expect(sections.length, page).toBeGreaterThan(0);
@@ -53,6 +54,16 @@ describe("feature guide and architecture pages (REQ-NFR-03/AC4)", () => {
       if (!text.includes("**Use cases.**")) missing.push(`${page}: **Use cases.**`);
     }
     expect(missing).toEqual([]);
+  });
+
+  it("REQ-NFR-03/AC4: every page shows its flows as diagrams, and flows.md has one per everyday flow", () => {
+    const diagrams = (page: string): number => [...read(page).matchAll(/^```mermaid$/gm)].length;
+    const without = allPages.filter((p) => p !== "docs/features/README.md" && diagrams(p) === 0);
+    expect(without).toEqual([]);
+    const flows = read("docs/features/flows.md");
+    expect(diagrams("docs/features/flows.md")).toBe([...flows.matchAll(/^## \d+\. /gm)].length);
+    // An unclosed fence would swallow the rest of the page.
+    for (const page of allPages) expect([...read(page).matchAll(/^```/gm)].length % 2, page).toBe(0);
   });
 
   it("REQ-NFR-03/AC4: every relative link of the feature and architecture pages resolves", () => {

@@ -44,8 +44,7 @@ Quality bars for the codebase and the project itself.
 - [x] AC2: TSDoc on every export; API docs generated (TypeDoc) by stage 9.
 - [x] AC3: CLI, configuration and adapter reference pages kept in sync with code.
 - [x] AC4: Architecture pages explain the pipeline, the trust model and the console, and a feature guide
-      (`docs/features/`) explains every feature by area: how it works, why it exists and its use cases. The guide's
-      pages are indexed, their links resolve and every command they name exists.
+      (`docs/features/`) explains every feature by area: how it works, why it exists and its use cases, with diagrams of its flows, and the everyday flows end to end as diagrams. The guide's pages are indexed, their links resolve and every command they name exists.
 
 ### REQ-NFR-04 · Framework self-test
 

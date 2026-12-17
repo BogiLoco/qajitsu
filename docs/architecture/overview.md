@@ -45,6 +45,39 @@ CLI qajitsu / qj, web console, CI action, Claude Code plugin, Jira workflow loop
             -> Adapters behind interfaces: Jira, GitHub, GitLab, env, secrets, runners, evidence, publish   INV-12
 ```
 
+```mermaid
+flowchart TB
+    subgraph Entry["Ways in"]
+        CLI["qj CLI"]
+        CON["Web console"]
+        CI["CI action and templates"]
+        WF["Jira workflow loop"]
+    end
+    subgraph Code["Deterministic code"]
+        CMD["Stage commands<br/>checkpoints in run.json"]
+        GU["guard<br/>tool policy, journal"]
+        ST["steps<br/>records, masks, evidence"]
+        VE["verifier<br/>statuses, gates, certificate"]
+        RE["report"]
+    end
+    subgraph Agents["Agents, checked by code"]
+        AL["agent loop<br/>analyst, planner, author,<br/>healer, auditor"]
+        MO["models<br/>provider adapters"]
+    end
+    subgraph Plugins["Plugins behind core interfaces"]
+        PL["ticket, code host, env, secrets,<br/>runners, evidence, notify, knowledge"]
+    end
+    Entry --> CMD
+    CMD --> AL
+    AL -- "every tool call" --> GU
+    AL --> MO
+    CMD --> ST
+    CMD --> VE
+    VE --> RE
+    CMD --> PL
+    ST --> PL
+```
+
 | Package              | Responsibility                                                                                                       | Key requirements                                         |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
 | `@qajitsu/core`      | Interfaces, Zod schemas, project config, statuses, errors, ids, run workspace, budgets, outbox, jobs                 | REQ-GEN-01, REQ-GEN-02, REQ-VER-01, REQ-WS-01            |

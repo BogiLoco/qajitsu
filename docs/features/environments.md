@@ -33,6 +33,20 @@ data. The change's compose file is checked first: no privileged containers, host
 failure makes every case BLOCKED with the masked service logs as evidence. Cleanup follows the policy
 (`always`, `never`, `on_success`), and `qj clean` and `qj gc` find resources only by their labels.
 
+```mermaid
+flowchart TD
+    A["qj run SHOP-482 --build"] --> V{"Configuration valid?<br/>worktree, secrets, templates"}
+    V -- "no" --> X3["Exit 3, nothing started"]
+    V -- "yes" --> CF{"Compose file safe?<br/>no privileged, host mounts, public ports"}
+    CF -- "no" --> BL["Every case BLOCKED with the reason"]
+    CF -- "yes" --> UP["docker compose up with the generated overlay<br/>127.0.0.1 ports, labels, .env files removed after start"]
+    UP --> H{"Health checks pass in time?"}
+    H -- "no" --> BL2["Every case BLOCKED,<br/>masked service logs as evidence"]
+    H -- "yes" --> SD["Seed hook"] --> T["Tests run against the built URL"]
+    T --> CL["Cleanup by policy: always, never, on_success"]
+    BL2 --> CL
+```
+
 **Why.** A shared staging environment rarely runs the exact commit under review, and other people's data changes it
 during a run. Building the change itself removes both doubts and makes the run reproducible.
 
@@ -47,6 +61,20 @@ labels) and must be the change or contain it. Then health, migrations, the featu
 account logins and dependencies (`environments.readiness`). Not ready: no case runs, every case is BLOCKED with the
 reason, optionally after waiting for the deployment. `qj run --env-not-confirmed "<reason>"` runs anyway; its results
 are marked "environment not confirmed" everywhere and never count as verified for a release.
+
+```mermaid
+flowchart TD
+    A["Before the first case"] --> H{"Environment healthy?"}
+    H -- "no" --> B["Every case BLOCKED: environment not healthy"]
+    H -- "yes" --> V{"Deployed commit is the change<br/>or contains it?"}
+    V -- "not yet" --> W{"Configured to wait<br/>for the deployment?"}
+    W -- "yes" --> V
+    W -- "no" --> B2["Every case BLOCKED: environment not ready"]
+    V -- "yes" --> R{"Migrations, feature flags,<br/>test logins, dependencies ok?"}
+    R -- "no" --> B2
+    R -- "yes" --> RUN["Cases run"]
+    O["qj run --env-not-confirmed reason"] -.-> RUN2["Cases run, marked environment not confirmed,<br/>never verified for a release"]
+```
 
 **Why.** The most expensive false result is a PASSED on an environment that does not run the fix yet: the ticket moves
 to Done and the bug ships. A run that cannot prove the version says so instead.

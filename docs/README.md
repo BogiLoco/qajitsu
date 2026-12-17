@@ -2,7 +2,8 @@
 
 | Document                                                               | What it is for                                                                                          |
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| [features/](features/README.md)                                        | **What each feature does, how and why**, with use cases: one page per area                              |
+| [features/](features/README.md)                                        | **What each feature does, how and why**, with use cases and diagrams: one page per area                 |
+| [features/flows.md](features/flows.md)                                 | **Everyday flows as diagrams**: setup, a ticket from the terminal, console, Jira, CI, triage, release   |
 | [architecture/overview.md](architecture/overview.md)                   | Components, agents, run workspace, statuses, and the index of the architecture pages                    |
 | [architecture/pipeline.md](architecture/pipeline.md)                   | One ticket through every stage: commands, checkpoints, the order of a run, publish gates                |
 | [architecture/trust-model.md](architecture/trust-model.md)             | What is trusted, the twelve invariants, the code and adversarial tests that enforce them                |

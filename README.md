@@ -1233,7 +1233,7 @@ verification: { auditor: optional, canary: true, triage: on } # auditor_delivery
 
 ## 10. Additional features
 
-Each feature below explained in depth (how it works, why it exists, when to use it): [docs/features/](docs/features/README.md).
+Each feature below explained in depth, with diagrams (how it works, why it exists, when to use it): [docs/features/](docs/features/README.md); the everyday flows end to end, from setup to a release: [docs/features/flows.md](docs/features/flows.md).
 How QAJitsu is built: [docs/architecture/](docs/architecture/overview.md).
 
 - **API, web, mixed and mobile tests.** Web runs in Chromium (Firefox and WebKit configurable) with a screenshot per

@@ -19,6 +19,34 @@ is wrong even when every test passes.
 | The guard around every agent tool call                              | Plugins, held to their manifest by the plugin guard ([ADR-0015](../adr/0015-plugin-guard.md))   |
 | A person's decisions: approvals, manual-step answers, publishing    | External agents working through MCP ([ADR-0021](../adr/0021-mcp-server-for-external-agents.md)) |
 
+```mermaid
+flowchart LR
+    subgraph U["Untrusted input"]
+        TK["Ticket, comments,<br/>PR text, documents"]
+        WEB["Pages and app responses"]
+        MA["Model answers"]
+    end
+    subgraph G["Checked boundary"]
+        CTX["Context manager:<br/>data blocks, per-run marker"]
+        ZOD["Zod parsing and<br/>code checks of every answer"]
+        GD["Guard: tools, paths, URLs"]
+    end
+    subgraph T["Trusted core"]
+        PAR["Trusted parent:<br/>performs calls"]
+        STP["steps: results,<br/>evidence, masking"]
+        VER["verifier: statuses,<br/>gates, certificate"]
+    end
+    PER["Person: approvals,<br/>answers, publishing"]
+    TK --> CTX --> MA
+    WEB --> CTX
+    MA --> ZOD
+    MA --> GD
+    ZOD -- "plan, spec, heal accepted only after checks" --> PAR
+    GD -. "denied: results, evidence, plan, journal, other hosts" .-x STP
+    PAR --> STP --> VER
+    PER --> VER
+```
+
 Untrusted text never becomes an instruction. The context manager puts it in data blocks with a per-run marker
 ([context-manager.md](context-manager.md)), and what a model returns is parsed with Zod and checked by code before it
 counts for anything.

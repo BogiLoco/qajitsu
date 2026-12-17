@@ -26,6 +26,21 @@ running job can be cancelled, and a run whose job died can be resumed. Questions
 also adds notes, records feedback on a FAILED case or an escaped defect, promotes PASSED cases (confirming before the
 push), verifies a run's certificate, reproduces a certified run and exports a run's files.
 
+```mermaid
+stateDiagram-v2
+    [*] --> running: console starts a detached qj process
+    running --> waiting: the command asks a question
+    waiting --> running: a person answers the form
+    running --> finished: exit code recorded
+    running --> cancelling: Cancel writes control/cancel.json
+    cancelling --> finished: the run stops cooperatively
+    cancelling --> stopped: still running after 60 s, SIGTERM
+    running --> interrupted: process gone, no exit record
+    interrupted --> running: Resume
+    finished --> [*]
+    stopped --> [*]
+```
+
 **Why.** The pipeline has several steps that wait for a person. A page that shows the next step, and turns each
 question into a form, means nobody has to remember the command or keep a terminal open.
 
