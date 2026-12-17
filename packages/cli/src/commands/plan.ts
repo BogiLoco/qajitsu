@@ -656,6 +656,7 @@ export async function runPlan(
       force: options.snapshot === true,
       build: options.build === true,
       paths: context.ui?.pages,
+      web: analysis.change_type.includes("web") || session.project.config.test_types.includes("web"),
     });
     if (pages) context = { ...context, snapshot: pages };
     const flagsOf = await planFlagsOf(session, context);

@@ -350,6 +350,7 @@ application and records its accessible elements; the agent only reads that recor
 - [x] AC7: Without any repository (only a test environment), the snapshot is the source of element names: the planner also gets a snapshot of the pages and screens it can reach from the environment's start page or the app's start screen, so plan expectations use names the application really shows.
 - [x] AC8: A plan expectation naming an element that no snapshot contains is flagged in the review like an unknown selector (REQ-PLAN-09/AC8), whether or not the code is available.
 - [x] AC9: `qj plan --build` starts the environment from the run's worktree and the devices of mobile cases (building the app when configured) only to record the pages and the app's first screen for the planner, then stops them; a start failure is reported and planning goes on without them.
+- [x] AC10: Pages are recorded in a browser for the planner only when the analysed change touches web pages or the project tests web (`test_types`), or when asked with `--snapshot` or `--build`; an API-only or mobile-only project starts no browser for them and prints nothing about it, while a mobile app's first screen is still recorded as AC7 says.
 
 ### REQ-EXEC-23 · Mobile app without access to its code
 

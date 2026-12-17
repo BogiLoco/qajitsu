@@ -127,9 +127,16 @@ export async function planSnapshot(
     readonly build?: boolean;
     /** Pages the code defines, recorded too (dogfood pass 2026-10-25). */
     readonly paths?: readonly string[] | undefined;
+    /**
+     * Whether the change or the project involves web pages (REQ-EXEC-22/AC10); without, no browser is started unless
+     * asked for with `--snapshot` (`force`) or `--build`. Absent: web pages are recorded.
+     */
+    readonly web?: boolean;
   },
 ): Promise<UiScreen[] | undefined> {
   const { ws, events, masker } = session;
+  // `--snapshot` and `--build` ask for the pages themselves.
+  const web = options.web !== false || options.force || options.build === true;
   const saved = await readPlanSnapshot(ws);
   if (saved && !options.force && options.build !== true) return saved;
   const hasCode = Object.values(ws.record.repos).some((r) => r.role !== "tests");
@@ -147,11 +154,14 @@ export async function planSnapshot(
     ),
   ).then((sizes) => sizes.some(Boolean));
   if (hasCode && changeShown && !options.force && options.build !== true) return undefined;
+  // REQ-EXEC-22/AC10: nothing to record without web pages or a mobile app.
+  if (!web && session.project.config.mobile === undefined) return undefined;
   if (options.build !== true)
     return recordForPlanner(session, io, ports, {
       env: options.env,
       force: options.force,
       paths: options.paths,
+      web,
     });
   // REQ-EXEC-22/AC9: the environment (and the app) are started from the worktree only to record what they show.
   const releaseEnv = await acquireEnvLock(session);
@@ -179,6 +189,7 @@ export async function planSnapshot(
       force: true,
       buildBaseUrl: prepared.build.baseUrl,
       paths: options.paths,
+      web,
     });
   } finally {
     await prepared.build?.stop().catch(() => undefined);
@@ -218,6 +229,8 @@ async function recordForPlanner(
     readonly force: boolean;
     readonly buildBaseUrl?: string;
     readonly paths?: readonly string[] | undefined;
+    /** Whether to record web pages in a browser (REQ-EXEC-22/AC10). */
+    readonly web: boolean;
   },
 ): Promise<UiScreen[] | undefined> {
   const { ws, project, masker, events } = session;
@@ -247,21 +260,23 @@ async function recordForPlanner(
   const account = env.profile.web_session ? Object.keys(env.profile.accounts)[0] : undefined;
   const scratch = await mkdtemp(join(tmpdir(), "qj-snapshot-"));
   try {
-    const screens = await crawlUiSnapshot({
-      factory: snapshotBrowser(session, env, ports, await httpCredentialsFor(env, session.resolveSecret)),
-      login: snapshotLogin(session, env, ports, scratch),
-      account,
-      baseUrl: env.baseUrl,
-      allowedOrigins: [env.origin],
-      ...(options.paths ? { paths: options.paths } : {}),
-      testStateHook: project.config.web.test_state,
-      mask: (v) => masker.maskJson(v),
-      emit: (event, details) => {
-        events.emit("plan", { kind: "system", name: "orchestrator" }, event, details);
-        if (event === "ui.snapshot.failed")
-          io.writeError(`Could not record ${String(details["where"])}: ${String(details["error"])}\n`);
-      },
-    });
+    const screens: UiScreen[] = !options.web
+      ? []
+      : await crawlUiSnapshot({
+          factory: snapshotBrowser(session, env, ports, await httpCredentialsFor(env, session.resolveSecret)),
+          login: snapshotLogin(session, env, ports, scratch),
+          account,
+          baseUrl: env.baseUrl,
+          allowedOrigins: [env.origin],
+          ...(options.paths ? { paths: options.paths } : {}),
+          testStateHook: project.config.web.test_state,
+          mask: (v) => masker.maskJson(v),
+          emit: (event, details) => {
+            events.emit("plan", { kind: "system", name: "orchestrator" }, event, details);
+            if (event === "ui.snapshot.failed")
+              io.writeError(`Could not record ${String(details["where"])}: ${String(details["error"])}\n`);
+          },
+        });
     // AC7: the first screen of a mobile app that needs no repository (a file, a download, an installed app or a farm).
     const mobile = project.config.mobile;
     const appWithoutCode =

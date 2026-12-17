@@ -100,6 +100,39 @@ describe("pages of the environment for the planner (REQ-EXEC-22/AC7+AC8)", () =>
     expect(apiPlan.out).not.toContain("for the planner");
   });
 
+  it("REQ-EXEC-22/AC10: an API change of an API-only project starts no browser for the planner, even without a diff", async () => {
+    let launched = 0;
+    const browser: BrowserFactory = () => {
+      launched += 1;
+      throw new Error("no browser expected");
+    };
+    const api = await createDemoPipeline({ ports: { snapshotBrowser: browser } });
+    cleanups.push(api.cleanup);
+    await api.run(["fetch", "DEMO-1", "--ref", "shop=main"]);
+    const planned = await api.run(["plan", "DEMO-1"], {
+      script: [
+        {
+          text: JSON.stringify({
+            summary: "Cart.",
+            change_type: ["api"],
+            endpoints: [{ method: "GET", path: "/cart", source: [{ kind: "ac", id: "AC1" }] }],
+            confidence: "high",
+          }),
+        },
+        {
+          text: await readFile(
+            new URL("../../../../fixtures/plans/demo-1-draft.json", import.meta.url),
+            "utf8",
+          ),
+        },
+      ],
+    });
+    expect(planned.exitCode).toBe(0);
+    expect(launched).toBe(0);
+    expect(planned.out + planned.err).not.toContain("Could not record");
+    expect(planned.out).not.toContain("for the planner");
+  });
+
   it("REQ-EXEC-22/AC7 + REQ-EXEC-23/AC1: before planning, the first screen of an installed app is recorded too", async () => {
     let stopped = false;
     const client = {
