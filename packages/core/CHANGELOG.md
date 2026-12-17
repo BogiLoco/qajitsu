@@ -1,5 +1,98 @@
 # @qajitsu/core
 
+## 0.4.0
+
+### Minor Changes
+
+- d144201: Applications under a sub-path (REQ-ENV-14): with `base_url: https://host/shop` every path a plan, spec or profile names
+  (health, version, login, `ui.goto`, API, GraphQL, stream and test data requests) is resolved under `/shop/`; a path
+  that would leave it is refused. Console pages let the browser send their own origin with a form (buttons were refused
+  in real browsers), and a regression run no longer waits for an auditor record it cannot have.
+- 5a6d2d6: `qj console` adds a project (REQ-WEB-13/AC2): a name and the repository folder, what `qj init` finds there with its
+  questions as a form, then `qj init --yes` in that folder as a job whose page offers the project's checks. Console jobs
+  accept the `init` command.
+  
+  `qj init` installs the plugins a project needs from the registry this machine's toolchain settings name, never from
+  one the repository's own `.qa/toolchain.yaml` names (a repository nobody has reviewed yet could serve its own
+  "official" plugins). Looking at a repository reads only regular files under 1 MB.
+- bf0daac: Console workflows, part two (REQ-WEB-15/AC1+AC3): a project's page runs the regression packs, release readiness, the
+  application map and the knowledge base (search, add a file or folder of the project, remove after a confirmation) as
+  background jobs; a ticket's page exports a run's files; a run's Visual baselines page shows each new or changed
+  screenshot next to its baseline and the difference and accepts one image at a time. `qj baseline accept --key <key>`
+  accepts one screenshot.
+- 2b8d9e0: `qj console` checks a project's health from its page (REQ-WEB-13/AC5, AC6): `qj doctor`, its recommendations and the
+  connection test (`--online`) run as jobs, and `qj setup --check` shows what is missing. Tools are installed only from a
+  finished check's page, after the person confirms they read its plan. Console jobs accept the `doctor` and `setup`
+  commands.
+  
+  `qj setup --check` prints the plan's hash, and `qj setup --plan-hash <sha256>` installs only if the plan is still that
+  one (a changed plan installs nothing, exit 2); the console's Install uses it.
+- 9138364: Console job schemas (`JobRecordSchema`, `JobStateSchema`, questions, replies, `RunCancelSchema`,
+  `StepControlSchema`), `createJobId`, `jobPaths`, `jobLiveness` and `readJobs` for running work from the web console
+  (ADR-0020). The guard denies agent writes to a run's `control/` folder, so an agent can never cancel, pause or step a
+  run in a person's place.
+- a3368b0: Console workflows (REQ-WEB-15/AC2+AC4): a ticket's page adds notes, records feedback on a FAILED case or an escaped
+  defect, promotes PASSED cases to the tests repository (the push still waits for a confirmation), verifies a run's
+  certificate and reproduces a certified run without agents, each as a background job running the matching `qj` command
+  on the run folder the console resolved.
+- cadb4b8: The console's live view shows the requests of each web case's page (documents, XHR and fetch, with the step they
+  happened in) next to the API calls, and the runner output: what each case's sandbox printed, masked, as it comes.
+  `AttemptProgress` gains `request` and `output`.
+- 46bfe4d: Work started by an external agent (REQ-GEN-16/AC4–AC7): console jobs record whether a person (`console`) or an agent
+  through the QAJitsu MCP server (`mcp`) started them, and the job page says so. `startAgentWork`, `cancelAgentWork`,
+  `agentJobs` and `approvalRequest` let the in-repo MCP server start fetch, plan, run, resume and explore with the
+  console's limits, after the environment allowlist and the production ban and, for a run, an approved plan whose hash
+  matches; it cancels only the agent's own jobs and never approves.
+  An explore goal set by an agent reaches the explorer as untrusted data (`QAJITSU_JOB_VIA=mcp`, set by the console only).
+- 0521d91: Breaking: a model provider's `base_url` must be `https://`, or `http://` to this machine (REQ-LLM-16). A model server
+  elsewhere on your network over plain http needs `insecure_http: true` on its provider; the error names the provider and
+  the flag. `qj doctor` warns about every provider using it, the console's settings preview names a change that turns it
+  on, and `qj stack init` writes it for the stack's own Ollama (and adds it to a stack provider written before).
+- 2fe5564: Notifications (REQ-PUB-12, ADR-0022): `notifications:` in `qa.project.yaml` names Slack, Microsoft Teams or webhook
+  channels (`url: secret://...`). A plan waiting for approval, a manual step, a publish preview from the console, questions
+  for the ticket's author and every run's end are written by core code into an outbox (masked, counts from the computed
+  results, a link into the console) and delivered by the new `notify-webhook` plugin, by the command and by `qj console`
+  every minute. A channel that fails is retried with backoff and never changes or delays a run.
+- 6ed19d2: E-mail notifications (REQ-PUB-12/AC1): a `type: email` channel in `notifications.channels` sends the core's messages
+  as plain-text mail over SMTP through the new `notify-email` plugin, with STARTTLS or TLS and the password as a
+  `secret://` reference.
+- 930d976: Cooperative cancel in the run stage (REQ-WEB-12/AC4, ADR-0020): `AttemptRequest.signal` aborts an attempt (the sandbox
+  stops its spec at once), `runCases({ cancel })` records an attempt in progress as an error with the reason whatever its
+  executor returns, starts no retry or heal after the cancel and leaves cases not started NOT_RUN. The new gate
+  `gateRunNotCancelled` fails every run whose journal records `run.cancelled`, so a cancelled run is never published.
+- b47e6a4: Team console (REQ-WEB-17, ADR-0023): `qj console --team <file>` serves the console for a team behind TLS. People sign
+  in through OIDC (code flow with PKCE; ID tokens verified with the provider's keys), see only the projects they have a
+  role in, and each change is checked against their role (viewer, tester, approver, admin) and recorded with their name.
+  It never installs tools or shows a secret value. `console_url` in `qa.project.yaml` makes Jira comments and
+  notifications link the run in the console. Example: `templates/team-console.yaml`.
+
+### Patch Changes
+
+- 9099bbc: A running job's page in `qj console` has a Cancel button (REQ-WEB-12/AC4): runs and explore sessions are asked to stop
+  through their `control/cancel.json` and get SIGTERM, then SIGKILL, if they do not; fetch and plan stop at once. An
+  exploratory session stops on a cancel too and ends "cancelled" with what it recorded. `pnpm selftest:console` runs
+  QAJitsu's own console self-test in one command.
+- d45199f: Console: a project's Environments page lists its profiles (mode, address, whether runs may reach them, account aliases,
+  login, hooks), checks an environment's health and deployed version on request, and edits a profile with a diff, the
+  schema check and a confirmation. Credential masking treats HTML-escaped quotes as quotes, so template references such
+  as `"{{password}}"` stay readable on console pages.
+- bb47de9: Job mode for work the web console starts (ADR-0020): with `QAJITSU_JOB_DIR` the CLI writes a heartbeat with its pid
+  and start time, passes one masker to every command so all its output and questions are masked with the secrets the
+  command resolves, asks its questions through `ask/<n>.json` and takes only the reply to that question, prints errors
+  without stacks, and records its exit code on every way out. A console job writes a plan and stops (its review is the
+  console's page), never asks spec by spec, keeps manual steps on `qj answer`, and every run it touches records
+  `job.start`. A job question may take free text (`answers` empty).
+- 139750e: Credential masking (`maskCredentials`) also catches passwords in JSON keys and prefixed names (`DB_PASSWORD=`,
+  `access_token=`), passwords in URLs, cookies and `Authorization: Token` headers. A console job masks its log with the
+  secrets it knows when it ends.
+- c06c070: Console: a project whose environment is built locally gets Start, Stop and Restart on its Environments page. Start runs
+  `qj env up` for a ticket (and optionally a run) as a job; the page shows the address once it is up, or for a BLOCKED
+  start the reason with the start-up output and links to the run's masked service logs. Starting, stopping and
+  restarting need the tester role in the team console.
+- 75e25c5: The console's live view lists each case's API calls as they return (method, masked URL, status, time;
+  REQ-WEB-05/AC2), and a run's logs page shows its logs filtered by level, case and text, each downloadable, masked
+  (REQ-WEB-05/AC3).
+
 ## 0.3.0
 
 ### Minor Changes

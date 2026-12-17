@@ -1,5 +1,56 @@
 # @qajitsu/agents
 
+## 0.4.0
+
+### Minor Changes
+
+- fe0414b: `qj run --no-author --external-heal <s>`: a failed web or mobile case waits for a heal handed over with
+  `qj heal <TICKET> --case <id> --draft <file>`, which `qj heal` and then the run check with the assertion lock, the spec
+  checks and a secret scan; a healed case is never PASSED (REQ-GEN-07/AC3). `@qajitsu/agents` exports `checkHealDraft`;
+  the guard keeps agents out of `heal/`.
+- 46bfe4d: Work started by an external agent (REQ-GEN-16/AC4–AC7): console jobs record whether a person (`console`) or an agent
+  through the QAJitsu MCP server (`mcp`) started them, and the job page says so. `startAgentWork`, `cancelAgentWork`,
+  `agentJobs` and `approvalRequest` let the in-repo MCP server start fetch, plan, run, resume and explore with the
+  console's limits, after the environment allowlist and the production ban and, for a run, an approved plan whose hash
+  matches; it cancels only the agent's own jobs and never approves.
+  An explore goal set by an agent reaches the explorer as untrusted data (`QAJITSU_JOB_VIA=mcp`, set by the console only).
+- e2ef111: `qj plan <TICKET> --draft <plan.json> [--analysis <analysis.json>]` takes drafts written by an external agent instead
+  of calling models (REQ-GEN-07/AC2): they get every check of planning (schema, verbatim sources, test data, coverage
+  claims, plan quality), and a clean draft becomes the next plan version for a person's review; a draft with problems is
+  refused with each of them. `@qajitsu/agents` exports `checkPlanDraft` and `checkAnalysisDraft`, the same checks the
+  planner's and analyst's own answers get.
+
+### Patch Changes
+
+- Updated dependencies [d144201]
+- Updated dependencies [5a6d2d6]
+- Updated dependencies [bf0daac]
+- Updated dependencies [9099bbc]
+- Updated dependencies [d45199f]
+- Updated dependencies [2b8d9e0]
+- Updated dependencies [bb47de9]
+- Updated dependencies [9138364]
+- Updated dependencies [139750e]
+- Updated dependencies [c06c070]
+- Updated dependencies [a3368b0]
+- Updated dependencies [fe0414b]
+- Updated dependencies [75e25c5]
+- Updated dependencies [cadb4b8]
+- Updated dependencies [79f42d5]
+- Updated dependencies [46bfe4d]
+- Updated dependencies [8e26642]
+- Updated dependencies [0521d91]
+- Updated dependencies [2fe5564]
+- Updated dependencies [6ed19d2]
+- Updated dependencies [a50759c]
+- Updated dependencies [930d976]
+- Updated dependencies [b47e6a4]
+  - @qajitsu/core@0.4.0
+  - @qajitsu/steps@0.4.0
+  - @qajitsu/guard@0.4.0
+  - @qajitsu/verifier@0.4.0
+  - @qajitsu/models@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes

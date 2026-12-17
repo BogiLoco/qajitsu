@@ -1,5 +1,40 @@
 # @qajitsu/toolchain
 
+## 0.4.0
+
+### Minor Changes
+
+- 2b8d9e0: `qj console` checks a project's health from its page (REQ-WEB-13/AC5, AC6): `qj doctor`, its recommendations and the
+  connection test (`--online`) run as jobs, and `qj setup --check` shows what is missing. Tools are installed only from a
+  finished check's page, after the person confirms they read its plan. Console jobs accept the `doctor` and `setup`
+  commands.
+  
+  `qj setup --check` prints the plan's hash, and `qj setup --plan-hash <sha256>` installs only if the plan is still that
+  one (a changed plan installs nothing, exit 2); the console's Install uses it.
+
+### Patch Changes
+
+- Updated dependencies [d144201]
+- Updated dependencies [5a6d2d6]
+- Updated dependencies [bf0daac]
+- Updated dependencies [9099bbc]
+- Updated dependencies [d45199f]
+- Updated dependencies [2b8d9e0]
+- Updated dependencies [bb47de9]
+- Updated dependencies [9138364]
+- Updated dependencies [139750e]
+- Updated dependencies [c06c070]
+- Updated dependencies [a3368b0]
+- Updated dependencies [75e25c5]
+- Updated dependencies [cadb4b8]
+- Updated dependencies [46bfe4d]
+- Updated dependencies [0521d91]
+- Updated dependencies [2fe5564]
+- Updated dependencies [6ed19d2]
+- Updated dependencies [930d976]
+- Updated dependencies [b47e6a4]
+  - @qajitsu/core@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes

@@ -1,5 +1,51 @@
 # @qajitsu/report
 
+## 0.4.0
+
+### Minor Changes
+
+- 4d3f1b1: Console: a project's Cost page from its spend ledger (month against the budget, tickets and cases ranked, cost per
+  model, role and stage, a ticket's breakdown, CSV and XLSX export; an unknown cost is never zero). `@qajitsu/report`
+  exports `renderSheetXlsx` for a one-sheet workbook.
+- 03d8b46: `qj explore bug <TICKET> --session S01 --observation O1` reports an observation of an exploratory session as a bug
+  (REQ-WEB-14/AC3) with the confirmation of `qj bug`: similar open bugs first, then create, link or skip. The report is
+  rendered by code (`renderObservationReport`), labels the explorer's description as its words and not a test result,
+  and lists the recorded actions and their screenshots by SHA-256. The console's session page gains Report as a bug.
+  In a team console filing bugs is an approver's decision. Bug reports are masked line by line before wiki escaping, and
+  the similar-bug search sends only masked words.
+- b47e6a4: Team console (REQ-WEB-17, ADR-0023): `qj console --team <file>` serves the console for a team behind TLS. People sign
+  in through OIDC (code flow with PKCE; ID tokens verified with the provider's keys), see only the projects they have a
+  role in, and each change is checked against their role (viewer, tester, approver, admin) and recorded with their name.
+  It never installs tools or shows a secret value. `console_url` in `qa.project.yaml` makes Jira comments and
+  notifications link the run in the console. Example: `templates/team-console.yaml`.
+
+### Patch Changes
+
+- 9099bbc: A running job's page in `qj console` has a Cancel button (REQ-WEB-12/AC4): runs and explore sessions are asked to stop
+  through their `control/cancel.json` and get SIGTERM, then SIGKILL, if they do not; fetch and plan stop at once. An
+  exploratory session stops on a cancel too and ends "cancelled" with what it recorded. `pnpm selftest:console` runs
+  QAJitsu's own console self-test in one command.
+- Updated dependencies [d144201]
+- Updated dependencies [5a6d2d6]
+- Updated dependencies [bf0daac]
+- Updated dependencies [9099bbc]
+- Updated dependencies [d45199f]
+- Updated dependencies [2b8d9e0]
+- Updated dependencies [bb47de9]
+- Updated dependencies [9138364]
+- Updated dependencies [139750e]
+- Updated dependencies [c06c070]
+- Updated dependencies [a3368b0]
+- Updated dependencies [75e25c5]
+- Updated dependencies [cadb4b8]
+- Updated dependencies [46bfe4d]
+- Updated dependencies [0521d91]
+- Updated dependencies [2fe5564]
+- Updated dependencies [6ed19d2]
+- Updated dependencies [930d976]
+- Updated dependencies [b47e6a4]
+  - @qajitsu/core@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes

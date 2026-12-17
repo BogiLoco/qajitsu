@@ -1,5 +1,55 @@
 # @qajitsu/adapter-runner-api
 
+## 0.4.0
+
+### Minor Changes
+
+- 75e25c5: The console's live view lists each case's API calls as they return (method, masked URL, status, time;
+  REQ-WEB-05/AC2), and a run's logs page shows its logs filtered by level, case and text, each downloadable, masked
+  (REQ-WEB-05/AC3).
+- cadb4b8: The console's live view shows the requests of each web case's page (documents, XHR and fetch, with the step they
+  happened in) next to the API calls, and the runner output: what each case's sandbox printed, masked, as it comes.
+  `AttemptProgress` gains `request` and `output`.
+- 155e4f2: Step controls for a run of several cases (REQ-WEB-05/AC7): Pause holds the run before its next case, never inside one,
+  and Next step lets one case through; a hold that runs out or a cancel leaves the case not run, never PASSED.
+- 930d976: Cooperative cancel in the run stage (REQ-WEB-12/AC4, ADR-0020): `AttemptRequest.signal` aborts an attempt (the sandbox
+  stops its spec at once), `runCases({ cancel })` records an attempt in progress as an error with the reason whatever its
+  executor returns, starts no retry or heal after the cancel and leaves cases not started NOT_RUN. The new gate
+  `gateRunNotCancelled` fails every run whose journal records `run.cancelled`, so a cancelled run is never published.
+
+### Patch Changes
+
+- 8e26642: Mobile step and failure screenshots now black out the fields an account secret or a code was typed into (REQ-EXEC-67/AC4):
+  the device screenshot ignored the masks, so the trusted runtime paints the fields over from their boxes, and keeps no
+  screenshot when it cannot.
+- a50759c: `qj cancel <ticket>` stops a running run (REQ-WEB-12/AC4): the case in progress ends with "cancelled by <user>", the rest
+  is NOT_RUN, no retry, heal or canary starts, a manual step stops waiting, and the cancel goes to the journal before the
+  run's end. A cancelled run fails its gate (the journal or the run's `control/cancel.json`), is never published, never
+  reads GO and gets no certificate. The sandbox no longer crashes the runner when it is stopped mid-operation.
+- Updated dependencies [d144201]
+- Updated dependencies [5a6d2d6]
+- Updated dependencies [bf0daac]
+- Updated dependencies [9099bbc]
+- Updated dependencies [d45199f]
+- Updated dependencies [2b8d9e0]
+- Updated dependencies [bb47de9]
+- Updated dependencies [9138364]
+- Updated dependencies [139750e]
+- Updated dependencies [c06c070]
+- Updated dependencies [a3368b0]
+- Updated dependencies [75e25c5]
+- Updated dependencies [cadb4b8]
+- Updated dependencies [79f42d5]
+- Updated dependencies [46bfe4d]
+- Updated dependencies [8e26642]
+- Updated dependencies [0521d91]
+- Updated dependencies [2fe5564]
+- Updated dependencies [6ed19d2]
+- Updated dependencies [930d976]
+- Updated dependencies [b47e6a4]
+  - @qajitsu/core@0.4.0
+  - @qajitsu/steps@0.4.0
+
 ## 0.3.0
 
 ### Patch Changes
