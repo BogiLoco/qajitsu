@@ -130,8 +130,21 @@ export function roleFor(config: TeamConfig, user: TeamUser, project: string): Te
 export const atLeast = (role: TeamRole | undefined, needed: TeamRole): boolean =>
   role !== undefined && rank(role) >= rank(needed);
 
-/** Ticket jobs that publish, promote or write the project's baselines: decisions of an approver, answers included. */
-export const APPROVER_JOBS = new Set(["publish", "promote", "baseline"]);
+/**
+ * Ticket jobs that publish, file bugs, promote or write the project's baselines: decisions of an approver, answers
+ * included.
+ */
+export const APPROVER_JOBS = new Set(["publish", "bug", "promote", "baseline"]);
+
+/**
+ * Whether a job is an approver's decision: one of {@link APPROVER_JOBS}, or an observation reported as a bug
+ * (`explore bug`, REQ-WEB-14/AC3).
+ *
+ * @param command - The job's command.
+ * @param variant - The form's variant, or the job's first argument.
+ */
+export const approverJob = (command: string, variant: string | undefined): boolean =>
+  APPROVER_JOBS.has(command) || (command === "explore" && variant === "bug");
 /** Project jobs that install or add: never in a team console (REQ-WEB-17/AC4). */
 const REFUSED_PROJECT_JOBS = new Set(["setup", "init"]);
 
@@ -175,7 +188,10 @@ export function requiredRole(
   if (section === "t") {
     if (parts[4] === "jobs") {
       const command = form?.get("command") ?? "";
-      return { project, role: APPROVER_JOBS.has(command) ? "approver" : "tester" };
+      return {
+        project,
+        role: approverJob(command, form?.get("variant") ?? undefined) ? "approver" : "tester",
+      };
     }
     // /p/<s>/t/<T>/r/<run>/<action>
     const action = parts[6];

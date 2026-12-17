@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderBugReport, type BugReportModel } from "./bug-report.js";
+import { renderBugReport, renderObservationReport, type BugReportModel } from "./bug-report.js";
 
 const model: BugReportModel = {
   ticket: "DEMO-1",
@@ -54,5 +54,45 @@ describe("bug report (REQ-PUB-07)", () => {
     expect(renderBugReport({ ...model, failures: [], error: undefined, hint: undefined }).text).not.toContain(
       "Suggested cause",
     );
+  });
+});
+
+describe("bug report from an exploratory observation (REQ-WEB-14/AC3)", () => {
+  it("REQ-WEB-14/AC3: the explorer's description is labelled as its words, the steps and screenshots come from the session", () => {
+    const r = renderObservationReport({
+      ticket: "DEMO-4",
+      runId: "20261003-1046-aaaa",
+      session: "S01",
+      goal: "Check checkout",
+      observation: {
+        id: "O1",
+        title: "Place order stays disabled",
+        kind: "possible-bug",
+        severity: "high",
+        description: "The button never becomes enabled.",
+        expected: "Place order is enabled",
+        actual: "Place order is disabled",
+      },
+      steps: [
+        {
+          id: "A04",
+          action: "click",
+          target: "testid:place-order",
+          ok: false,
+          url: "http://127.0.0.1:1/app",
+        },
+      ],
+      environment: { name: "local", baseUrl: "http://127.0.0.1:1" },
+      repos: { shop: "a".repeat(40) },
+      evidence: [{ path: "explore/S01/evidence/A04.png", sha256: "b".repeat(64) }],
+      reproduce: "Replay the steps.",
+    });
+    expect(r.summary).toBe("Place order stays disabled");
+    expect(r.text).toContain("An observation is not a test result");
+    expect(r.text).toContain("What the exploring agent described (not verified by a test):");
+    expect(r.text).toContain("1. A04: click testid:place-order (failed) on http://127.0.0.1:1/app");
+    expect(r.text).toContain(`explore/S01/evidence/A04.png sha256 ${"b".repeat(16)}…`);
+    expect(r.wiki).toContain("h4. Steps (actions the session recorded)");
+    expect(r.text).not.toMatch(/PASSED|FAILED/);
   });
 });

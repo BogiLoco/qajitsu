@@ -258,7 +258,7 @@ Several applications are tested side by side; each is a project, set up and chan
 
 ### REQ-WEB-14 · Exploratory sessions from the console
 
-- Status: in-progress
+- Status: implemented
 - Priority: should
 - Stage: 7
 - Related: REQ-EXEC-15, REQ-EXEC-24, REQ-EXEC-25, REQ-WEB-05, REQ-WEB-12, REQ-PUB-07, INV-1
@@ -273,7 +273,7 @@ promote` as a job); reporting a bug from an observation needs `qj bug` to take o
       (REQ-WEB-12).
 - [x] AC2: While it runs the console shows the live screen (REQ-WEB-05/AC6), the agent's current action and each
       observation as it is recorded; stop is a button and ends the session with its report.
-- [ ] AC3: Observations carry no status; from one the person opens its evidence, proposes it as a case for the
+- [x] AC3: Observations carry no status; from one the person opens its evidence, proposes it as a case for the
       ticket's next plan version, or reports a bug after the confirmation of REQ-PUB-07.
 - [x] AC4: Past sessions of a project are listed with their goal, duration and observation count.
 

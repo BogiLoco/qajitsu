@@ -68,7 +68,7 @@ describe("team console configuration and roles (REQ-WEB-17/AC2, ADR-0023)", () =
       project: "shop",
       role: "tester",
     });
-    for (const command of ["publish", "promote", "baseline"])
+    for (const command of ["publish", "bug", "promote", "baseline"])
       expect(requiredRole("POST", ["p", "shop", "t", "SHOP-1", "jobs"], form({ command }))).toEqual({
         project: "shop",
         role: "approver",
@@ -90,6 +90,21 @@ describe("team console configuration and roles (REQ-WEB-17/AC2, ADR-0023)", () =
       project: "shop",
       role: "approver",
     });
+    // Reporting an exploratory observation as a bug files it in Jira: an approver's decision too.
+    expect(
+      requiredRole(
+        "POST",
+        ["p", "shop", "t", "SHOP-1", "jobs"],
+        form({ command: "explore", variant: "bug" }),
+      ),
+    ).toEqual({ project: "shop", role: "approver" });
+    expect(
+      requiredRole(
+        "POST",
+        ["p", "shop", "t", "SHOP-1", "jobs"],
+        form({ command: "explore", variant: "promote" }),
+      ),
+    ).toEqual({ project: "shop", role: "tester" });
     // A regression or release report published to Jira is an approver's decision, as publish is.
     for (const command of ["regression", "release"])
       expect(requiredRole("POST", ["p", "shop", "jobs"], form({ command, publishTo: "SHOP-9" }))).toEqual({

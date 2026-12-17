@@ -58,6 +58,7 @@ interface KnowledgeAddOptions {
   yes?: boolean;
 }
 import { runExplore, runExplorePromote } from "./commands/explore.js";
+import { runExploreBug, type ExploreBugOptions } from "./commands/explore-bug.js";
 import { runExploreReview } from "./commands/explore-review.js";
 import { runBench } from "./commands/bench.js";
 import { runAuditVerify } from "./commands/audit.js";
@@ -1153,6 +1154,21 @@ export function createProgram(version: string, io: ProgramIO): Command {
     .option("--run <id>", "run id (default: latest run of the ticket)")
     .action((ticket: string, options: { session: string; observation: string; run?: string }) =>
       withPorts((ports) => runExplorePromote(ticket, options, commandIO, ports))(),
+    );
+  explore
+    .command("bug")
+    .description(
+      "Report an observation as a bug: similar open bugs first, creates or links after confirmation (REQ-WEB-14/AC3)",
+    )
+    .argument("<ticket>", "Jira key, e.g. SHOP-482")
+    .requiredOption("--session <id>", "exploratory session, e.g. S01")
+    .requiredOption("--observation <id>", "observation, e.g. O1")
+    .option("--run <id>", "run id (default: latest run of the ticket)")
+    .option("--link <key>", "link the ticket to this existing bug instead of creating one")
+    .option("--yes", "create without asking when no similar open bug is found")
+    .option("--force-new", "with --yes: create even when similar open bugs exist")
+    .action((ticket: string, options: ExploreBugOptions) =>
+      withPorts((ports) => runExploreBug(ticket, options, commandIO, ports, io.user ?? "unknown"))(),
     );
 
   // REQ-GEN-10: QAJitsu, Ollama and Chroma as one Compose stack, every image and model pinned by digest.

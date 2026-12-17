@@ -29,8 +29,9 @@ may approve plans, publish or change settings. Jira comments should link into it
   provider's redirect back can set it, a lifetime of at most 12 hours) mapped to the person and a form token in memory;
   a restart signs everyone out. Changing requests keep the console's own `Origin` and the session's form token.
 - **Roles per project, highest match wins (AC2).** `viewer` reads; `tester` starts and cancels work (fetch, plan, run,
-  resume, explore, bugs, notes, feedback, regression, export, answers to manual steps); `approver` also approves,
-  revises and edits plans, publishes (including regression and release reports sent to Jira), promotes, accepts baselines and answers publish
+  resume, explore, notes, feedback, regression, export, answers to manual steps); `approver` also approves,
+  revises and edits plans, publishes (including regression and release reports sent to Jira), files bugs (from failed cases or
+  exploratory observations), promotes, accepts baselines and answers publish
   previews; `admin` also changes
   settings, environments and secret values. A rule names a project (or `*`) and a user (verified e-mail or `sub`) or a group. No
   matching rule: the project does not exist for that person. Code decides the role needed by each request before it

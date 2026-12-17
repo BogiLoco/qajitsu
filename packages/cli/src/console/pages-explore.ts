@@ -28,7 +28,8 @@ export function exploreSessionsPage(slug: string, sessions: readonly ConsoleExpl
 /**
  * One session (REQ-WEB-14/AC2+AC3): while it runs, the latest screenshot (labelled as such), the agent's current action
  * and each observation as it is recorded, refreshed every 3 s; stop is the job's Cancel. Once ended, each observation
- * links its screenshots and, with a csrf token, is proposed as a draft case of the ticket's next plan version.
+ * links its screenshots and, with a csrf token, is proposed as a draft case of the ticket's next plan version or
+ * reported as a bug after the person's confirmation on the job's page.
  */
 export function exploreSessionPage(
   slug: string,
@@ -62,7 +63,7 @@ export function exploreSessionPage(
       const promote =
         csrf === undefined || live.running
           ? ""
-          : `<form method="post" action="/p/${seg(slug)}/t/${seg(ticket)}/jobs"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="command" value="explore"><input type="hidden" name="variant" value="promote"><input type="hidden" name="run" value="${esc(runId)}"><input type="hidden" name="session" value="${esc(live.id)}"><input type="hidden" name="observation" value="${esc(o.id)}"><button type="submit">Propose as a case</button></form>`;
+          : `<form method="post" action="/p/${seg(slug)}/t/${seg(ticket)}/jobs"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="command" value="explore"><input type="hidden" name="variant" value="promote"><input type="hidden" name="run" value="${esc(runId)}"><input type="hidden" name="session" value="${esc(live.id)}"><input type="hidden" name="observation" value="${esc(o.id)}"><button type="submit">Propose as a case</button></form><form method="post" action="/p/${seg(slug)}/t/${seg(ticket)}/jobs"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="command" value="explore"><input type="hidden" name="variant" value="bug"><input type="hidden" name="run" value="${esc(runId)}"><input type="hidden" name="session" value="${esc(live.id)}"><input type="hidden" name="observation" value="${esc(o.id)}"><button type="submit">Report as a bug…</button></form><p class="muted">Report as a bug shows the report and similar open bugs on its job's page; nothing is filed until you choose create or link there.</p>`;
       return `<section><h3>${esc(o.id)} · ${esc(o.title)}</h3><p class="muted">${esc(o.kind)}, ${esc(o.severity)}; an observation, not a status.</p>${
         o.description === undefined ? "" : `<p>${esc(o.description)}</p>`
       }${o.expected ? `<p>Expected: ${esc(o.expected)}</p>` : ""}${o.actual ? `<p>Actual: ${esc(o.actual)}</p>` : ""}<p>Steps: ${esc(o.steps.join(", "))}${links === "" ? "" : ` · screenshots ${links}`}</p>${promote}</section>`;

@@ -247,6 +247,28 @@ describe("exploratory sessions in the console (REQ-WEB-14)", () => {
         `--run=${s.runId}`,
       ]),
     );
+    // REQ-WEB-14/AC3: report as a bug runs qj explore bug as a job that asks on its page; never --yes.
+    expect(ended).toContain("Report as a bug…");
+    const bugJob = await s.post("/p/demo/t/DEMO-1/jobs", [
+      ["csrf", s.csrf],
+      ["command", "explore"],
+      ["variant", "bug"],
+      ["run", s.runId],
+      ["session", "S01"],
+      ["observation", "O1"],
+    ]);
+    expect(bugJob.status).toBe(303);
+    expect(s.spawned.at(-1)).toEqual(
+      expect.arrayContaining([
+        "explore",
+        "bug",
+        "DEMO-1",
+        "--session=S01",
+        "--observation=O1",
+        `--run=${s.runId}`,
+      ]),
+    );
+    expect(s.spawned.at(-1)).not.toContain("--yes");
     const bad = await s.post("/p/demo/t/DEMO-1/jobs", [
       ["csrf", s.csrf],
       ["command", "explore"],

@@ -331,6 +331,71 @@ describe("qajitsu explore (REQ-EXEC-15)", () => {
     expect(person).toContain("from the person who started the session");
   }, 120_000);
 
+  it("REQ-WEB-14/AC3 + REQ-PUB-07: an observation is reported as a bug only after confirmation, labelled as the explorer's words, with its screenshots by hash", async () => {
+    const { run, runDir } = await pipeline("BUG_CHECKOUT_BUTTON_DISABLED");
+    await run(["explore", "DEMO-4", "--goal", "Check checkout"], { script: CHECKOUT });
+    const before = JSON.parse(await readFile(join(runDir, "run.json"), "utf8")) as {
+      data: Record<string, unknown>;
+    };
+    // The explorer's text is untrusted: a credential it wrote down never reaches the tracker.
+    const sessionFile = join(runDir, "explore", "S01", "session.json");
+    const recorded = JSON.parse(await readFile(sessionFile, "utf8")) as {
+      observations: { description: string; actual: string }[];
+    };
+    const o1 = recorded.observations[0] as { description: string; actual: string };
+    // A bare token, and the test account's password (a registered secret with "-" that wiki escaping would split).
+    o1.description += " sk-ant-abcdefghijklmnopqrstuvwxyz0123456789 !https://tracker.example.test/p.png!";
+    o1.actual += ` the banner shows ${DEMO_PASSWORD}`;
+    await writeFile(sessionFile, JSON.stringify(recorded));
+    const bugs = join(runDir, "report", "bugs");
+    const files = async () => (await readdir(bugs).catch(() => [] as string[])).sort();
+    const args = ["explore", "bug", "DEMO-4", "--session", "S01", "--observation", "O1"];
+    const quiet = await run(args);
+    expect(quiet.exitCode).toBe(2);
+    expect(quiet.err).toContain("S01/O1: not interactive; create with --yes.");
+    expect((await run(args, { ask: ["s"] })).exitCode).toBe(2);
+    expect(await files()).toEqual([]);
+    const created = await run(args, { ask: ["c"] });
+    expect(created.err).toBe("");
+    expect(created.exitCode).toBe(0);
+    expect(created.out).toMatch(/S01\/O1: created DEMO-\d+/);
+    const bugFile = (await files()).find((f) => /^DEMO-\d+\.json$/.test(f)) ?? "";
+    const bug = JSON.parse(await readFile(join(bugs, bugFile), "utf8")) as {
+      summary: string;
+      description: { text: string };
+    };
+    expect(bug.summary).toBe("Place order stays disabled after accepting the terms");
+    const text = bug.description.text;
+    expect(text).toContain("An observation is not a test result");
+    const stored = await readFile(join(bugs, bugFile), "utf8");
+    for (const leak of [
+      "sk-ant-abcdefghijklmnopqrstuvwxyz0123456789",
+      "sk\\\\-ant",
+      DEMO_PASSWORD,
+      "fictional\\\\-demo",
+    ])
+      expect(stored).not.toContain(leak);
+    // Wiki markup from the explorer's text stays text: no external image on Jira Data Center.
+    expect((bug as unknown as { description: { wiki: string } }).description.wiki).toContain("\\!https");
+    expect(text).toContain("What the exploring agent described (not verified by a test):");
+    // The page as its path only: a query or fragment may carry a token.
+    expect(text).toContain("A04: click testid:place-order (failed) on /app/checkout");
+    expect(text).not.toMatch(/\) on https?:\/\//);
+    expect(text).toMatch(/explore\/S01\/evidence\/A04\.png sha256 [0-9a-f]{16}…/);
+    // Reported once; nothing about the run's statuses changed.
+    expect((await run(args, { ask: ["c"] })).out).toContain("S01/O1: already reported as");
+    const after = JSON.parse(await readFile(join(runDir, "run.json"), "utf8")) as {
+      data: Record<string, unknown>;
+    };
+    expect(after.data["results"]).toEqual(before.data["results"]);
+    expect(after.data["approval"]).toBeUndefined();
+    expect(after.data["exploreBugs"]).toEqual([
+      expect.objectContaining({ observation: "S01/O1", created: true }),
+    ]);
+    expect(await readdir(join(runDir, "results"))).toEqual([]);
+    expect((await run([...args.slice(0, 6), "O9", "--yes"])).exitCode).toBe(3);
+  }, 120_000);
+
   it("REQ-EXEC-15/AC1: a session needs a goal and a fetched run", async () => {
     const { run } = await pipeline();
     const noGoal = await run(["explore", "DEMO-4"]);
