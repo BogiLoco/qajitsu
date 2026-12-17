@@ -2758,52 +2758,139 @@
           "maxItems": 20,
           "type": "array",
           "items": {
-            "type": "object",
-            "properties": {
-              "name": {
-                "type": "string",
-                "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "slack",
-                  "teams",
-                  "webhook"
-                ]
-              },
-              "url": {
-                "type": "string",
-                "pattern": "^secret:\\/\\/[a-z0-9-]+\\/.+$"
-              },
-              "on": {
-                "default": [
-                  "plan-approval",
-                  "manual-step",
-                  "publish-preview",
-                  "author-question",
-                  "run-ended"
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+                  },
+                  "on": {
+                    "default": [
+                      "plan-approval",
+                      "manual-step",
+                      "publish-preview",
+                      "author-question",
+                      "run-ended"
+                    ],
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "plan-approval",
+                        "manual-step",
+                        "publish-preview",
+                        "author-question",
+                        "run-ended"
+                      ]
+                    }
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "slack",
+                      "teams",
+                      "webhook"
+                    ]
+                  },
+                  "url": {
+                    "type": "string",
+                    "pattern": "^secret:\\/\\/[a-z0-9-]+\\/.+$"
+                  }
+                },
+                "required": [
+                  "name",
+                  "type",
+                  "url"
                 ],
-                "minItems": 1,
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "enum": [
-                    "plan-approval",
-                    "manual-step",
-                    "publish-preview",
-                    "author-question",
-                    "run-ended"
-                  ]
-                }
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+                  },
+                  "on": {
+                    "default": [
+                      "plan-approval",
+                      "manual-step",
+                      "publish-preview",
+                      "author-question",
+                      "run-ended"
+                    ],
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "plan-approval",
+                        "manual-step",
+                        "publish-preview",
+                        "author-question",
+                        "run-ended"
+                      ]
+                    }
+                  },
+                  "type": {
+                    "type": "string",
+                    "const": "email"
+                  },
+                  "host": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9.:[\\]-]{1,253}$"
+                  },
+                  "port": {
+                    "default": 587,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  },
+                  "security": {
+                    "default": "starttls",
+                    "type": "string",
+                    "enum": [
+                      "starttls",
+                      "tls",
+                      "none"
+                    ]
+                  },
+                  "username": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "password": {
+                    "type": "string",
+                    "pattern": "^secret:\\/\\/[a-z0-9-]+\\/.+$"
+                  },
+                  "from": {
+                    "type": "string",
+                    "pattern": "^[^\\s@<>,;\"]{1,64}@[A-Za-z0-9.-]{1,253}$"
+                  },
+                  "to": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[^\\s@<>,;\"]{1,64}@[A-Za-z0-9.-]{1,253}$"
+                    }
+                  }
+                },
+                "required": [
+                  "name",
+                  "type",
+                  "host",
+                  "from",
+                  "to"
+                ],
+                "additionalProperties": false
               }
-            },
-            "required": [
-              "name",
-              "type",
-              "url"
-            ],
-            "additionalProperties": false
+            ]
           }
         }
       },

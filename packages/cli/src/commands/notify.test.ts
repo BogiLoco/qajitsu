@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseProjectConfig } from "@qajitsu/core";
 import { afterEach, describe, expect, it } from "vitest";
+import { startFakeSmtp } from "../../../../tests/support/fake-smtp.js";
 import { apiService, createBuildProject, PASSWORD } from "../../../../tests/support/cli-build.js";
 import type { LoadedProject } from "../project.js";
 import { createPluginLoader } from "../plugins/load.js";
@@ -176,6 +177,75 @@ describe("notifications from the CLI (REQ-PUB-12)", () => {
     expect(second).toEqual({ sent: 1, retried: 0, failed: 0 });
     expect(ok.posted).toHaveLength(1);
     expect(ok.posted[0]?.body).toContain("*DEMO-1: run ended*");
+  });
+
+  it("REQ-PUB-12/AC1+AC4: an e-mail channel delivers through the notify-email plugin; a refused login is retried and never names the password", async () => {
+    const SMTP_PASSWORD = "fictional-smtp-pass-5521";
+    const mailProject = (port: number) =>
+      projectWith({
+        notifications: {
+          console_url: "https://qa.example.test",
+          channels: [
+            {
+              name: "mail",
+              type: "email",
+              host: "127.0.0.1",
+              port,
+              security: "none",
+              username: "qa-bot",
+              password: "secret://env/SMTP_PASSWORD",
+              from: "qa-bot@example.test",
+              to: ["qa-team@example.test"],
+            },
+          ],
+        },
+      });
+    const plugins = createPluginLoader({ root: "", catalogue: readCatalogue() });
+    const resolved: string[] = [];
+    const resolveSecret = (ref: string) => {
+      resolved.push(ref);
+      return Promise.resolve(SMTP_PASSWORD);
+    };
+    const noFetch: typeof globalThis.fetch = () => Promise.reject(new Error("no HTTP for e-mail"));
+
+    const refusing = await startFakeSmtp({ refuseAuth: true });
+    cleanups.push(() => refusing.close());
+    const root = await tempRoot();
+    const now = () => new Date("2026-12-17T10:00:00Z");
+    const project = mailProject(refusing.port);
+    await queueNotification({ project, root, mask: (t) => t, now }, "run-ended", {
+      ticket: "DEMO-1",
+      title: "DEMO-1: run ended",
+      lines: ["2 case(s): 2 PASSED"],
+    });
+    const logs: string[] = [];
+    const first = await deliverProjectNotifications(project, root, {
+      resolveSecret,
+      plugins,
+      fetch: noFetch,
+      now,
+      log: (_l, m, f) => logs.push(`${m} ${JSON.stringify(f)}`),
+    });
+    expect(first).toEqual({ sent: 0, retried: 1, failed: 0 });
+    expect(resolved).toEqual(["secret://env/SMTP_PASSWORD"]);
+    const [waiting] = await outbox(root);
+    expect(JSON.stringify(waiting)).not.toContain(SMTP_PASSWORD);
+    expect(logs.join("\n")).not.toContain(SMTP_PASSWORD);
+
+    const smtp = await startFakeSmtp();
+    cleanups.push(() => smtp.close());
+    const second = await deliverProjectNotifications(mailProject(smtp.port), root, {
+      resolveSecret,
+      plugins,
+      fetch: noFetch,
+      now: () => new Date("2026-12-17T10:05:00Z"),
+      log: () => undefined,
+    });
+    expect(second).toEqual({ sent: 1, retried: 0, failed: 0 });
+    expect(smtp.received.commands).toContain("RCPT TO:<qa-team@example.test>");
+    expect(smtp.received.data).toContain("Subject: DEMO-1: run ended");
+    expect(smtp.received.data).toContain("2 case(s): 2 PASSED");
+    expect(smtp.received.data).toContain("Open in QAJitsu: https://qa.example.test/p/demo/t/DEMO-1");
   });
 
   it("REQ-PUB-12/AC1+AC2+AC3+AC4: a plan that waits and a run that ends reach the channel with computed counts; a dead channel changes nothing", async () => {

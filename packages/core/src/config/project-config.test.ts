@@ -363,3 +363,53 @@ describe("model providers over https (REQ-LLM-16)", () => {
     expect(problem({ base_url: "ftp://gpu-box.lan", insecure_http: true })).toContain("base_url");
   });
 });
+
+describe("notification channels (REQ-PUB-12, ADR-0022)", () => {
+  it("REQ-PUB-12/AC1: an e-mail channel takes an SMTP server, a sender, recipients and a password reference", () => {
+    const config = parseProjectConfig({
+      ...valid,
+      notifications: {
+        channels: [
+          { name: "chat", type: "slack", url: "secret://env/SLACK_HOOK" },
+          {
+            name: "mail",
+            type: "email",
+            host: "smtp.example.com",
+            username: "qa-bot",
+            password: "secret://env/SMTP_PASSWORD",
+            from: "qa-bot@example.com",
+            to: ["qa-team@example.com"],
+          },
+        ],
+      },
+    });
+    const mail = config.notifications.channels[1];
+    expect(mail).toMatchObject({ type: "email", port: 587, security: "starttls" });
+    expect(mail?.on.length).toBeGreaterThan(1);
+  });
+
+  it("REQ-PUB-12/AC1: an e-mail password is a secret reference, never a value; a channel of one type has no fields of another", () => {
+    const mail = {
+      name: "mail",
+      type: "email",
+      host: "smtp.example.com",
+      username: "qa-bot",
+      password: "secret://env/SMTP_PASSWORD",
+      from: "qa-bot@example.com",
+      to: ["qa-team@example.com"],
+    };
+    const parse = (channel: Record<string, unknown>) => () =>
+      parseProjectConfig({ ...valid, notifications: { channels: [channel] } });
+    expect(parse(mail)).not.toThrow();
+    expect(parse({ ...mail, password: "hunter2-fictional" })).toThrow(ConfigError);
+    expect(parse({ ...mail, url: "secret://env/HOOK" })).toThrow(ConfigError);
+    expect(parse({ ...mail, to: [] })).toThrow(ConfigError);
+    expect(parse({ ...mail, from: "qa-bot@example.com\r\nBcc: x@example.com" })).toThrow(ConfigError);
+    expect(parse({ ...mail, security: "none" })).toThrow(ConfigError);
+    expect(parse({ ...mail, security: "none", host: "127.0.0.1" })).not.toThrow();
+    expect(parse({ ...mail, password: undefined })).toThrow(ConfigError);
+    expect(parse({ name: "chat", type: "slack", url: "secret://env/HOOK", to: ["a@example.com"] })).toThrow(
+      ConfigError,
+    );
+  });
+});

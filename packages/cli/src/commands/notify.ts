@@ -1,3 +1,4 @@
+import type * as NotifyEmailPlugin from "@qajitsu/adapter-notify-email";
 import type * as NotifyWebhookPlugin from "@qajitsu/adapter-notify-webhook";
 import {
   AdapterError,
@@ -110,8 +111,9 @@ async function withTimeout<T>(work: Promise<T>, ms: number, reason: string): Pro
 
 /**
  * Delivers the project's due notifications (REQ-PUB-12/AC4+AC5, ADR-0022) through the notify-webhook plugin, whose
- * fetch reaches only the channel's own URL. A channel URL is resolved from its `secret://` reference here and nowhere
- * else; a failure is logged and retried later, never thrown.
+ * fetch reaches only the channel's own URL, or for an e-mail channel through the notify-email plugin and the channel's
+ * SMTP server. A channel URL or SMTP password is resolved from its `secret://` reference here and nowhere else; a
+ * failure is logged and retried later, never thrown.
  *
  * @param project - The project.
  * @param root - Its runs root.
@@ -143,15 +145,45 @@ export async function deliverProjectNotifications(
   const makeNotifier = async (name: string): Promise<Notifier | undefined> => {
     const channel = channels.find((c) => c.name === name);
     if (channel === undefined) return undefined;
-    const url = await deps.resolveSecret(channel.url);
-    const forms = [url, ...(URL.canParse(url) ? [new URL(url).href] : [])];
-    const scrub = (text: string): string => forms.reduce((t, f) => t.split(f).join("[channel URL]"), text);
-    const plugin = await deps.plugins.load<typeof NotifyWebhookPlugin>("notify-webhook");
-    const notifier = plugin.createWebhookNotifier(
-      { type: channel.type, url },
-      { fetch: pluginFetch(deps.plugins, deps.fetch, "notify-webhook", [url]) },
-    );
-    // The URL is the channel's credential: no error that reaches the log or the outbox names it (invariant 8).
+    let notifier: Notifier;
+    let scrub: (text: string) => string;
+    if (channel.type === "email") {
+      // The SMTP password is the channel's credential, resolved here and only for the plugin.
+      const password =
+        channel.password === undefined ? undefined : await deps.resolveSecret(channel.password);
+      // The password plain and as an SMTP login encodes it, should a server's reply repeat the login line.
+      const secretForms =
+        password === undefined || password === ""
+          ? []
+          : [
+              password,
+              Buffer.from(password).toString("base64"),
+              Buffer.from(`\0${channel.username ?? ""}\0${password}`).toString("base64"),
+            ];
+      scrub = (text) => secretForms.reduce((t, f) => t.split(f).join("[password]"), text);
+      const plugin = await deps.plugins.load<typeof NotifyEmailPlugin>("notify-email");
+      notifier = plugin.createEmailNotifier({
+        host: channel.host,
+        port: channel.port,
+        security: channel.security,
+        ...(channel.username === undefined || password === undefined
+          ? {}
+          : { username: channel.username, password }),
+        from: channel.from,
+        to: channel.to,
+      });
+    } else {
+      const url = await deps.resolveSecret(channel.url);
+      const forms = [url, ...(URL.canParse(url) ? [new URL(url).href] : [])];
+      scrub = (text) => forms.reduce((t, f) => t.split(f).join("[channel URL]"), text);
+      const plugin = await deps.plugins.load<typeof NotifyWebhookPlugin>("notify-webhook");
+      notifier = plugin.createWebhookNotifier(
+        { type: channel.type, url },
+        { fetch: pluginFetch(deps.plugins, deps.fetch, "notify-webhook", [url]) },
+      );
+    }
+    // The URL or password is the channel's credential: no error that reaches the log or the outbox names it
+    // (invariant 8).
     return {
       id: notifier.id,
       async send(message, signal) {
@@ -159,7 +191,7 @@ export async function deliverProjectNotifications(
           await notifier.send(message, signal);
         } catch (error) {
           const text = error instanceof Error ? error.message : String(error);
-          throw new AdapterError("NOTIFICATION_NOT_DELIVERED", scrub(text), {
+          throw new AdapterError("NOTIFICATION_NOT_DELIVERED", scrub(text).slice(0, 500), {
             channel: name,
           });
         }

@@ -290,6 +290,16 @@ importers:
         specifier: workspace:*
         version: link:../../core
 
+  packages/adapters/notify-email:
+    dependencies:
+      nodemailer:
+        specifier: 10.6.7
+        version: 10.6.7
+    devDependencies:
+      '@qajitsu/core':
+        specifier: workspace:*
+        version: link:../../core
+
   packages/adapters/notify-webhook:
     devDependencies:
       '@qajitsu/core':
@@ -563,6 +573,9 @@ importers:
       '@qajitsu/adapter-messages-webhooksite':
         specifier: workspace:*
         version: link:../adapters/messages-webhooksite
+      '@qajitsu/adapter-notify-email':
+        specifier: workspace:*
+        version: link:../adapters/notify-email
       '@qajitsu/adapter-notify-webhook':
         specifier: workspace:*
         version: link:../adapters/notify-webhook
@@ -3355,6 +3368,10 @@ packages:
   node-releases@2.0.65:
     resolution: {integrity: sha512-PfvofsGQ+MiOQIPkX9fU8ELUWmy5zL74CdQaph/ismKszfFkfwXaw0cGiwbwym2hT9k5+mdyl8O5WQ1MD8EHmA==}
     engines: {node: '>=18'}
+
+  nodemailer@10.6.7:
+    resolution: {integrity: sha512-oM3qCUHeOdWD7Y88IymeI/zl33dbg585hKl49e1inGhb5Z9fSOGSdrXXTCkbw6389t6Dhwf369nyF1z2tGnvLQ==}
+    engines: {node: '>=20.0.0'}
 
   normalize-package-data@8.0.0:
     resolution: {integrity: sha512-RWk+PI433eESQ7ounYxIp67CYuVsS1uYSonX3kA6ps/3LWfjVQa/ptEg6Y3T6uAMq1mWpX9PQ+qx+QaHpsc7gQ==}
@@ -7164,6 +7181,8 @@ snapshots:
   netmask@2.1.1: {}
 
   node-releases@2.0.65: {}
+
+  nodemailer@10.6.7: {}
 
   normalize-package-data@8.0.0:
     dependencies:
