@@ -1233,6 +1233,9 @@ verification: { auditor: optional, canary: true, triage: on } # auditor_delivery
 
 ## 10. Additional features
 
+Each feature below explained in depth (how it works, why it exists, when to use it): [docs/features/](docs/features/README.md).
+How QAJitsu is built: [docs/architecture/](docs/architecture/overview.md).
+
 - **API, web, mixed and mobile tests.** Web runs in Chromium (Firefox and WebKit configurable) with a screenshot per
   step, full-page screenshot, DOM, video and trace on failure, HAR and console log. The recorded traffic is read by
   code: a failed step lists the requests that went wrong (5xx, 4xx, timeouts, allowlist refusals, CORS, redirects to

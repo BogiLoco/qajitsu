@@ -35,12 +35,17 @@ Quality bars for the codebase and the project itself.
 - Priority: must
 - Stage: 1
 - Related: REQ-GEN-05
+- Note: AC4 added on 2026-12-17 at the owner's request (2026-12-16): architecture documentation and a guide per
+  feature are the last step before the MVP.
 
 **Acceptance criteria**
 
 - [x] AC1: Requirements catalogue in `docs/requirements/` is the source of truth; ADRs record decisions.
 - [x] AC2: TSDoc on every export; API docs generated (TypeDoc) by stage 9.
 - [x] AC3: CLI, configuration and adapter reference pages kept in sync with code.
+- [x] AC4: Architecture pages explain the pipeline, the trust model and the console, and a feature guide
+      (`docs/features/`) explains every feature by area: how it works, why it exists and its use cases. The guide's
+      pages are indexed, their links resolve and every command they name exists.
 
 ### REQ-NFR-04 · Framework self-test
 

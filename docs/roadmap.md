@@ -32,7 +32,7 @@ Monorepo, tooling, core types, the guard and the status model; fetching a ticket
 - [REQ-GEN-05](requirements/generic.md#req-gen-05--command-line) Command line (must, implemented, AC 3/3)
 - [REQ-NFR-01](requirements/non-functional.md#req-nfr-01--code-standards) Code standards (must, implemented, AC 3/3)
 - [REQ-NFR-02](requirements/non-functional.md#req-nfr-02--test-first-and-test-levels) Test-first and test levels (must, implemented, AC 4/4)
-- [REQ-NFR-03](requirements/non-functional.md#req-nfr-03--documentation) Documentation (must, implemented, AC 3/3)
+- [REQ-NFR-03](requirements/non-functional.md#req-nfr-03--documentation) Documentation (must, implemented, AC 4/4)
 - [REQ-NFR-05](requirements/non-functional.md#req-nfr-05--security-baseline) Security baseline (must, implemented, AC 4/4)
 - [REQ-NFR-06](requirements/non-functional.md#req-nfr-06--open-source-and-contributor-experience) Open source and contributor experience (must, implemented, AC 3/3)
 - [REQ-NFR-08](requirements/non-functional.md#req-nfr-08--ai-assisted-development-setup) AI-assisted development setup (should, implemented, AC 3/3)
