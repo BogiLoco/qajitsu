@@ -75,7 +75,7 @@ After approval the execute stage plays as an automatic fight that is the progres
 
 ### REQ-WEB-05 · Run details: live steps and logs
 
-- Status: in-progress
+- Status: implemented
 - Priority: should
 - Stage: 5
 - Related: REQ-WEB-01, REQ-WEB-12, REQ-OBS-02, REQ-OBS-09, REQ-EXEC-16, REQ-EVD-02, REQ-CFG-06, INV-1
@@ -85,7 +85,8 @@ After approval the execute stage plays as an automatic fight that is the progres
 The tester can look inside a run when they want to; by default the progress view stays simple.
 
 - Note: 2026-12-12: AC7 is built for runs: a run of one case holds before its next step, a run of several cases before
-  its next case (never inside one); exploratory sessions follow, so AC7 stays open.
+  its next case (never inside one); exploratory sessions follow, so AC7 stays open. 2026-12-17: exploratory
+  sessions hold before their next action; AC7 is built.
 
 - Note: 2026-12-12: AC3 is built. 2026-12-16: AC2 is built: page requests (documents, XHR, fetch) and the sandbox's
   output reach the live view as they happen.
@@ -100,7 +101,7 @@ The tester can look inside a run when they want to; by default the progress view
 - [x] AC6: The screen of a web or mobile case is shown live (a screencast of the browser, also without a window, and of
       the emulator), masked like screenshots; when no live picture can be had, the latest screenshot is shown and
       labelled as such.
-- [ ] AC7: Pause, next step and a slower pace are buttons for a run of one case and for an exploratory session: next
+- [x] AC7: Pause, next step and a slower pace are buttons for a run of one case and for an exploratory session: next
       step works as `--step`, the slower pace waits between steps (`--slow-mo` stays a delay per browser action set at
       launch); a run of several cases offers pause before the next case and cancel.
 - [x] AC8: `qj watch` opens the console's live view of the run instead of a server of its own; live results stay labelled preliminary until the

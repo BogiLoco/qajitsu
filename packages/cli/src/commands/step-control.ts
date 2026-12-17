@@ -47,6 +47,8 @@ export function controlStepPause(
     readonly now?: () => number;
     readonly maxHoldMs?: number;
     readonly onHold?: (caseId: string, heldMs: number) => void;
+    /** A hold started (the run or session now waits for a person). */
+    readonly onHoldStart?: (caseId: string) => void;
   },
 ): StepPause {
   const now = options.now ?? Date.now;
@@ -112,6 +114,7 @@ export function controlStepPause(
       }
       if (!held) {
         held = true;
+        options.onHoldStart?.(step.caseId);
         options.events.emit("run", person(control), "step.paused", {
           caseId: step.caseId,
           stepId: step.stepId,
