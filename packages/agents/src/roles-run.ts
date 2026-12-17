@@ -1019,8 +1019,8 @@ export async function runPlanner(
   // steps) go back to the planner once; what is still flagged afterwards is shown to the person reviewing.
   if (deps.planQuality && revision?.automatic !== true) {
     const asPlan = PlanSchema.parse({ schema: 1, ticket: context.ticket.key, version: 1, ...value });
-    // REQ-EXEC-22/AC11: a name on a later screen is for the person to confirm; the planner could only drop the check.
-    const flags = deps.planQuality(asPlan).filter((f) => f.kind !== "later-screen");
+    // REQ-EXEC-22/AC11+AC12: names on screens nobody recorded are for the person; the planner could only drop the check.
+    const flags = deps.planQuality(asPlan).filter((f) => f.kind !== "later-screen" && f.kind !== "no-screen");
     if (flags.length > 0) {
       deps.events.emit("plan", actor, "plan.quality", { flags: flags.length, revising: true });
       return runPlanner(deps, context, analysis, {

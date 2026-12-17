@@ -17,6 +17,7 @@ export type PlanFlagKind =
   | "account"
   | "recorded-text"
   | "later-screen"
+  | "no-screen"
   | "dialog"
   | "record";
 
@@ -59,6 +60,18 @@ function provesPresence(
   const filled = (s: string | undefined): boolean => s !== undefined && s.trim() !== "";
   return state.visible === true || state.in_viewport === true || filled(state.text) || filled(state.value);
 }
+
+/**
+ * Whether an expected state of a native app's element also holds when no element has that name (REQ-EXEC-22/AC12): a
+ * missing element reads as not visible, while reading any other property of it is an error, so the test cannot pass.
+ */
+const holdsWhenMissing = (state: {
+  readonly visible?: boolean | undefined;
+  readonly in_viewport?: boolean | undefined;
+}): boolean =>
+  state.visible === false ||
+  state.in_viewport === false ||
+  Object.values(state).every((v) => v === undefined);
 
 /** Words that make a lower-case identifier a name standing in for a value (`expected_total`, `reduced_value`). */
 const PLACEHOLDER_WORDS = new Set([
@@ -412,6 +425,15 @@ export function checkPlanExpectations(
         inventory &&
         (target === undefined ||
           inventory.selectors.some((x) => x.platforms.some((p) => target.platforms.includes(p))));
+      // REQ-EXEC-22/AC12: nothing is known of the native app, so an absence could hold for a made-up name too.
+      if (c.type === "mobile" && !judged)
+        for (const [sel, state] of Object.entries(e.elements ?? {}))
+          if (holdsWhenMissing(state))
+            flag(
+              "no-screen",
+              `${sel} may not exist: no screen of the app was recorded and no element ids of it were found in the code, so this expectation also holds for a misspelled name; start the emulator or device, check the app file and plan again with --snapshot (--build for an app built from the code), or expect something the screen shows`,
+              `elements.${sel}`,
+            );
       if (inventory && judged)
         for (const sel of Object.keys(e.elements ?? {})) {
           // An id written as a text (text:cart-count) finds nothing: the element has no such text. On the web the same

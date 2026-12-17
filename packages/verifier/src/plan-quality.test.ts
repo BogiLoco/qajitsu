@@ -385,6 +385,49 @@ describe("concrete expected values (REQ-PLAN-09)", () => {
     });
   });
 
+  describe("REQ-EXEC-22/AC12: no screen of the native app was recorded and its code is not known", () => {
+    const flagsOf = (
+      elements: Record<string, Record<string, unknown>>,
+      options: Parameters<typeof checkPlanExpectations>[1] = {},
+      type = "mobile",
+    ) => checkPlanExpectations(plan([{ expect: { description: "d", elements } }], type), options);
+
+    it.each([[{ visible: false }], [{ in_viewport: false }], [{ visible: false, text: "Error" }], [{}]])(
+      "REQ-EXEC-22/AC12: %j could hold for a made-up name: it blocks and says what to do",
+      (state) => {
+        const flags = flagsOf({ "testid:eror-banner": state });
+        expect(flags.map((f) => [f.kind, f.field])).toEqual([["no-screen", "elements.testid:eror-banner"]]);
+        expect(flags[0]?.reason).toContain("plan again with --snapshot");
+        expect(flags.some(isAdvisoryFlag)).toBe(false);
+      },
+    );
+
+    it("REQ-EXEC-22/AC12: web pages and web ids say nothing about the app", () => {
+      const web = { where: "/app", platform: "web" as const, elements: [{ testid: "eror-banner" }] };
+      const webIds = {
+        pages: [],
+        selectors: inventory.selectors.map((s) => ({ ...s, platforms: ["web" as const] })),
+      };
+      expect(
+        flagsOf({ "testid:eror-banner": { visible: false } }, { snapshot: [web], inventory: webIds }),
+      ).toHaveLength(1);
+    });
+
+    it.each([
+      [{ visible: true }],
+      [{ text: "1" }],
+      [{ enabled: true }],
+      [{ enabled: false }],
+      [{ checked: false }],
+    ])("REQ-EXEC-22/AC12: %j cannot pass without the element: it is not flagged, as before", (state) => {
+      expect(flagsOf({ "testid:count": state })).toEqual([]);
+    });
+
+    it("REQ-EXEC-22/AC12: a web case is not affected", () => {
+      expect(flagsOf({ "testid:eror-banner": { visible: false } }, {}, "web")).toEqual([]);
+    });
+  });
+
   it("REQ-EXEC-22/AC8: an expected text the recorded page shows differently is flagged for a person (dogfood 2026-10-25)", () => {
     const screens = [
       {

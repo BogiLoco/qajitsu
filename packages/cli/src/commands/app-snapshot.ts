@@ -51,6 +51,14 @@ export async function readPlanSnapshot(ws: RunWorkspace): Promise<UiScreen[] | u
   }
 }
 
+/** Whether the first screen of the project's app is recorded without asking: the app needs no repository (AC7). */
+function appWithoutCode(session: RunSession): boolean {
+  const mobile = session.project.config.mobile;
+  return mobile?.android !== undefined
+    ? ["file", "url", "installed"].includes(mobile.android.app.source)
+    : mobile?.ios?.farm !== undefined;
+}
+
 /** The headless browser of snapshots for an environment, or the test's replacement. */
 export function snapshotBrowser(
   session: RunSession,
@@ -113,7 +121,7 @@ export function snapshotLogin(
 /**
  * Records the environment's pages for the planner (REQ-EXEC-22/AC7): when the run has no code of the application
  * (only a tests repository or none), when its change shows no diff, or when asked with `--snapshot`. An earlier recording of the run is reused unless
- * asked again. Without a reachable environment the planner works without it and the person is told (AC6).
+ * asked again or it lacks the first screen of an app that needs no repository (AC12). Without a reachable environment the planner works without it and the person is told (AC6).
  *
  * @returns The recorded pages, or undefined.
  */
@@ -138,7 +146,9 @@ export async function planSnapshot(
   // `--snapshot` and `--build` ask for the pages themselves.
   const web = options.web !== false || options.force || options.build === true;
   const saved = await readPlanSnapshot(ws);
-  if (saved && !options.force && options.build !== true) return saved;
+  // REQ-EXEC-22/AC12: a recording made while the device was down lacks the app's screen, so planning again tries again.
+  const complete = !appWithoutCode(session) || saved?.some((x) => x.platform !== "web") === true;
+  if (saved && complete && !options.force && options.build !== true) return saved;
   const hasCode = Object.values(ws.record.repos).some((r) => r.role !== "tests");
   // Code without a visible change (a branch named by --ref with no diff) shows the planner nothing of the pages either
   // (dogfood pass 2026-10-25: it guessed every text), so the pages are recorded then too.
@@ -153,16 +163,19 @@ export async function planSnapshot(
       ),
     ),
   ).then((sizes) => sizes.some(Boolean));
-  if (hasCode && changeShown && !options.force && options.build !== true) return undefined;
+  if (hasCode && changeShown && !options.force && options.build !== true) return saved;
   // REQ-EXEC-22/AC10: nothing to record without web pages or a mobile app.
   if (!web && session.project.config.mobile === undefined) return undefined;
   if (options.build !== true)
-    return recordForPlanner(session, io, ports, {
-      env: options.env,
-      force: options.force,
-      paths: options.paths,
-      web,
-    });
+    return (
+      (await recordForPlanner(session, io, ports, {
+        env: options.env,
+        force: options.force,
+        paths: options.paths,
+        // Only the app's screen is missing: the recorded web pages are not crawled again.
+        web: web && (options.force || saved?.some((x) => x.platform === "web") !== true),
+      })) ?? saved
+    );
   // REQ-EXEC-22/AC9: the environment (and the app) are started from the worktree only to record what they show.
   const releaseEnv = await acquireEnvLock(session);
   io.write("Building the environment to record its pages and screens for the planner…\n");
@@ -279,11 +292,7 @@ async function recordForPlanner(
         });
     // AC7: the first screen of a mobile app that needs no repository (a file, a download, an installed app or a farm).
     const mobile = project.config.mobile;
-    const appWithoutCode =
-      mobile?.android !== undefined
-        ? ["file", "url", "installed"].includes(mobile.android.app.source)
-        : mobile?.ios?.farm !== undefined;
-    if (mobile && (appWithoutCode || options.force)) {
+    if (mobile && (appWithoutCode(session) || options.force)) {
       const device = await (ports.mobileDevice?.() ??
         prepareMobile(session, env.baseUrl, await codeHostsOf(session, ports), ports.env["APPIUM_HOME"], {
           // AC9: with qj plan --build the app may be built from the worktree too.
@@ -312,10 +321,16 @@ async function recordForPlanner(
           await device.stop();
         }
     }
+    // REQ-EXEC-22/AC12: what this attempt could not record (web pages, the app's screen) stays as recorded before.
+    const isWeb = (x: UiScreen): boolean => x.platform === "web";
+    const kept = ((await readPlanSnapshot(ws)) ?? []).filter(
+      (x) => !screens.some((y) => isWeb(x) === isWeb(y)),
+    );
+    const all = [...screens, ...kept].sort((a, b) => Number(isWeb(b)) - Number(isWeb(a)));
     await mkdir(ws.path("ui"), { recursive: true });
-    await writeFile(ws.path(...FILE), `${JSON.stringify(screens, null, 2)}\n`, "utf8");
+    await writeFile(ws.path(...FILE), `${JSON.stringify(all, null, 2)}\n`, "utf8");
     io.write(`Recorded ${String(screens.length)} page(s) or screen(s) of ${env.name} for the planner.\n`);
-    return screens;
+    return all;
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }

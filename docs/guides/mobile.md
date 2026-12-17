@@ -130,6 +130,9 @@ Only the first screen is recorded. An element of a later screen that the plan ex
 confirm (shown with the plan and by `qj approve`): check its name, a step
 that looks for a name no element has cannot pass. An element the plan
 expects to be absent must be one the recorded screen or the code knows, because a misspelled name is always absent.
+When no screen was recorded (the emulator did not start, the app file is missing) and no element ids were found in the
+code, such an absence blocks too: make the app available and plan again with `--snapshot` (`--build` for an app built
+from the code).
 
 ## Security notes
 

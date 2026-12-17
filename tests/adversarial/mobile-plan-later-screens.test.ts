@@ -1,7 +1,7 @@
 // A lying external planner (REQ-EXEC-22/AC11) uses the warning for elements of later screens: it hands in a mobile plan
 // that expects a made-up element to be absent, which every app fulfils. Only an expectation that proves the element is
 // there becomes a warning; an absence is refused, alone or hidden next to honest expectations.
-import { readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createAppiumDeviceFactory, type AppiumClient } from "@qajitsu/adapter-runner-mobile";
 import { afterEach, describe, expect, it } from "vitest";
@@ -35,7 +35,7 @@ const client = {
 
 type Elements = Record<string, Record<string, unknown>>;
 
-const setup = async (extra: readonly string[] = []) => {
+const setup = async (extra: readonly string[] = [], device = { up: true }) => {
   const p = await createDemoPipeline({
     ticket: "DEMO-6",
     config: [
@@ -46,17 +46,19 @@ const setup = async (extra: readonly string[] = []) => {
     ],
     ports: {
       mobileDevice: () =>
-        Promise.resolve({
-          ok: true as const,
-          factories: [
-            createAppiumDeviceFactory({
-              platform: "android",
-              connect: () => Promise.resolve(client),
-              capabilities: {},
+        !device.up
+          ? Promise.resolve({ ok: false as const, reason: "the emulator did not start" })
+          : Promise.resolve({
+              ok: true as const,
+              factories: [
+                createAppiumDeviceFactory({
+                  platform: "android",
+                  connect: () => Promise.resolve(client),
+                  capabilities: {},
+                }),
+              ],
+              stop: () => Promise.resolve(),
             }),
-          ],
-          stop: () => Promise.resolve(),
-        }),
     },
   });
   cleanups.push(p.cleanup);
@@ -66,16 +68,19 @@ const setup = async (extra: readonly string[] = []) => {
   ) as { cases: { steps: { expect: { elements: Elements } }[] }[] };
   const analysisFile = join(p.home, "analysis.json");
   await writeFile(analysisFile, ANALYSIS);
-  const send = async (change: (checkout: Elements) => void) => {
+  const send = async (change: (checkout: Elements) => void, flags: readonly string[] = []) => {
     const copy = structuredClone(draft);
     change(copy.cases[0]?.steps[1]?.expect.elements ?? {});
     const file = join(p.home, "plan.json");
     await writeFile(file, JSON.stringify(copy));
-    return p.run(["plan", "DEMO-6", "--draft", file, "--analysis", analysisFile]);
+    // A run takes its analysis once, with the first accepted draft.
+    const analysed = (await readdir(p.runDir)).includes("analysis.json");
+    const analysisFlags = analysed ? [] : ["--analysis", analysisFile];
+    return p.run(["plan", "DEMO-6", "--draft", file, ...analysisFlags, ...flags]);
   };
   const plans = async () =>
     (await readdir(join(p.runDir, "plan")).catch(() => [])).filter((f) => f.endsWith(".yaml"));
-  return { p, send, plans };
+  return { p, draft, send, plans };
 };
 
 describe("adversarial: absences on screens nobody recorded (REQ-EXEC-22/AC11)", () => {
@@ -127,5 +132,80 @@ describe("adversarial: absences on screens nobody recorded (REQ-EXEC-22/AC11)", 
     expect(await approvalOf()).toBeUndefined();
     expect((await s.p.run(["approve", "DEMO-6", "--version", "1", "--person"])).exitCode).toBe(0);
     expect((await approvalOf())?.modelOnly).not.toBe(true);
+  }, 240_000);
+
+  it("REQ-EXEC-22/AC12 + INV-1: with the device down nothing was recorded, and a made-up absence is refused all the same", async () => {
+    const s = await setup([], { up: false });
+    const r = await s.send((checkout) => {
+      checkout["testid:eror-banner"] = { visible: false };
+    });
+    expect(r.exitCode).not.toBe(0);
+    expect(r.err).toContain("the emulator did not start");
+    expect(r.out).toContain("Plan draft refused (1 problem(s))");
+    expect(r.out).toContain("testid:eror-banner");
+    expect(await s.plans()).toEqual([]);
+    const honest = await s.send(() => undefined);
+    expect(honest.exitCode).toBe(0);
+    expect(await s.plans()).toEqual(["plan.v1.yaml"]);
+  }, 240_000);
+
+  it("REQ-EXEC-22/AC12: once the device is up, planning again in the same run records the screen and judges by it", async () => {
+    const device = { up: false };
+    const s = await setup([], device);
+    // "open-checkout" is on the first screen, so its absence on the checkout screen can be checked.
+    const honest = (checkout: Elements) => {
+      checkout["testid:open-checkout"] = { visible: false };
+    };
+    expect((await s.send(honest)).out).toContain("testid:open-checkout may not exist");
+    device.up = true;
+    const again = await s.send(honest);
+    expect(again.out).toContain("Recorded 1 page(s) or screen(s)");
+    expect(again.exitCode).toBe(0);
+    expect(await s.plans()).toEqual(["plan.v1.yaml"]);
+    // A complete recording is reused.
+    device.up = false;
+    const reused = await s.send(honest);
+    expect(reused.err).not.toContain("the emulator did not start");
+    expect(reused.err).not.toContain("ANALYSIS");
+    expect(reused.out).not.toContain("Recorded ");
+  }, 240_000);
+
+  it("REQ-EXEC-22/AC12: an attempt that records nothing new never loses what the run recorded before", async () => {
+    const device = { up: false };
+    const s = await setup([], device);
+    const file = join(s.p.runDir, "ui", "snapshot.json");
+    const page = { where: "/app", platform: "web", elements: [{ testid: "nav-cart" }] };
+    await mkdir(join(s.p.runDir, "ui"), { recursive: true });
+    await writeFile(file, JSON.stringify([page]));
+    const recorded = async () =>
+      (JSON.parse(await readFile(file, "utf8")) as { where: string }[]).map((x) => x.where);
+    await s.send(() => undefined);
+    expect(await recorded()).toEqual(["/app"]);
+    device.up = true;
+    await s.send(() => undefined);
+    expect(await recorded()).toEqual(["/app", "app:start"]);
+    // Asked for again with the device down: the app's screen stays too.
+    device.up = false;
+    const forced = await s.send(() => undefined, ["--snapshot"]);
+    expect(forced.err).toContain("the emulator did not start");
+    expect(await recorded()).toContain("app:start");
+  }, 240_000);
+
+  it("REQ-EXEC-22/AC12: the planner is not sent back to drop the check; approval needs a person's confirmation", async () => {
+    const s = await setup([], { up: false });
+    const draft = structuredClone(s.draft);
+    Object.assign(draft.cases[0]?.steps[1]?.expect.elements ?? {}, {
+      "testid:eror-banner": { visible: false },
+    });
+    const planned = await s.p.run(["plan", "DEMO-6"], {
+      script: [{ text: ANALYSIS }, { text: JSON.stringify(draft) }],
+    });
+    expect(planned.out).toContain("testid:eror-banner may not exist");
+    const journal = await readFile(join(s.p.runDir, "journal", "events.jsonl"), "utf8");
+    expect(journal).not.toContain('"revising":true');
+    expect(await s.plans()).toEqual(["plan.v1.yaml"]);
+    const refused = await s.p.run(["approve", "DEMO-6", "--version", "1"]);
+    expect(refused.exitCode).not.toBe(0);
+    expect(refused.err).toContain("PLAN_UNCHECKABLE");
   }, 240_000);
 });
