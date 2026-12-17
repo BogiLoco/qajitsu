@@ -1,7 +1,7 @@
 ---
 "@qajitsu/cli": minor
 "@qajitsu/steps": minor
-"@qajitsu/runner-api": minor
+"@qajitsu/adapter-runner-api": minor
 "@qajitsu/core": patch
 ---
 
