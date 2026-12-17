@@ -20,6 +20,7 @@ Verified with a cloud provider on 2026-10-18 (AC4): Claude Haiku 4.5 (`claude-ha
 - [x] AC5: Only `packages/models` imports provider SDKs.
 - [x] AC6: The Anthropic path is verified against the documented Claude Messages API without a key or network: documented headers and fields, no assistant prefill or forced tool use, structured outputs through `output_config.format`, the `tool_use` / `tool_result` round trip, usage of every step, documented 429 and 529 retried and 401 failing at once without the key, and the whole fetch, plan, approve and run flow on the demo shop.
 - [x] AC7: A model may take as long as it needs to answer: requests to Ollama and OpenAI-compatible providers wait up to `timeout_s` of the provider (default 1800) instead of the HTTP client's 5-minute limit for the first byte; a slower answer fails with an error naming the timeout, and the time box or a stage stop still cancels a request at once.
+- [x] AC8: A provider that refuses the API key (HTTP 401 or 403) stops the call with `MODEL_KEY_REFUSED`, naming the model, the HTTP status and the secret reference the provider's `api_key` uses (never its value), and pointing to `qj doctor --models`; the provider's own message is kept after it.
 
 ### REQ-LLM-02 · Model per role
 

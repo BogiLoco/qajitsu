@@ -52,7 +52,7 @@ const ANALYSIS = JSON.stringify({
 
 /**
  * Recorded answers for the offline demo, picked by the role in the system prompt: the analysis, the DEMO-1 plan,
- * the reviewed spec of each case and an auditor that raises no doubt. Never used outside this script.
+ * the reviewed spec of each case, an auditor that raises no doubt and a triage hint per FAILED case. Never used outside this script.
  */
 const recorded = () =>
   new MockLanguageModelV4({
@@ -75,7 +75,18 @@ const recorded = () =>
                     reason: "recorded demo answer: the evidence matches the plan",
                   })),
                 })
-              : "{}";
+              : system.includes("failure triage")
+                ? JSON.stringify({
+                    // One hint per FAILED case it was shown, citing its first step; code checks every citation.
+                    hints: [...new Set(user.match(/TC-\d{2,4}/g) ?? [])].map((caseId) => ({
+                      caseId,
+                      category: "product-bug",
+                      justification:
+                        "recorded demo answer: the value differs from the one the approved plan expects",
+                      cites: [{ kind: "step", ref: "S1" }],
+                    })),
+                  })
+                : "{}";
       return Promise.resolve({
         content: [{ type: "text", text }],
         finishReason: { unified: "stop", raw: undefined },

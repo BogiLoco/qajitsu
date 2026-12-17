@@ -1,5 +1,5 @@
 import http from "node:http";
-import { parseProjectConfig } from "@qajitsu/core";
+import { AdapterError, parseProjectConfig } from "@qajitsu/core";
 import { generateText } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
@@ -81,6 +81,78 @@ describe("model registry (REQ-LLM-01, REQ-LLM-02)", () => {
     expect(result.text).toBe("OK");
     expect(fake.requests[0]?.url.origin).toBe("https://litellm.example.com");
     expect(fake.requests[0]?.headers["authorization"]).toBe("Bearer litellm-key");
+  });
+
+  it("REQ-LLM-01/AC8: a refused API key names the model and the secret reference, never the key", async () => {
+    for (const status of [401, 403]) {
+      const fake = createFakeFetch([
+        {
+          method: "POST",
+          match: /^\/v1\/messages$/,
+          reply: jsonReply(
+            { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } },
+            status,
+          ),
+        },
+      ]);
+      const registry = createModelRegistry({ config, resolveSecret, fetch: fake.fetch });
+      const analyst = await registry.forRole("analyst");
+      const error: unknown = await generateText({ model: analyst.model, prompt: "ping", maxRetries: 0 }).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(AdapterError);
+      const refused = error as AdapterError;
+      expect(refused.code).toBe("MODEL_KEY_REFUSED");
+      expect(refused.message).toContain("claude/claude-sonnet-5");
+      expect(refused.message).toContain(`HTTP ${String(status)}`);
+      expect(refused.message).toContain("secret://env/ANTHROPIC_API_KEY");
+      expect(refused.message).toContain("qj doctor --models");
+      expect(refused.message).toContain("invalid x-api-key");
+      expect(JSON.stringify({ m: refused.message, c: refused.context })).not.toContain("anthropic-key");
+    }
+  });
+
+  it("REQ-LLM-01/AC8: a provider message that repeats the key does not carry it on", async () => {
+    const fake = createFakeFetch([
+      {
+        method: "POST",
+        match: /^\/v1\/messages$/,
+        reply: jsonReply(
+          {
+            type: "error",
+            error: { type: "authentication_error", message: "Incorrect API key provided: anthropic-key" },
+          },
+          401,
+        ),
+      },
+    ]);
+    const registry = createModelRegistry({ config, resolveSecret, fetch: fake.fetch });
+    const analyst = await registry.forRole("analyst");
+    const error: unknown = await generateText({ model: analyst.model, prompt: "ping", maxRetries: 0 }).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect((error as AdapterError).code).toBe("MODEL_KEY_REFUSED");
+    expect((error as AdapterError).message).not.toContain("anthropic-key");
+    expect((error as AdapterError).message).toContain("Incorrect API key provided: [key]");
+  });
+
+  it("REQ-LLM-01/AC8: other provider errors pass through unchanged", async () => {
+    const fake = createFakeFetch([
+      {
+        method: "POST",
+        match: /^\/v1\/messages$/,
+        reply: jsonReply({ type: "error", error: { type: "invalid_request_error", message: "bad" } }, 400),
+      },
+    ]);
+    const registry = createModelRegistry({ config, resolveSecret, fetch: fake.fetch });
+    const analyst = await registry.forRole("analyst");
+    const error: unknown = await generateText({ model: analyst.model, prompt: "ping", maxRetries: 0 }).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).not.toBeInstanceOf(AdapterError);
   });
 
   it("REQ-LLM-01/AC2: Ollama models talk to the configured base URL", async () => {
