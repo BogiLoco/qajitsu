@@ -1,7 +1,18 @@
 # Architecture overview
 
-This page is the short English map of the system. The rationale and alternatives considered are in
-[`docs/plan.md`](../plan.md) (Polish) and the [ADRs](../adr/); what must be built is in [requirements](../requirements/README.md).
+This page is the short map of the system. The rationale and alternatives considered are in the [ADRs](../adr/) and
+[`docs/plan.md`](../plan.md) (Polish); what must be built is in [requirements](../requirements/README.md).
+
+| Page                                     | What it explains                                                                      |
+| ---------------------------------------- | ------------------------------------------------------------------------------------- |
+| this page                                | the core idea, components, agents, run workspace, statuses                            |
+| [pipeline.md](pipeline.md)               | one ticket through every stage: commands, checkpoints, the run's order, gates, resume |
+| [trust-model.md](trust-model.md)         | what is trusted, the invariants, the code and adversarial tests that enforce them     |
+| [console.md](console.md)                 | the web console: jobs, live views, local security, team mode                          |
+| [context-manager.md](context-manager.md) | how every model call is built, budgeted and journaled                                 |
+| [plugins.md](plugins.md)                 | every integration, what stays in core, how plugins are installed and guarded          |
+
+What each feature does for a user, and why: [features/](../features/README.md).
 
 ## The core idea
 
@@ -26,24 +37,59 @@ Requirements: phase A is `REQ-CTX-*`, `REQ-PLAN-*`; phase B is `REQ-ENV-*`, `REQ
 ## Components
 
 ```text
-CLI qajitsu / qj  (later: CI action, Claude Code plugin)
-  -> Orchestrator (code, not an agent): state machine, checkpoints in run.json          INV-9
+CLI qajitsu / qj, web console, CI action, Claude Code plugin, Jira workflow loop
+  -> Stage commands (code, not an agent): checkpoints in run.json, locks, jobs           INV-9
        -> Agent loop on Vercel AI SDK + guard around every tool call                     ADR-0003, INV-2
             roles: analyst, planner, author, healer, auditor
        -> Deterministic code: workspace, env, static checks, runners, steps, gates, report
             -> Adapters behind interfaces: Jira, GitHub, GitLab, env, secrets, runners, evidence, publish   INV-12
 ```
 
+```mermaid
+flowchart TB
+    subgraph Entry["Ways in"]
+        CLI["qj CLI"]
+        CON["Web console"]
+        CI["CI action and templates"]
+        WF["Jira workflow loop"]
+    end
+    subgraph Code["Deterministic code"]
+        CMD["Stage commands<br/>checkpoints in run.json"]
+        GU["guard<br/>tool policy, journal"]
+        ST["steps<br/>records, masks, evidence"]
+        VE["verifier<br/>statuses, gates, certificate"]
+        RE["report"]
+    end
+    subgraph Agents["Agents, checked by code"]
+        AL["agent loop<br/>analyst, planner, author,<br/>healer, auditor"]
+        MO["models<br/>provider adapters"]
+    end
+    subgraph Plugins["Plugins behind core interfaces"]
+        PL["ticket, code host, env, secrets,<br/>runners, evidence, notify, knowledge"]
+    end
+    Entry --> CMD
+    CMD --> AL
+    AL -- "every tool call" --> GU
+    AL --> MO
+    CMD --> ST
+    CMD --> VE
+    VE --> RE
+    CMD --> PL
+    ST --> PL
+```
+
 | Package              | Responsibility                                                                                                       | Key requirements                                         |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `@qajitsu/core`      | Interfaces, Zod schemas, project config, statuses, errors, ids; later the orchestrator and run workspace             | REQ-GEN-01, REQ-GEN-02, REQ-VER-01, REQ-WS-01            |
+| `@qajitsu/core`      | Interfaces, Zod schemas, project config, statuses, errors, ids, run workspace, budgets, outbox, jobs                 | REQ-GEN-01, REQ-GEN-02, REQ-VER-01, REQ-WS-01            |
 | `@qajitsu/guard`     | Default-deny tool policy, write bans, URL allowlist, tool-call journal                                               | REQ-VER-03, REQ-VER-04, REQ-ENV-01                       |
 | `@qajitsu/steps`     | `step()` / `verify()` used by generated tests; masking; evidence recording                                           | REQ-EXEC-02, REQ-CFG-06                                  |
 | `@qajitsu/verifier`  | Status computation, publish gates, assertion lock, plan coverage, secret scan                                        | REQ-VER-02, REQ-VER-07, REQ-EXEC-03                      |
 | `@qajitsu/report`    | Matrix (md/csv/xlsx), report.html, Jira ADF comment                                                                  | REQ-EVD-04, REQ-EVD-05, REQ-PUB-01                       |
 | `@qajitsu/models`    | Model references, role mapping, provider adapters, capability probes                                                 | REQ-LLM-01..04                                           |
 | `@qajitsu/agents`    | Agent loop, role definitions, prompts, structured output with repair                                                 | REQ-PLAN-*, REQ-EXEC-01, REQ-EXEC-09, REQ-VER-06         |
-| `@qajitsu/cli`       | `qajitsu` / `qj` commands and exit codes                                                                             | REQ-GEN-05, REQ-CI-04                                    |
+| `@qajitsu/cli`       | `qajitsu` / `qj` commands and exit codes, the web console ([console.md](console.md))                                 | REQ-GEN-05, REQ-CI-04, REQ-WEB-*                         |
+| `@qajitsu/toolchain` | `qj setup` and `qj doctor`: pinned tool versions, checksum-verified installs, compatibility checks                   | REQ-GEN-06                                               |
+| `@qajitsu/mcp`       | MCP server for an external agent; a private tool of this repository, not published                                   | REQ-GEN-16, ADR-0021                                     |
 | `@qajitsu/adapter-*` | One package per integration, selected by `type` in config; all of them and the planned ones in [plugins](plugins.md) | see [adapters README](../../packages/adapters/README.md) |
 
 Dependency direction: `cli → core orchestration → (agents, verifier, report, guard, steps) → core interfaces ← adapters`.
@@ -102,7 +148,9 @@ Unknown never becomes PASSED: missing evidence, a crashed runner or a broken env
 
 ## Where to go next
 
+- The stages in detail: [pipeline.md](pipeline.md); why results can be trusted: [trust-model.md](trust-model.md).
 - Decisions: [ADR-0001](../adr/0001-typescript-monorepo.md) TypeScript monorepo, [ADR-0002](../adr/0002-verdict-from-runner.md) verdict from runner,
-  [ADR-0003](../adr/0003-provider-agnostic-agent-loop.md) provider-agnostic agent loop.
+  [ADR-0003](../adr/0003-provider-agnostic-agent-loop.md) provider-agnostic agent loop,
+  [ADR-0004](../adr/0004-trusted-parent-drives-api-and-browser.md) trusted parent drives API and browser; all in [adr/](../adr/).
 - Build order: [roadmap](../roadmap.md).
 - Terms: [glossary](../glossary.md).
