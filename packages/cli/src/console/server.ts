@@ -18,6 +18,7 @@ import {
   TicketKeySchema,
   jobPaths,
   qajitsuHome,
+  projectPaths,
   readHolder,
   readRunIndex,
 } from "@qajitsu/core";
@@ -90,7 +91,19 @@ import { agentActivity, readRunEvents } from "./agent-activity.js";
 import { agentActivityPage } from "./pages-agent-activity.js";
 import { exploreLive, exploreSessions, sessionScreenshot } from "./explore.js";
 import { exploreSessionPage, exploreSessionsPage } from "./pages-explore.js";
-import { costCsv, costReport, costTable, ticketCost, type CostPeriod } from "./cost.js";
+import {
+  costCsv,
+  costReport,
+  costTable,
+  costTrend,
+  readRunTags,
+  releaseCost,
+  ticketCost,
+  type CostCompare,
+  type CostPeriod,
+  type CostRelease,
+} from "./cost.js";
+import { readReleaseTickets } from "../commands/release.js";
 import { costPage, ticketCostPage } from "./pages-cost.js";
 import { renderSheetXlsx } from "@qajitsu/report";
 import { maskStrings } from "./live.js";
@@ -1948,26 +1961,83 @@ export async function startConsole(options: {
       const periodParam = url.searchParams.get("period");
       const period: CostPeriod = periodParam === "week" || periodParam === "all" ? periodParam : "month";
       const models = [...new Set(entries.flatMap((e) => (e.kind === "model" ? [e.model] : [])))].sort();
-      const modelParam = url.searchParams.get("model") ?? undefined;
-      const model = modelParam !== undefined && models.includes(modelParam) ? modelParam : undefined;
+      // REQ-WEB-11/AC4: labels and components as each run saw its ticket; releases as qj release recorded them.
+      const { tags, truncated } = await readRunTags(root, entries);
+      const labels = [...new Set([...tags.values()].flatMap((x) => x.labels))].sort();
+      const components = [...new Set([...tags.values()].flatMap((x) => x.components))].sort();
+      // A sprint and a fix version may share a name: a sprint is shown as "sprint <name>"; the newest record wins.
+      const releases: CostRelease[] = [];
+      for (const r of await readReleaseTickets(join(projectPaths(qjHome, slug).exports, "releases"))) {
+        const name = r.by === "sprint" ? `sprint ${r.name}` : r.name;
+        if (!releases.some((x) => x.name === name)) releases.push({ name, tickets: r.tickets });
+      }
+      // Only a value the view offers is used: anything else shows the unfiltered view.
+      const pick = (name: string, known: readonly string[]): string | undefined => {
+        const v = url.searchParams.get(name) ?? undefined;
+        return v !== undefined && known.includes(v) ? v : undefined;
+      };
+      const model = pick("model", models);
+      const label = pick("label", labels);
+      const component = pick("component", components);
+      const releaseName = pick(
+        "release",
+        releases.map((r) => r.name),
+      );
+      const release = releases.find((r) => r.name === releaseName);
+      const by = url.searchParams.get("by");
+      const compare: CostCompare = by === "week" || by === "release" ? by : "month";
+      const timeZone = project?.config.budget.time_zone ?? "UTC";
+      const filter = { model, label, component, release, tags };
       const report = maskStrings(
         mask,
         costReport(entries, {
           period,
           now: now(),
-          timeZone: project?.config.budget.time_zone ?? "UTC",
+          timeZone,
           monthLimitUsd: project?.config.budget.month?.max_cost_usd,
           model,
+          filter,
         }),
       );
+      const trend = maskStrings(
+        mask,
+        compare === "release"
+          ? releaseCost(entries, releases, { ...filter, release: undefined })
+          : costTrend(entries, {
+              by: compare,
+              count: compare === "week" ? 8 : 6,
+              now: now(),
+              timeZone,
+              filter,
+            }),
+      );
       if (t === "cost") {
-        send(res, 200, mask(costPage(slug, report, { period, model, models: maskStrings(mask, models) })));
+        send(
+          res,
+          200,
+          mask(
+            costPage(slug, report, {
+              period,
+              compare,
+              trend,
+              truncated,
+              filters: maskStrings(mask, { model, label, component, release: releaseName }),
+              models: maskStrings(mask, models),
+              labels: maskStrings(mask, labels),
+              components: maskStrings(mask, components),
+              releases: maskStrings(
+                mask,
+                releases.map((r) => r.name),
+              ),
+            }),
+          ),
+        );
         return;
       }
       const body =
         t === "cost.csv"
-          ? Buffer.from(costCsv(report))
-          : Buffer.from(renderSheetXlsx("Cost", costTable(report)));
+          ? Buffer.from(costCsv(report, { trend: { by: compare, rows: trend } }))
+          : Buffer.from(renderSheetXlsx("Cost", costTable(report, { trend: { by: compare, rows: trend } })));
       res.writeHead(200, {
         "content-type":
           t === "cost.csv"

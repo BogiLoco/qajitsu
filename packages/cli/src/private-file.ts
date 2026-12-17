@@ -48,3 +48,27 @@ export async function readPrivateFile(path: string, maxBytes = 64 * 1024): Promi
   const found = await openPrivateFile(path, maxBytes);
   return typeof found === "string" ? undefined : found.text;
 }
+
+/**
+ * Reads a small JSON file without following a link (REQ-WEB-11/AC4): a regular file of at most `maxBytes`, read from the
+ * opened handle only. Anything else (missing, a link, a folder, too large, not JSON) is `undefined`.
+ *
+ * @param path - The file.
+ * @param maxBytes - The largest size read.
+ */
+export async function readJsonNoFollow(path: string, maxBytes: number): Promise<unknown> {
+  const handle = await open(
+    path,
+    fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK,
+  ).catch(() => undefined);
+  if (handle === undefined) return undefined;
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > maxBytes) return undefined;
+    return JSON.parse((await handle.readFile()).toString("utf8")) as unknown;
+  } catch {
+    return undefined;
+  } finally {
+    await handle.close();
+  }
+}

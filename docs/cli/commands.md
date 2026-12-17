@@ -646,7 +646,8 @@ source matches the tickets' `fixVersions` and `sprint` fields. For each ticket t
 cases (FAILED, FLAKY, BLOCKED, NEEDS_REVIEW, NOT_RUN), tickets without a run and runs whose publish gates fail
 (untrusted). Every number is computed from structured results; a ticket is ready only when its run is trusted and
 every case PASSED, and a ticket without a run is never ready. The report is written to
-`exports/releases/<name>.md` (`sprint-<name>.md` for a sprint).
+`exports/releases/<name>.md` (`sprint-<name>.md` for a sprint), with the release's ticket keys next to it in
+`<name>.tickets.json` for the console's cost view per release.
 
 - `--sprint`: the name is a sprint, not a fix version
 - `--publish <ticket>`: after a preview, post the report as a comment on this ticket (ADF on Cloud, wiki markup on
@@ -1108,7 +1109,13 @@ against `budget.month.max_cost_usd`, the period's totals (the last 7 days, this 
 model), the tickets and test cases from the most to the least expensive and the cost per model, role and stage, each
 row linking the runs behind it; a ticket's page breaks its cost down by stage and role (models, tokens, price), by case
 (an auditor's review split equally) with its healing calls and runs. A paid call without a price makes a cost unknown,
-never zero, and ranks it first. CSV and XLSX export the same rows; a ledger that does not parse shows how to rebuild it.
+never zero, and ranks it first. The view filters by model, by label and component (the ticket's as each run saw it,
+from the run's ticket snapshot; a run without one matches no label) and by release (the tickets `qj release` recorded; a sprint shows as `sprint <name>`; labels and components are read
+for the newest 2000 runs, and the page says when older runs were left out),
+and compares the same filtered spending over the last 8 weeks, the last 6 calendar months (in `budget.time_zone`) or
+the recorded releases; each project has its own view. This month against the budget always counts the whole project.
+CSV and XLSX export the same rows with the same filters, plus the comparison; a ledger that does not parse shows how
+to rebuild it.
 The page only describes: changing a budget is a settings change. A run's Agent activity page (REQ-WEB-16) lists the agents' tool calls in order from its journal: stage, agent role,
 tool, arguments, outcome (the result summary, or the rule that denied the call) and duration, with a filter that shows
 only denials; every string is masked before it becomes text, and nothing there is a result. The run's
