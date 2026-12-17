@@ -28,7 +28,8 @@ overrides:
   # GHSA-pqg4-j6r4-53mv (critical), via appium > @appium/support, which pins shell-quote 1.10.0; 1.11+ is compatible.
   shell-quote: ^1.11.0
   # GHSA-587h-7wmj-h5pm (high), dev tooling only: vite through vitest, launch-editor through @changesets/cli.
-  vite: ^8.3.5
+  # GHSA-p4f5-76q4-ffq7 (critical, dev server remote code execution), dev tooling only: fixed in 8.3.7.
+  vite: ^8.4.4
   launch-editor: ^2.14.2
   # GHSA-gfr2-rv44-r23c (high), dev tooling only: markdown-it through typedoc (API docs build).
   markdown-it: ^14.3.3
