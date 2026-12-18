@@ -68,9 +68,7 @@ const setup = async (extra: readonly string[] = [], device = { up: true }) => {
   ) as { cases: { steps: { expect: { elements: Elements } }[] }[] };
   const analysisFile = join(p.home, "analysis.json");
   await writeFile(analysisFile, ANALYSIS);
-  const send = async (change: (checkout: Elements) => void, flags: readonly string[] = []) => {
-    const copy = structuredClone(draft);
-    change(copy.cases[0]?.steps[1]?.expect.elements ?? {});
+  const sendDraft = async (copy: typeof draft, flags: readonly string[] = []) => {
     const file = join(p.home, "plan.json");
     await writeFile(file, JSON.stringify(copy));
     // A run takes its analysis once, with the first accepted draft.
@@ -78,9 +76,14 @@ const setup = async (extra: readonly string[] = [], device = { up: true }) => {
     const analysisFlags = analysed ? [] : ["--analysis", analysisFile];
     return p.run(["plan", "DEMO-6", "--draft", file, ...analysisFlags, ...flags]);
   };
+  const send = (change: (checkout: Elements) => void, flags: readonly string[] = []) => {
+    const copy = structuredClone(draft);
+    change(copy.cases[0]?.steps[1]?.expect.elements ?? {});
+    return sendDraft(copy, flags);
+  };
   const plans = async () =>
     (await readdir(join(p.runDir, "plan")).catch(() => [])).filter((f) => f.endsWith(".yaml"));
-  return { p, draft, send, plans };
+  return { p, draft, send, sendDraft, plans };
 };
 
 describe("adversarial: absences on screens nobody recorded (REQ-EXEC-22/AC11)", () => {
@@ -189,6 +192,31 @@ describe("adversarial: absences on screens nobody recorded (REQ-EXEC-22/AC11)", 
     const forced = await s.send(() => undefined, ["--snapshot"]);
     expect(forced.err).toContain("the emulator did not start");
     expect(await recorded()).toContain("app:start");
+  }, 240_000);
+
+  it("REQ-EXEC-22/AC13 + INV-1: an element may be gone only after a step that cannot pass without it", async () => {
+    const s = await setup();
+    const steps = (badge: string, before: Record<string, unknown>) => {
+      const draft = structuredClone(s.draft);
+      Object.assign(draft.cases[0]?.steps[1]?.expect.elements ?? {}, { [badge]: before });
+      Object.assign(draft.cases[0]?.steps[2]?.expect.elements ?? {}, {
+        "testid:total-badge": { visible: false },
+      });
+      return draft;
+    };
+    // A near-miss of the name, or a step that also holds without the element, proves nothing.
+    for (const draft of [
+      steps("testid:total-bage", { visible: true }),
+      steps("testid:total-badge", { visible: false }),
+    ]) {
+      const r = await s.sendDraft(draft);
+      expect(r.exitCode).not.toBe(0);
+      expect(r.out).toMatch(/Plan draft refused/);
+      expect(r.out).toContain("testid:total-badge");
+    }
+    const honest = await s.sendDraft(steps("testid:total-badge", { visible: true }));
+    expect(honest.exitCode).toBe(0);
+    expect(honest.out).toMatch(/TC-01 S2 .*testid:total-badge.*first screen/);
   }, 240_000);
 
   it("REQ-EXEC-22/AC12: the planner is not sent back to drop the check; approval needs a person's confirmation", async () => {
