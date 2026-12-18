@@ -45,6 +45,7 @@ export function agentActivityPage(
       [slug, `/p/${seg(slug)}`],
       [ticket, `/p/${seg(slug)}/t/${seg(ticket)}`],
       [runId, base],
+      ["agent activity", `${base}/agents`],
     ],
     `<p class="muted">The agents' tool calls as the guard journaled them, masked. Agents plan and write tests; nothing here is a result.</p>${filter}${
       shown.length === 0

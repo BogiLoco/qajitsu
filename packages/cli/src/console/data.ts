@@ -37,6 +37,26 @@ export interface ConsoleRunEntry {
 }
 
 /** What a run's page shows: read from its files, nothing computed (REQ-WEB-01/AC2). */
+/**
+ * The decision a run recorded (GO, NO-GO or NO DECISION), as `qj run` wrote it in `run.json` data: a string, or an
+ * object with a `decision` string.
+ *
+ * @param data - The run record's data.
+ * @returns The decision, or undefined when the run recorded none.
+ */
+export function recordedDecision(data: Readonly<Record<string, unknown>>): string | undefined {
+  const value = data["decision"];
+  if (typeof value === "string") return value;
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "decision" in value &&
+    typeof value.decision === "string"
+  )
+    return value.decision;
+  return undefined;
+}
+
 export interface ConsoleRun {
   readonly record: RunRecord;
   /** Case statuses as the run computed and stored them (`run.json` data.results). */

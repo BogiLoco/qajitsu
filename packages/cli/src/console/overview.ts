@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { fileSpendLedger, SPEND_LEDGER_FILE } from "@qajitsu/core";
-import { consoleRun, consoleTickets, type ConsoleProject } from "./data.js";
+import { consoleRun, consoleTickets, recordedDecision, type ConsoleProject } from "./data.js";
 import { ticketStages } from "./stages.js";
 
 /** A project on the console's home page (REQ-WEB-13/AC1). */
@@ -67,13 +67,7 @@ export async function projectOverview(project: ConsoleProject, now: Date): Promi
       });
     else if (next.kind === "start" && next.command === "publish")
       waiting.push({ ticket: t.ticket, label: next.label, href: ticketHref });
-    const decision = run.record.data["decision"] as { decision?: unknown } | string | undefined;
-    const outcome =
-      typeof decision === "string"
-        ? decision
-        : typeof decision?.decision === "string"
-          ? decision.decision
-          : run.record.status;
+    const outcome = recordedDecision(run.record.data) ?? run.record.status;
     if (latest.length < 5) latest.push({ ticket: t.ticket, runId: t.latest.runId, outcome });
   }
   let costUsd = 0;

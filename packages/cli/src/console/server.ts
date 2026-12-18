@@ -37,6 +37,7 @@ import {
   page,
   planPage,
   projectSwitcher,
+  PROJECTS_SLOT,
   projectsPage,
   runPage,
   runsPage,
@@ -419,16 +420,20 @@ export async function startConsole(options: {
     return jobsCache.list;
   };
   /** The tray shown under every page's header, kept per request (REQ-WEB-12/AC2): people see only their projects. */
-  const trayStore = new AsyncLocalStorage<{ value: string }>();
-  const setTray = (value: string): void => {
+  const trayStore = new AsyncLocalStorage<{ value: string; side?: string }>();
+  const setTray = (value: string, side = ""): void => {
     const store = trayStore.getStore();
-    if (store !== undefined) store.value = value;
+    if (store !== undefined) {
+      store.value = value;
+      store.side = side;
+    }
   };
   const send = (res: ServerResponse, status: number, html: string, headers = PAGE_HEADERS): void => {
     res.writeHead(status, headers);
     res.end(
       html
         .replace("</header>", `</header>${trayStore.getStore()?.value ?? ""}`)
+        .replace(PROJECTS_SLOT, trayStore.getStore()?.side ?? "")
         .replaceAll('href="/', `href="${prefix}/`)
         .replaceAll('action="/', `action="${prefix}/`)
         .replaceAll(' src="/', ` src="${prefix}/`)
@@ -1893,15 +1898,17 @@ export async function startConsole(options: {
         return;
       }
     }
-    let tray = jobTray((await jobs()).filter((j) => atLeast(roleIn(j.project), "viewer")));
-    // REQ-WEB-13/AC1: a project switcher on every page.
+    const tray = jobTray((await jobs()).filter((j) => atLeast(roleIn(j.project), "viewer")));
+    // REQ-WEB-13/AC1, REQ-WEB-18/AC1: every project in the sidebar of every page.
     if (projects === undefined || Date.now() - projects.at > PROJECTS_TTL_MS)
       projects = { at: Date.now(), list: consoleProjects(options.env, options.userHome) };
-    tray += projectSwitcher(
-      (await projects.list).map((p) => p.slug).filter((slug) => atLeast(roleIn(slug), "viewer")),
-      parts[0] === "p" ? parts[1] : undefined,
+    setTray(
+      tray,
+      projectSwitcher(
+        (await projects.list).map((p) => p.slug).filter((slug) => atLeast(roleIn(slug), "viewer")),
+        parts[0] === "p" ? parts[1] : undefined,
+      ),
     );
-    setTray(tray);
     if (parts.length === 2 && parts[0] === "assets" && parts[1] === "live.js") {
       res.writeHead(200, {
         "content-type": "text/javascript; charset=utf-8",
@@ -1951,7 +1958,7 @@ export async function startConsole(options: {
         200,
         ticketsPage(slug, await consoleTickets(root)).replace(
           "</body>",
-          `<p><a href="/p/${encodeURIComponent(slug)}/settings">Settings</a> · <a href="/p/${encodeURIComponent(slug)}/envs">Environments</a> · <a href="/p/${encodeURIComponent(slug)}/explore">Exploratory sessions</a> · <a href="/p/${encodeURIComponent(slug)}/cost">Cost</a> · <a href="/p/${encodeURIComponent(slug)}/secrets">Secrets</a></p>${options.jobs === undefined ? "" : healthForms(slug, csrfOf(req) ?? "")}</body>`,
+          `${options.jobs === undefined ? "" : healthForms(slug, csrfOf(req) ?? "")}</body>`,
         ),
       );
       return;

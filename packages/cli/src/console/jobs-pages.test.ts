@@ -294,7 +294,7 @@ describe("console jobs: pages (REQ-WEB-12)", () => {
     const before = await (await s.get("/p/demo/t/DEMO-1")).text();
     expect(before).toContain("<h2>Pipeline</h2>");
     expect(before).toMatch(
-      /name="command" value="fetch"><input type="hidden" name="run" value=""><button type="submit">Fetch the ticket/,
+      /name="command" value="fetch"><input type="hidden" name="run" value=""><button type="submit" class="primary">Fetch the ticket/,
     );
     await s.p.run(["fetch", "DEMO-1"]);
     const runId = s.p.runDir.split("/").at(-1) ?? "";

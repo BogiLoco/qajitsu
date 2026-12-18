@@ -325,7 +325,9 @@ describe("cost view (REQ-WEB-11)", () => {
     const cookie =
       ((await fetch(server.url, { redirect: "manual" })).headers.get("set-cookie") ?? "").split(";")[0] ?? "";
     const get = (path: string) => fetch(`${start.origin}${prefix}${path}`, { headers: { cookie } });
-    expect(await (await get("/p/demo")).text()).toMatch(/href="[^"]*\/p\/demo\/cost">Cost</);
+    expect(await (await get("/p/demo")).text()).toMatch(
+      /href="[^"]*\/p\/demo\/cost"[^>]*><svg[^>]*>.*?<\/svg><span>Cost<\/span>/,
+    );
     const html = await (await get("/p/demo/cost")).text();
     expect(html).toContain("This month (2026-12): unknown (at least $1.00, 1 call without a price)");
     expect(html).toMatch(/href="[^"]*\/p\/demo\/cost\/t\/DEMO-1">DEMO-1<\/a><\/td><td>\$1\.00<\/td>/);

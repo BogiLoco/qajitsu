@@ -56,6 +56,39 @@ export function jobTray(jobs: readonly ConsoleJob[], max = 6): string {
   return `<aside class="jobs"><strong>Jobs</strong> <span class="muted">(${String(running.length)} running)</span><ul>${items}</ul></aside>`;
 }
 
+/** What an action does, in the words of the matching qj command's help (REQ-WEB-18/AC4). */
+const WHAT: Readonly<Record<string, string>> = {
+  Fetch: "Read the ticket, its pull requests and the code at the change's commit into a new run.",
+  Plan: "Analyse the change and write a test plan for a person to approve.",
+  Run: "Execute the approved plan against an environment: results, evidence and reports.",
+  Resume: "Continue a run from its last checkpoint.",
+  Explore: "An agent explores the app towards a goal: observations and a review report, no statuses.",
+  "Publish…": "Preview the results comment, then publish it to the ticket after you confirm.",
+  "File bugs…": "Report FAILED cases as bugs: similar open bugs first, created or linked after you confirm.",
+  "Add a note": "Attach a note to the ticket; it shows next to the ticket's open work.",
+  "Promote to regression…": "Propose the run's PASSED cases to the tests repository as a pull request.",
+  "Record feedback": "Record what a FAILED case really was.",
+  "Record an escaped defect": "Record a defect the run did not catch.",
+  "Verify the certificate": "Check the run's signature, Merkle root and every file.",
+  "Export the run's files": "Write report.html, junit.xml, the matrix and the evidence zip.",
+  "Reproduce without agents": "Run a certified run again without agents and compare every case.",
+  "Run the regression packs": "Run the promoted regression packs again, without agents or models.",
+  "Release readiness": "Readiness over every ticket of a fix version or sprint.",
+  "Build the application map": "Tested and never-tested screens and endpoints over every run.",
+  Search: "Search the documents agents can use, with cited sources.",
+  "Add documents": "Add a file or folder of the project to the knowledge base.",
+  "Add .qa/knowledge": "Add the project's .qa/knowledge folder.",
+  Remove: "Remove documents from the knowledge base.",
+  "Check the project": "Check that this machine and project are ready.",
+  Recommendations: "Look at the application's repository and recommend what to install for its tests.",
+  "Test connections": "Check access to Jira, every code host and the toolchain sources.",
+  "Check tools": "The tools this project needs and the plan to install the missing ones.",
+};
+const what = (title: string): string => {
+  const text = WHAT[title];
+  return text === undefined ? "" : `<h4>${esc(title.replace(/…$/, ""))}</h4><p class="what">${esc(text)}</p>`;
+};
+
 /**
  * The forms that start work on a ticket (REQ-WEB-12/AC1): fetch (a ref or a pull request), plan, run and resume, as the
  * CLI commands with the same checks. Values are checked again when the job starts.
@@ -70,8 +103,8 @@ export function jobForms(slug: string, ticket: string, runs: readonly string[], 
           .map((r) => `<option value="${esc(r)}">${esc(r)}</option>`)
           .join("")}</select></label> `;
   const form = (command: string, title: string, fields: string) =>
-    `<form method="post" action="${base}">${token}<input type="hidden" name="command" value="${command}">${fields}<button type="submit">${title}</button></form>`;
-  return `<section><h2>Start</h2>
+    `<form method="post" action="${base}">${token}<input type="hidden" name="command" value="${command}">${what(title)}${fields}<button type="submit">${title}</button></form>`;
+  return `<section><h2>Work on this ticket</h2><div class="actions">
 ${form("fetch", "Fetch", `<label>Ref <input name="ref" placeholder="repo=branch" size="18"></label> <label>or PR/MR <input name="pr" placeholder="https://…" size="28"></label> `)}
 ${form("plan", "Plan", runSelect)}
 ${form("run", "Run", `${runSelect}<label>Environment <input name="env" placeholder="profile or URL" size="18"></label> `)}
@@ -80,6 +113,7 @@ ${form("explore", "Explore", `<label>Goal <input name="goal" required minlength=
 ${runs.length === 0 ? "" : form("publish", "Publish…", runSelect)}
 ${runs.length === 0 ? "" : form("bug", "File bugs…", `${runSelect}<label>Cases <input name="cases" placeholder="all FAILED, or TC-01,TC-03" size="22" pattern="TC-[0-9]{2,4}(,TC-[0-9]{2,4})*"></label> `)}
 ${form("note", "Add a note", `<label>Note <input name="note" required maxlength="2000" size="40" placeholder="waiting for the fix in 2.4.1"></label> `)}
+</div>
 ${runs.length === 0 ? "" : workflowForms(form, runSelect, runs)}
 <p class="muted">Each runs in the background as the matching qj command; you can leave the page. Publish, bugs and promote show what they would send and ask first.</p></section>`;
 }
@@ -95,14 +129,15 @@ function workflowForms(
   const kinds = ["product-bug", "test-bug", "environment", "data"]
     .map((k) => `<option value="${k}">${k}</option>`)
     .join("");
-  return `<h3>After the run</h3>
+  return `<details><summary>After the run</summary><div class="actions">
 ${form("promote", "Promote to regression…", `${runSelect}<label>Cases <input name="cases" placeholder="every PASSED, or TC-01,TC-03" size="22" pattern="TC-[0-9]{2,4}(,TC-[0-9]{2,4})*"></label> <label><input type="checkbox" name="variant" value="dry-run"> dry run (write the pack only)</label> `)}
 ${form("feedback", "Record feedback", `${runSelect}<input type="hidden" name="variant" value="case"><label>FAILED case <input name="caseId" required pattern="TC-[0-9]{2,4}" size="7" placeholder="TC-02"></label> <label>was <select name="kind">${kinds}</select></label> <label>Note <input name="note" maxlength="2000" size="24"></label> `)}
 ${form("feedback", "Record an escaped defect", `${runSelect}<input type="hidden" name="variant" value="escaped"><label>Defect <input name="escaped" required pattern="[A-Z][A-Z0-9_]+-[0-9]+" size="10" placeholder="SHOP-512"></label> <label>Note <input name="note" maxlength="2000" size="24"></label> `)}
-<h3>Certificate</h3>
+</div></details>
+<details><summary>Certificate</summary><div class="actions">
 ${form("verify-report", "Verify the certificate", oneRun)}
 ${form("export", "Export the run's files", runSelect)}
-${form("reproduce", "Reproduce without agents", `${oneRun}<label>Environment <input name="env" placeholder="profile or URL" size="14"></label> `)}`;
+${form("reproduce", "Reproduce without agents", `${oneRun}<label>Environment <input name="env" placeholder="profile or URL" size="14"></label> `)}</div></details>`;
 }
 
 /**
@@ -243,8 +278,8 @@ export function manualSection(
 export function healthForms(slug: string, csrf: string): string {
   const action = `/p/${seg(slug)}/jobs`;
   const form = (command: string, variant: string, label: string) =>
-    `<form method="post" action="${action}"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="command" value="${command}"><input type="hidden" name="variant" value="${variant}"><button type="submit">${esc(label)}</button></form>`;
-  return `${workflowSection(action, csrf)}<section><h2>Health</h2>${form("doctor", "", "Check the project")}${form("doctor", "recommend", "Recommendations")}${form("doctor", "online", "Test connections")}${form("setup", "check", "Check tools")}<p class="muted">Each runs as the matching qj command. Installing tools is offered on the page of a tools check, after its plan.</p></section>`;
+    `<form method="post" action="${action}"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="command" value="${command}"><input type="hidden" name="variant" value="${variant}">${what(label)}<button type="submit">${esc(label)}</button></form>`;
+  return `${workflowSection(action, csrf)}<section><h2>Health</h2><div class="actions">${form("doctor", "", "Check the project")}${form("doctor", "recommend", "Recommendations")}${form("doctor", "online", "Test connections")}${form("setup", "check", "Check tools")}</div><p class="muted">Each runs as the matching qj command. Installing tools is offered on the page of a tools check, after its plan.</p></section>`;
 }
 
 /**
@@ -253,16 +288,17 @@ export function healthForms(slug: string, csrf: string): string {
  */
 function workflowSection(action: string, csrf: string): string {
   const form = (command: string, title: string, fields: string) =>
-    `<form method="post" action="${action}"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="command" value="${command}">${fields}<button type="submit">${esc(title)}</button></form>`;
+    `<form method="post" action="${action}"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="command" value="${command}">${what(title)}${fields}<button type="submit">${esc(title)}</button></form>`;
   const publish = `<label>Publish to <input name="publishTo" placeholder="SHOP-500 (asks first)" size="16" pattern="[A-Z][A-Z0-9_]+-[0-9]+"></label> `;
-  return `<section><h2>Workflows</h2>
+  return `<section><h2>Workflows</h2><div class="actions">
 ${form("regression", "Run the regression packs", `<label>Environment <input name="env" placeholder="profile or URL" size="14"></label> <label>Packs <input name="packs" placeholder="all, or SHOP-482,SHOP-490" size="20"></label> <label>Ref <input name="ref" placeholder="default branch" size="12"></label> ${publish}`)}
 ${form("release", "Release readiness", `<label>Fix version or sprint <input name="name" required maxlength="80" placeholder="2.4.0" size="14"></label> <label><input type="checkbox" name="variant" value="sprint"> it is a sprint</label> ${publish}`)}
 ${form("map", "Build the application map", "")}
-<h3>Knowledge base</h3>
+</div><details><summary>Knowledge base</summary><div class="actions">
 ${form("knowledge", "Search", `<input type="hidden" name="variant" value="search"><label>Text <input name="query" required maxlength="1000" size="30"></label> <label>Tag <input name="tag" size="10"></label> <label>Results <input name="limit" type="number" min="1" max="99" placeholder="5" size="3"></label> `)}
 ${form("knowledge", "Add documents", `<input type="hidden" name="variant" value="add"><label>File or folder in the project <input name="query" required maxlength="1000" size="30" placeholder="docs/payments"></label> <label>Tag <input name="tag" size="10"></label> `)}
 ${form("knowledge", "Add .qa/knowledge", `<input type="hidden" name="variant" value="qa-knowledge">`)}
 ${form("knowledge", "Remove", `<input type="hidden" name="variant" value="remove"><label>Source or file <input name="query" required maxlength="1000" size="30"></label> <label><input type="checkbox" name="confirm" value="1" required> remove these documents</label> `)}
+</div></details>
 <p class="muted">Each runs in the background as the matching qj command and shows its output on the job's page. Sending documents to a cloud embedding model and publishing a report ask first.</p></section>`;
 }

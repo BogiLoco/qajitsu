@@ -25,7 +25,10 @@ export function secretsPage(
   secrets: readonly ConsoleSecret[],
   options: { readonly csrf?: string | undefined; readonly replaced?: string | undefined },
 ): string {
-  const crumbs = [[slug, `/p/${seg(slug)}`]] as const;
+  const crumbs = [
+    [slug, `/p/${seg(slug)}`],
+    ["secrets", `/p/${seg(slug)}/secrets`],
+  ] as const;
   const done =
     options.replaced === undefined
       ? ""

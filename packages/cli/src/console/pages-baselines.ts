@@ -44,6 +44,7 @@ export function baselinesPage(
       [slug, `/p/${seg(slug)}`],
       [ticket, `/p/${seg(slug)}/t/${seg(ticket)}`],
       [runId, base],
+      ["visual baselines", `${base}/baselines`],
     ],
     `<p class="muted">Screenshots of this run without a baseline or different from theirs. Each is accepted on its own, after a confirmation; accepting changes <code>.qa/baselines/</code>, never this run's results.</p>${
       items === "" ? `<p class="muted">No screenshot of this run waits for a baseline decision.</p>` : items
