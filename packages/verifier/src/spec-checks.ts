@@ -339,7 +339,20 @@ export function checkSpecSource(
       const first = node.arguments[0];
       if (name === "step") {
         if (!first || !ts.isStringLiteral(first)) add("coverage", "step() needs a literal step id", node);
-        else stepCalls.set(first.text, (stepCalls.get(first.text) ?? 0) + 1);
+        else {
+          // REQ-EXEC-03/AC6: steps appear in the order of the plan.
+          const index = planCase.steps.findIndex((s) => s.id === first.text);
+          const later = [...stepCalls.keys()].find(
+            (id) => planCase.steps.findIndex((s) => s.id === id) > index,
+          );
+          if (index >= 0 && later !== undefined)
+            add(
+              "coverage",
+              `step("${first.text}") comes after step("${later}"): steps run in plan order`,
+              node,
+            );
+          stepCalls.set(first.text, (stepCalls.get(first.text) ?? 0) + 1);
+        }
       }
       const onUi =
         ts.isPropertyAccessExpression(node.expression) &&

@@ -757,6 +757,15 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
     if (steps.some((s) => s.id === stepId) || currentStep !== undefined) {
       throw new Error(`step('${stepId}') ran twice or inside another step`);
     }
+    // REQ-EXEC-02/AC5: a later step run first could check a state before the step that brings it about.
+    const order = (id: string): number => planCase.steps.findIndex((s) => s.id === id);
+    const later = steps.find((s) => order(s.id) > order(stepId));
+    if (later) {
+      // Also when the spec catches the error: the attempt does not pass.
+      const message = `step('${stepId}') runs after step('${later.id}'): steps run in plan order`;
+      failure ??= message;
+      throw new Error(message);
+    }
     currentStep = stepId;
     if (planCase.steps.find((s) => s.id === stepId)?.wait)
       waits.set(stepId, { startedAt: options.now(), from: assertions.length, rounds: [], met: false });
