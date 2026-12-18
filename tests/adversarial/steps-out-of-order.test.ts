@@ -120,6 +120,12 @@ describe("adversarial: steps out of plan order (INV-1)", () => {
   it("REQ-EXEC-03/AC6: the static check sends a spec with its steps out of order back to the author", () => {
     const problems = (src: string) => checkSpecSource(src, "TC-01", plan).map((p) => p.message);
     expect(problems(spec(S1 + S2)).filter((m) => m.includes("plan order"))).toEqual([]);
+    // A helper declared above run() is called in plan order: only the order inside run() is read; the runtime checks the rest.
+    const helper = spec(S1 + "  await second();\n").replace(
+      "export async function run",
+      `async function second(): Promise<void> {\n${S2}}\nexport async function run`,
+    );
+    expect(problems(helper).filter((m) => m.includes("plan order"))).toEqual([]);
     expect(problems(spec(S2 + S1))).toContain('step("S1") comes after step("S2"): steps run in plan order');
   });
 });

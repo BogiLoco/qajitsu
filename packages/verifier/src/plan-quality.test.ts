@@ -529,6 +529,14 @@ describe("concrete expected values (REQ-PLAN-09)", () => {
       expect(flagsOf(steps.slice(1))).toEqual([["no-screen", "S1", `elements.${ok}`]]);
     });
 
+    it("REQ-EXEC-22/AC13: the window's ids block also when the first screen was recorded, which lists them", () => {
+      const window = { ...start, elements: [...start.elements, { testid: "content" }] };
+      for (const sel of ["testid:content", "testid:android:id/content"])
+        expect(flagsOf([step({ [sel]: { visible: true } })], { snapshot: [window] })).toEqual([
+          ["selector", "S1", `elements.${sel}`],
+        ]);
+    });
+
     it("REQ-EXEC-22/AC13: a web page nobody recorded, without ids in the code, says nothing about an absence", () => {
       expect(flagsOf([gone], {}, "web")).toEqual([["no-screen", "S1", `elements.${badge}`]]);
       expect(flagsOf([step({ [badge]: { visible: true } })], {}, "web")).toEqual([]);

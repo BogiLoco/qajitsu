@@ -367,6 +367,14 @@ export function checkPlanExpectations(
               state.value,
             );
       const target = CASE_PLATFORMS[c.type];
+      // REQ-EXEC-22/AC13: the ids of Android's window are on every screen, recorded or not, so they prove nothing.
+      const window = c.type === "mobile" ? Object.keys(e.elements ?? {}).filter(windowOwn) : [];
+      for (const sel of window)
+        flag(
+          "selector",
+          `${sel} is an id of Android's window, on every screen of every app: name an element of the app`,
+          `elements.${sel}`,
+        );
       // REQ-EXEC-22/AC8: with recorded pages of the case's platform, every element must be one of them or in the code.
       const recorded = (options.snapshot ?? []).filter(
         (x) => target?.platforms.includes(x.platform) === true,
@@ -408,10 +416,14 @@ export function checkPlanExpectations(
         const codeIds = (inventory?.selectors ?? []).some((x) =>
           x.platforms.some((p) => target?.platforms.includes(p) === true),
         );
-        for (const sel of unknownSelectors(Object.keys(e.elements ?? {}), c.type, {
-          screens: recorded,
-          inventory: options.inventory,
-        })) {
+        for (const sel of unknownSelectors(
+          Object.keys(e.elements ?? {}).filter((x) => !window.includes(x)),
+          c.type,
+          {
+            screens: recorded,
+            inventory: options.inventory,
+          },
+        )) {
           const laterScreen = onlyStart && nativeName(sel) && (!codeIds || !sel.startsWith("testid:"));
           if (laterScreen && provesPresence(e.elements?.[sel])) {
             flag(
@@ -449,14 +461,7 @@ export function checkPlanExpectations(
           const id = /^text:([\w.-]+)$/.exec(sel)?.[1];
           if (judged && id !== undefined && selectorKnown(inventory, `testid:${id}`, target.platforms))
             continue;
-          if (c.type === "mobile" && windowOwn(sel)) {
-            flag(
-              "selector",
-              `${sel} is an id of Android's window, on every screen of every app: name an element of the app`,
-              `elements.${sel}`,
-            );
-            continue;
-          }
+          if (c.type === "mobile" && windowOwn(sel)) continue;
           if (!holdsWhenMissing(state) || provenBefore(c.steps, index, sel)) continue;
           const again =
             c.type === "mobile"
