@@ -50,7 +50,9 @@ Rules:
   label:<label text>, placeholder:<text>, alt:<text>, title:<text>, text:<visible text>, id:<id>; never a made-up
   name and without dots. Use test ids found in the code for the case's platform; without them, use the roles, labels
   and texts the recorded pages show. Properties: visible, enabled, checked, in_viewport (booleans), text, value
-  (exact strings). An element inside an iframe: "frame:title:Payment >> testid:iban-field". An element that
+  (exact strings). An element expected to be gone ("visible": false) needs an earlier step of the same case that
+  expects it to be there under the same selector, unless the recorded pages or the code show the name: a misspelled
+  name is always gone. An element inside an iframe: "frame:title:Payment >> testid:iban-field". An element that
   repeats (a button per row) is narrowed with a chain: "role:row >> has-text:Anna Smith >> role:button:Delete" or
   "testid:card >> nth:2" (web only).
 - A case that needs records in a certain state (a product with 3 in stock, an expired coupon, an order to cancel)

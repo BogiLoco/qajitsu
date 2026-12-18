@@ -137,6 +137,13 @@ const calleeName = (call: ts.CallExpression): string | undefined => {
   return undefined;
 };
 
+/** Whether a node is written in the spec's `run()` and not in a function declared outside it. */
+const inRun = (node: ts.Node): boolean => {
+  for (let n = node.parent; !ts.isSourceFile(n); n = n.parent)
+    if (ts.isFunctionDeclaration(n)) return n.name?.text === "run";
+  return false;
+};
+
 /** The id of the step whose function (`step("S1", async () => ...)`) contains a node, if any. */
 const enclosingStep = (node: ts.Node): string | undefined => {
   for (let n = node.parent; !ts.isSourceFile(n); n = n.parent) {
@@ -266,6 +273,8 @@ export function checkSpecSource(
   let exportsCaseId = false;
   let exportsRun = false;
   const stepCalls = new Map<string, number>();
+  /** Step ids in the order they are written in run() (REQ-EXEC-03/AC6). */
+  const runSteps: string[] = [];
   const verifiedSteps = new Set<string>();
   const verifiedFields = new Set<string>();
   const downloadSteps = new Set<string>();
@@ -339,7 +348,23 @@ export function checkSpecSource(
       const first = node.arguments[0];
       if (name === "step") {
         if (!first || !ts.isStringLiteral(first)) add("coverage", "step() needs a literal step id", node);
-        else stepCalls.set(first.text, (stepCalls.get(first.text) ?? 0) + 1);
+        else {
+          // REQ-EXEC-03/AC6: steps appear in the order of the plan.
+          const index = planCase.steps.findIndex((s) => s.id === first.text);
+          // Only the calls written in run() are compared: a helper declared above it runs when run() calls it, and
+          // the runtime refuses any step that really runs out of order.
+          const later = inRun(node)
+            ? runSteps.find((id) => planCase.steps.findIndex((s) => s.id === id) > index)
+            : undefined;
+          if (inRun(node)) runSteps.push(first.text);
+          if (index >= 0 && later !== undefined)
+            add(
+              "coverage",
+              `step("${first.text}") comes after step("${later}"): steps run in plan order`,
+              node,
+            );
+          stepCalls.set(first.text, (stepCalls.get(first.text) ?? 0) + 1);
+        }
       }
       const onUi =
         ts.isPropertyAccessExpression(node.expression) &&

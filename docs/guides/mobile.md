@@ -134,6 +134,9 @@ When no screen was recorded (the emulator did not start, the app file is missing
 code, such an absence blocks too: make the app available and plan again with `--snapshot` (`--build` for an app built
 from the code).
 
+To check that something disappears, let an earlier step of the same case expect it to be there (`visible: true`) and a
+later one expect it to be gone (`visible: false`): the first step fails for a misspelled name, so the plan is accepted.
+
 ## Security notes
 
 - `app: { source: build }` runs the analysed branch's build script on this machine, so it only runs with

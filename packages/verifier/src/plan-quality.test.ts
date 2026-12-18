@@ -422,9 +422,133 @@ describe("concrete expected values (REQ-PLAN-09)", () => {
     ])("REQ-EXEC-22/AC12: %j cannot pass without the element: it is not flagged, as before", (state) => {
       expect(flagsOf({ "testid:count": state })).toEqual([]);
     });
+  });
 
-    it("REQ-EXEC-22/AC12: a web case is not affected", () => {
-      expect(flagsOf({ "testid:eror-banner": { visible: false } }, {}, "web")).toEqual([]);
+  describe("REQ-EXEC-22/AC13: an absence needs a name something proves", () => {
+    interface Step {
+      expect: Record<string, unknown>;
+    }
+    const step = (elements: Record<string, unknown>): Step => ({ expect: { description: "d", elements } });
+    const flagsOf = (
+      steps: Step[],
+      options: Parameters<typeof checkPlanExpectations>[1] = {},
+      type = "mobile",
+    ) =>
+      checkPlanExpectations(
+        plan(
+          steps.map((s) => ({ ...s })),
+          type,
+        ),
+        options,
+      ).map((f) => [f.kind, f.stepId, f.field]);
+    const start = {
+      where: "app:start",
+      platform: "android" as const,
+      elements: [{ testid: "open-cart", text: "Cart" }],
+    };
+    const badge = "testid:cart-badge";
+    const gone = step({ [badge]: { visible: false } });
+
+    it.each([[{ visible: true }], [{ in_viewport: true }], [{ text: "1" }]])(
+      "REQ-EXEC-22/AC13: gone after an earlier step of the case expects it to be there (%j)",
+      (state) => {
+        const steps = [step({ [badge]: state }), gone];
+        expect(flagsOf(steps)).toEqual([]);
+        expect(flagsOf(steps, {}, "web")).toEqual([]);
+        // The first mention stays a warning for the person when only the first screen is known.
+        expect(flagsOf(steps, { snapshot: [start] })).toEqual([["later-screen", "S1", `elements.${badge}`]]);
+      },
+    );
+
+    it.each<[string, Step[]]>([
+      ["the proof comes later", [gone, step({ [badge]: { visible: true } })]],
+      ["the earlier step expects it absent too", [gone, gone]],
+      ["the earlier step names another element", [step({ "testid:cart-bage": { visible: true } }), gone]],
+      ["the earlier step proves nothing", [step({ [badge]: { text: "" } }), gone]],
+    ])("REQ-EXEC-22/AC13: still blocks when %s", (_, steps) => {
+      const last = steps.findLastIndex((s) => s === gone);
+      const expected = ["no-screen", `S${String(last + 1)}`, `elements.${badge}`];
+      expect(flagsOf(steps)).toContainEqual(expected);
+      expect(flagsOf(steps, {}, "web")).toContainEqual(expected);
+      expect(flagsOf(steps, { snapshot: [start] })).toContainEqual([
+        "selector",
+        `S${String(last + 1)}`,
+        `elements.${badge}`,
+      ]);
+    });
+
+    it("REQ-EXEC-22/AC13: a proof in another case does not count", () => {
+      const two = plan([{ ...step({ [badge]: { visible: true } }) }], "mobile");
+      const other = plan([{ ...gone }], "mobile");
+      const both = { ...two, cases: [...two.cases, ...other.cases.map((c) => ({ ...c, id: "TC-02" }))] };
+      expect(checkPlanExpectations(both).map((f) => [f.caseId, f.kind])).toEqual([["TC-02", "no-screen"]]);
+    });
+
+    it("REQ-EXEC-22/AC13: a text or label of a native app expected absent blocks although the code has ids", () => {
+      const app = buildUiInventory([{ path: "Cart.java", text: 'v.setContentDescription("cart-badge");' }]);
+      for (const sel of ["text:Eror mesage", "label:Eror"]) {
+        expect(flagsOf([step({ [sel]: { visible: false } })], { inventory: app })).toEqual([
+          ["no-screen", "S1", `elements.${sel}`],
+        ]);
+        expect(flagsOf([step({ [sel]: { visible: true } })], { inventory: app })).toEqual([]);
+      }
+      // An id the code defines is known.
+      expect(flagsOf([gone], { inventory: app })).toEqual([]);
+    });
+
+    it("REQ-EXEC-22/AC13: a label is not settled by a test or resource id: the device would never find it", () => {
+      const ids = buildUiInventory([
+        { path: "Banner.tsx", text: '<View testID="error-banner" />' },
+        { path: "res/layout/main.xml", text: '<TextView android:id="@+id/error-text" />' },
+        { path: "Cart.java", text: 'v.setContentDescription("cart-badge");' },
+      ]);
+      for (const sel of ["label:error-banner", "label:error-text", "label:cart-badge"])
+        expect(flagsOf([step({ [sel]: { visible: false } })], { inventory: ids })).toEqual([
+          ["no-screen", "S1", `elements.${sel}`],
+        ]);
+    });
+
+    it("REQ-EXEC-22/AC13: recording the first screen does not refuse texts of later screens, also with ids in the code", () => {
+      const app = buildUiInventory([{ path: "Cart.java", text: 'v.setContentDescription("cart-badge");' }]);
+      const toast = "text:Item added";
+      const steps = [step({ [toast]: { visible: true } }), step({ [toast]: { visible: false } })];
+      expect(flagsOf(steps, { inventory: app })).toEqual([]);
+      expect(flagsOf(steps, { inventory: app, snapshot: [start] })).toEqual([
+        ["later-screen", "S1", `elements.${toast}`],
+      ]);
+      expect(flagsOf(steps.slice(1), { inventory: app, snapshot: [start] })).toEqual([
+        ["selector", "S1", `elements.${toast}`],
+      ]);
+    });
+
+    it("REQ-EXEC-22/AC13: the ids of Android's dialogs are elements like others", () => {
+      const ok = "testid:android:id/button1";
+      const steps = [step({ [ok]: { visible: true } }), step({ [ok]: { visible: false } })];
+      expect(flagsOf(steps)).toEqual([]);
+      expect(flagsOf(steps, { snapshot: [start] })).toEqual([["later-screen", "S1", `elements.${ok}`]]);
+      expect(flagsOf(steps.slice(1))).toEqual([["no-screen", "S1", `elements.${ok}`]]);
+    });
+
+    it("REQ-EXEC-22/AC13: the window's ids block also when the first screen was recorded, which lists them", () => {
+      const window = { ...start, elements: [...start.elements, { testid: "content" }] };
+      for (const sel of ["testid:content", "testid:android:id/content"])
+        expect(flagsOf([step({ [sel]: { visible: true } })], { snapshot: [window] })).toEqual([
+          ["selector", "S1", `elements.${sel}`],
+        ]);
+    });
+
+    it("REQ-EXEC-22/AC13: a web page nobody recorded, without ids in the code, says nothing about an absence", () => {
+      expect(flagsOf([gone], {}, "web")).toEqual([["no-screen", "S1", `elements.${badge}`]]);
+      expect(flagsOf([step({ [badge]: { visible: true } })], {}, "web")).toEqual([]);
+      const reason = checkPlanExpectations(plan([{ ...gone }], "web"))[0]?.reason;
+      expect(reason).toContain("plan again with --snapshot");
+      expect(reason).not.toContain("emulator");
+    });
+
+    it("REQ-EXEC-22/AC13: the ids of Android's window are on every screen and prove nothing", () => {
+      for (const sel of ["testid:android:id/content", "testid:content"])
+        for (const state of [{ visible: true }, { visible: false }])
+          expect(flagsOf([step({ [sel]: state })])).toEqual([["selector", "S1", `elements.${sel}`]]);
     });
   });
 

@@ -80,6 +80,10 @@ mobile cases before anything runs.
 
 ## Checks
 
+An element expected to be gone (`"visible": false`) passes also for a name no element has. A plan is therefore refused
+when nothing shows the name: no recorded page has it and the code has no element ids. Let an earlier step of the
+same case expect the element to be there, or plan with `--snapshot` so the pages are recorded.
+
 Besides `elements.<selector>.<visible|enabled|checked|text|value>`, `texts`, `visual` and `message`:
 
 | Field                                             | Read by the runner from                                                                                                 |

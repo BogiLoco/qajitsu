@@ -241,13 +241,15 @@ describe("message capture details (REQ-ENV-08/AC2)", () => {
   });
 
   it("REQ-ENV-08/AC2: the default wait applies without within_s; a step without a planned message cannot wait", async () => {
-    const runtime = runtimeFor([]);
-    const { step, inbox, verify } = runtime.context;
+    // Two attempts: steps run in plan order (REQ-EXEC-02/AC5), and S2 is planned after S1.
+    const other = runtimeFor([]).context;
     await expect(
-      step("S2", async () => {
-        await inbox.wait("S2");
+      other.step("S2", async () => {
+        await other.inbox.wait("S2");
       }),
     ).rejects.toThrow(/expects no message/);
+    const runtime = runtimeFor([]);
+    const { step, inbox, verify } = runtime.context;
     await step("S1", async () => {
       expect(await inbox.wait("S1")).toBeUndefined();
       verify("S1", "message");

@@ -33,14 +33,19 @@ export interface PlanFlag {
 }
 
 /**
+ * Ids of the Android window itself, on every screen of every app; the device finds `testid:content` by them too. Ids of
+ * Android's dialogs (`android:id/button1`) are not among them: those exist only while a dialog is open.
+ */
+const windowOwn = (selector: string): boolean =>
+  /(?:^| >> )testid:(?:android:id\/)?(?:content|statusBarBackground|navigationBarBackground)$/.test(selector);
+
+/**
  * Whether a later screen of a native app can have an element of this name that says something about the app
- * (REQ-EXEC-22/AC11): the kinds a plan may use there, as one selector. Android's own ids (`android:id/content`) are on
- * every screen, so finding one proves nothing.
+ * (REQ-EXEC-22/AC11): the kinds a plan may use there, as one selector. The ids of Android's window (`android:id/content`) are
+ * on every screen, so finding one proves nothing.
  */
 const nativeName = (selector: string): boolean =>
-  /^(testid|label|text):/.test(selector) &&
-  !selector.includes(" >> ") &&
-  !selector.startsWith("testid:android:id/");
+  /^(testid|label|text):/.test(selector) && !selector.includes(" >> ") && !windowOwn(selector);
 
 /**
  * Whether an expected state can only hold when the element is on the screen (REQ-EXEC-22/AC11). A missing element reads
@@ -72,6 +77,13 @@ const holdsWhenMissing = (state: {
   state.visible === false ||
   state.in_viewport === false ||
   Object.values(state).every((v) => v === undefined);
+
+/**
+ * Whether an earlier step of the case can only pass when the element is there (REQ-EXEC-22/AC13): a misspelled name
+ * fails in that step, so a later step may expect the element to be gone. (A manual step names no elements.)
+ */
+const provenBefore = (steps: Plan["cases"][number]["steps"], index: number, selector: string): boolean =>
+  steps.slice(0, index).some((s) => provesPresence(s.expect.elements?.[selector]));
 
 /** Words that make a lower-case identifier a name standing in for a value (`expected_total`, `reduced_value`). */
 const PLACEHOLDER_WORDS = new Set([
@@ -283,7 +295,7 @@ export function checkPlanExpectations(
           reason: `${step.action} reads a record the case never creates: list it in the case's test_data (kinds: ${options.testDataKinds.join(", ")}) or add a step that creates it first`,
         });
     }
-    for (const s of c.steps) {
+    for (const [index, s] of c.steps.entries()) {
       const e = s.expect;
       const flag = (kind: PlanFlagKind, reason: string, field?: string, value?: unknown): void => {
         flags.push({
@@ -355,6 +367,14 @@ export function checkPlanExpectations(
               state.value,
             );
       const target = CASE_PLATFORMS[c.type];
+      // REQ-EXEC-22/AC13: the ids of Android's window are on every screen, recorded or not, so they prove nothing.
+      const window = c.type === "mobile" ? Object.keys(e.elements ?? {}).filter(windowOwn) : [];
+      for (const sel of window)
+        flag(
+          "selector",
+          `${sel} is an id of Android's window, on every screen of every app: name an element of the app`,
+          `elements.${sel}`,
+        );
       // REQ-EXEC-22/AC8: with recorded pages of the case's platform, every element must be one of them or in the code.
       const recorded = (options.snapshot ?? []).filter(
         (x) => target?.platforms.includes(x.platform) === true,
@@ -391,17 +411,21 @@ export function checkPlanExpectations(
               `state.${path}`,
             );
         // REQ-EXEC-22/AC11: of an app without its code only the first screen is known; later ones cannot be judged.
-        const firstScreenOnly =
-          c.type === "mobile" &&
-          recorded.every((x) => x.where === "app:start") &&
-          !(inventory?.selectors ?? []).some((x) =>
-            x.platforms.some((p) => target?.platforms.includes(p) === true),
-          );
-        for (const sel of unknownSelectors(Object.keys(e.elements ?? {}), c.type, {
-          screens: recorded,
-          inventory: options.inventory,
-        })) {
-          if (firstScreenOnly && nativeName(sel) && provesPresence(e.elements?.[sel])) {
+        // Ids in the code say nothing about its texts and labels (AC13).
+        const onlyStart = c.type === "mobile" && recorded.every((x) => x.where === "app:start");
+        const codeIds = (inventory?.selectors ?? []).some((x) =>
+          x.platforms.some((p) => target?.platforms.includes(p) === true),
+        );
+        for (const sel of unknownSelectors(
+          Object.keys(e.elements ?? {}).filter((x) => !window.includes(x)),
+          c.type,
+          {
+            screens: recorded,
+            inventory: options.inventory,
+          },
+        )) {
+          const laterScreen = onlyStart && nativeName(sel) && (!codeIds || !sel.startsWith("testid:"));
+          if (laterScreen && provesPresence(e.elements?.[sel])) {
             flag(
               "later-screen",
               `${sel} is not on the app's first screen, the only one recorded: confirm that a later screen has an element of this name`,
@@ -409,6 +433,8 @@ export function checkPlanExpectations(
             );
             continue;
           }
+          // REQ-EXEC-22/AC13: the earlier step that expects the element carries the warning above.
+          if (laterScreen && provenBefore(c.steps, index, sel)) continue;
           flag(
             "selector",
             // Dogfood pass 2026-10-25: "testid:manifest" planned for the installable app.
@@ -425,15 +451,28 @@ export function checkPlanExpectations(
         inventory &&
         (target === undefined ||
           inventory.selectors.some((x) => x.platforms.some((p) => target.platforms.includes(p))));
-      // REQ-EXEC-22/AC12: nothing is known of the native app, so an absence could hold for a made-up name too.
-      if (c.type === "mobile" && !judged)
-        for (const [sel, state] of Object.entries(e.elements ?? {}))
-          if (holdsWhenMissing(state))
-            flag(
-              "no-screen",
-              `${sel} may not exist: no screen of the app was recorded and no element ids of it were found in the code, so this expectation also holds for a misspelled name; start the emulator or device, check the app file and plan again with --snapshot (--build for an app built from the code), or expect something the screen shows`,
-              `elements.${sel}`,
-            );
+      // REQ-EXEC-22/AC12+AC13: without a recorded screen an absence also holds for a made-up name. Ids in the code settle
+      // testid: names; the texts and labels of a native app stay unknown.
+      if (target !== undefined)
+        for (const [sel, state] of Object.entries(e.elements ?? {})) {
+          if (judged && (c.type !== "mobile" || sel.startsWith("testid:"))) continue;
+          // An id written as a text is flagged below. A label: finds only an accessibility id, and the ids of the code
+          // may be test or resource ids, so it stays unknown.
+          const id = /^text:([\w.-]+)$/.exec(sel)?.[1];
+          if (judged && id !== undefined && selectorKnown(inventory, `testid:${id}`, target.platforms))
+            continue;
+          if (c.type === "mobile" && windowOwn(sel)) continue;
+          if (!holdsWhenMissing(state) || provenBefore(c.steps, index, sel)) continue;
+          const again =
+            c.type === "mobile"
+              ? "no screen of the app was recorded and its code does not show the name, so this expectation also holds for a misspelled name; start the emulator or device, check the app file and plan again with --snapshot (--build for an app built from the code)"
+              : "no page was recorded and the code has no element ids, so this expectation also holds for a misspelled name; check that the environment is up and plan again with --snapshot (--build to start it from the code)";
+          flag(
+            "no-screen",
+            `${sel} may not exist: ${again}, or let an earlier step of the case expect the element to be there`,
+            `elements.${sel}`,
+          );
+        }
       if (inventory && judged)
         for (const sel of Object.keys(e.elements ?? {})) {
           // An id written as a text (text:cart-count) finds nothing: the element has no such text. On the web the same
