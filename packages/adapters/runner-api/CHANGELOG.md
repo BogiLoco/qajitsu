@@ -1,5 +1,14 @@
 # @qajitsu/adapter-runner-api
 
+## 0.5.0
+
+### Patch Changes
+
+- Updated dependencies [471a9cd]
+- Updated dependencies [f17d1d9]
+  - @qajitsu/core@0.5.0
+  - @qajitsu/steps@0.5.0
+
 ## 0.4.0
 
 ### Minor Changes

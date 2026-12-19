@@ -1,5 +1,13 @@
 # @qajitsu/steps
 
+## 0.5.0
+
+### Patch Changes
+
+- f17d1d9: Steps of a test run in the order of the plan: a spec whose steps are out of order goes back to the author, and a step started after a later one is refused, so the attempt cannot pass. Before, a test could check that something is gone before the step that makes it appear.
+- Updated dependencies [471a9cd]
+  - @qajitsu/core@0.5.0
+
 ## 0.4.0
 
 ### Minor Changes
