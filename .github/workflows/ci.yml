@@ -18,15 +18,46 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
-    # REQ-NFR-07/AC2: Linux and macOS are supported platforms; Windows is best effort (WSL).
-    name: verify (${{ matrix.os }})
+  # The repository is private: GitHub's standard Linux runner has two cores there, and the whole suite on one runner
+  # took over 25 minutes (2026-12-18). Three runners each take a third of the tests with coverage; the verify job merges
+  # them and checks the thresholds over everything (REQ-NFR-02), so nothing runs less than before.
+  tests:
+    name: tests (part ${{ matrix.part }} of 3)
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest]
-    runs-on: ${{ matrix.os }}
-    # verify:full takes about 10 minutes on a Linux runner and 13 on macOS (2026-11); 25 leaves room for a slow day.
+        part: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The web runner's unit tests drive a real Chromium.
+      # The browser only: GitHub's runner images carry Chromium's system libraries, and apt on them depends on the
+      # Ubuntu mirrors resolving, which failed for hours on 2026-11-11. A missing library fails the tests loudly.
+      - run: pnpm --filter @qajitsu/cli exec playwright-core install chromium
+      - run: pnpm exec vitest run --coverage --reporter=blob --shard=${{ matrix.part }}/3
+        env:
+          QAJITSU_COVERAGE_PART: "1"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blob-${{ matrix.part }}
+          path: .vitest/blob/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  verify:
+    name: verify (ubuntu-24.04)
+    needs: tests
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -45,8 +76,13 @@ jobs:
       # The browser only: GitHub's runner images carry Chromium's system libraries, and apt on them depends on the
       # Ubuntu mirrors resolving, which failed for hours on 2026-11-11. A missing library fails the tests loudly.
       - run: pnpm --filter @qajitsu/cli exec playwright-core install chromium
-      # Everything: the unit and integration tests with the coverage thresholds (REQ-NFR-02), on Linux and macOS.
-      - run: pnpm verify:full
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: blob-*
+          path: .vitest/blob/
+          merge-multiple: true
+      # Everything verify:full does, with the three parts' tests merged: coverage thresholds over all of them.
+      - run: pnpm verify:merged
       - run: pnpm build
       # REQ-NFR-03/AC2: API reference (TypeDoc); every export needs TSDoc.
       # `pnpm docs` would run npm's built-in `docs` (open the package page in a browser), not the script.
@@ -56,18 +92,50 @@ jobs:
           pnpm qajitsu --version
           pnpm qajitsu doctor || test $? -eq 3
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always() && matrix.os == 'ubuntu-24.04'
+        if: always()
         with:
           name: coverage
           path: coverage/
           if-no-files-found: ignore
+
+  # REQ-NFR-07/AC2: Linux and macOS are supported platforms; Windows is best effort (WSL). A private repository pays ten
+  # times the minutes for macOS, so the macOS run is nightly and on demand, the whole verify:full on one runner.
+  verify-macos:
+    name: verify (macos-latest)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The web runner's unit tests drive a real Chromium.
+      # The browser only: GitHub's runner images carry Chromium's system libraries, and apt on them depends on the
+      # Ubuntu mirrors resolving, which failed for hours on 2026-11-11. A missing library fails the tests loudly.
+      - run: pnpm --filter @qajitsu/cli exec playwright-core install chromium
+      - run: pnpm verify:full
+      - run: pnpm build
+      # REQ-NFR-03/AC2: API reference (TypeDoc); every export needs TSDoc.
+      # `pnpm docs` would run npm's built-in `docs` (open the package page in a browser), not the script.
+      - run: pnpm run docs
+      - name: CLI smoke test
+        run: |
+          pnpm qajitsu --version
+          pnpm qajitsu doctor || test $? -eq 3
 
   e2e:
     name: e2e (${{ matrix.os }}, demo-shop self-test, sandboxed runner)
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest]
+        # macOS nightly and on demand only (see verify-macos).
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-24.04", "macos-latest"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -250,10 +318,12 @@ jobs:
           if-no-files-found: ignore
 
   # REQ-NFR-06/AC2: a new contributor gets `pnpm install && pnpm verify` green in under five minutes: no caches, a
-  # fresh runner, the commands from CONTRIBUTING.md. Only the Linux system libraries for Chromium are installed first.
-  # `pnpm verify` runs the unit tests; the integration tests and the coverage thresholds run in the verify job.
+  # fresh runner, the commands from CONTRIBUTING.md. `pnpm verify` runs the unit tests; the integration tests and the
+  # coverage thresholds run in the verify job. Measured nightly on macOS (three cores, close to a contributor's laptop):
+  # the private repository's Linux runner has two cores, where the same takes about ten minutes (owner, 2026-12-18).
   contributor-setup:
-    runs-on: ubuntu-24.04
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -262,7 +332,6 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version-file: .nvmrc
-      - run: npx --yes playwright-core@1.63.0 install-deps chromium
       - name: pnpm install && pnpm verify (five-minute budget)
         timeout-minutes: 5
         run: pnpm install && pnpm verify

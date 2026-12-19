@@ -81,6 +81,8 @@ Quality bars for the codebase and the project itself.
 - Note: since 2026-11-11 `pnpm verify` runs the unit tests and `pnpm verify:full` everything with the coverage
   thresholds. The whole suite had grown to about ten minutes on a four-core CI runner; the integration tests (the CLI
   end to end, a real browser) run on every pull request in the `verify` job, so nothing runs less often than before.
+  Since 2026-12-18 the repository is private and its Linux runners have two cores: CI splits the tests over three
+  runners and merges their coverage, and AC2 is measured nightly on a macOS runner (owner's decision).
 
 **Acceptance criteria**
 
@@ -98,7 +100,8 @@ Quality bars for the codebase and the project itself.
 **Acceptance criteria**
 
 - [x] AC1: Linux and macOS supported; Windows best effort (WSL recommended).
-- [x] AC2: CI matrix covers Linux and macOS.
+- [x] AC2: CI matrix covers Linux and macOS (macOS nightly and on demand since 2026-12-18: a private repository pays
+      ten times the minutes for it).
 
 ### REQ-NFR-08 · AI-assisted development setup
 
