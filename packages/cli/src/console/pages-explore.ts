@@ -17,7 +17,10 @@ export function exploreSessionsPage(slug: string, sessions: readonly ConsoleExpl
     .join("");
   return page(
     `${slug} · exploratory sessions`,
-    [[slug, `/p/${seg(slug)}`]],
+    [
+      [slug, `/p/${seg(slug)}`],
+      ["exploratory sessions", `/p/${seg(slug)}/explore`],
+    ],
     `<p class="muted">Start a session from a ticket's page (Explore). Observations are for a person to assess; they carry no status.</p>${
       sessions.length === 0
         ? `<p class="muted">No exploratory sessions yet.</p>`

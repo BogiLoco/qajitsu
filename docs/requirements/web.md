@@ -334,3 +334,27 @@ The local console is for one person on one machine (ADR-0019); a team shares one
       secret references); every action is recorded with the person who took it.
 - [x] AC3: Links in Jira comments open the ticket or run in the team console.
 - [x] AC4: The server mode never installs tools and never shows a secret value.
+
+### REQ-WEB-18 · Readable console layout
+
+- Status: implemented
+- Priority: should
+- Stage: 7
+- Related: REQ-WEB-01, REQ-WEB-12, REQ-WEB-13, INV-1, INV-6
+- Note: accepted by the owner on 2026-12-18 before the first real project: the pages were one long column of forms.
+  Modelled on the layout of ARTEX (sidebar, cards, status badges, tabs).
+
+The console reads like an application: you see where you are, what the result is, and what to do next.
+
+**Acceptance criteria**
+
+- [x] AC1: Every page has a sidebar with all projects and the current project's sections (tickets, explore,
+      environments, settings, cost, secrets), and a top bar with the path to the page.
+- [x] AC2: A status is a badge with its name in words and a colour per status, in light and dark mode; colour is never
+      the only sign.
+- [x] AC3: A run page leads with its result: the decision of the matrix, the counts of cases per status computed from
+      the run's results, and tabs to its live view, logs, agent activity, baselines, plan review and report. The
+      matrix is shown as a table, and a case's status in it comes from the run's results, never from the matrix text.
+- [x] AC4: Actions are grouped in cards with labelled fields; rarely used groups are folded until opened, and the
+      next step of a ticket is the most prominent action.
+- [x] AC5: The layout needs no script and stays usable on a narrow window (the sidebar moves above the content).

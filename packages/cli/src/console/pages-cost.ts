@@ -121,7 +121,10 @@ export function costPage(
   }`;
   return page(
     `${slug} · cost`,
-    [[slug, `/p/${seg(slug)}`]],
+    [
+      [slug, `/p/${seg(slug)}`],
+      ["cost", `/p/${seg(slug)}/cost`],
+    ],
     `<p class="muted">Computed from the project's spend ledger; a paid call without a price makes a cost unknown, never zero. Labels and components are the ticket's as each run saw it; a release's tickets are those qj release found. This month against the budget counts the whole project. Changing a budget is a settings change.</p>${budget}<p>Period: ${choice("period", ["week", "month", "all"])}</p>${filterLine("Model", "model", options.models, "all models")}${filterLine("Label", "label", options.labels, "all labels")}${filterLine("Component", "component", options.components, "all components")}${filterLine("Release", "release", options.releases, "all releases")}${
       options.truncated === true
         ? `<p class="muted">Labels and components were read for the newest runs only; a filter by label or component leaves older runs out.</p>`

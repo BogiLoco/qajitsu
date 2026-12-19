@@ -35,7 +35,7 @@ export function stagesSection(
         const run = next.command === "fetch" || runId === undefined ? "" : runId;
         if (csrf === undefined)
           return `<code>qj ${next.command} ${esc(ticket)}${run === "" ? "" : ` --run ${esc(run)}`}</code>`;
-        return `<form method="post" action="${base}/jobs"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="command" value="${next.command}"><input type="hidden" name="run" value="${esc(run)}"><button type="submit">${esc(next.label)}</button></form>`;
+        return `<form method="post" action="${base}/jobs"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="command" value="${next.command}"><input type="hidden" name="run" value="${esc(run)}"><button type="submit" class="primary">${esc(next.label)}</button></form>`;
       }
       case "review":
         return runId === undefined ? "" : `<a href="${base}/r/${seg(runId)}/review">${esc(next.label)}</a>`;
@@ -49,5 +49,5 @@ export function stagesSection(
     runId === undefined
       ? ""
       : `<p><a href="${base}/r/${seg(runId)}/live">Live view of the latest run</a></p>`;
-  return `<section><h2>Pipeline</h2><ol class="stages">${cells}</ol><p class="next"><strong>Next:</strong> ${action}</p>${live}</section>`;
+  return `<section><h2>Pipeline</h2><ol class="stages">${cells}</ol><div class="next"><strong>Next:</strong> ${action}</div>${live}</section>`;
 }

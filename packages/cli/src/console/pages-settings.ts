@@ -71,7 +71,10 @@ export function settingsPage(
       : `<p class="muted">Saved ${esc(SETTINGS_SECTIONS.find((s) => s.id === options.saved)?.title ?? "")}. Jobs started from now on use it.</p>`;
   return page(
     `${slug} · settings`,
-    [[slug, `/p/${seg(slug)}`]],
+    [
+      [slug, `/p/${seg(slug)}`],
+      ["settings", `/p/${seg(slug)}/settings`],
+    ],
     `${saved}<p class="muted">From .qa/qa.project.yaml. A change is shown as a diff, checked with the schema qj uses, and saved only after you confirm it; the rest of the file and its comments stay as they are.</p>${sections}<section><h2 id="plugins">Plugins</h2><p class="muted">The plugins a project needs follow from these settings (the ticket system, code hosts, models and the rest). Check the project lists the missing ones; Check tools and its Install add them, as <code>qj setup</code> does.</p></section>`,
   );
 }

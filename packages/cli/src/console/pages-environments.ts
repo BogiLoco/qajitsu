@@ -84,7 +84,10 @@ export function environmentsPage(
         }`;
   return page(
     `${slug} · environments`,
-    [[slug, `/p/${seg(slug)}`]],
+    [
+      [slug, `/p/${seg(slug)}`],
+      ["environments", `/p/${seg(slug)}/envs`],
+    ],
     `${hooks}${watchForm}${localSection}<p class="muted">Credentials appear only as secret:// references; replace their values on the <a href="/p/${seg(slug)}/secrets">Secrets</a> page. Check now asks the health and version paths, only of an environment runs may reach.</p>${
       envs.environments.length === 0 ? `<p class="muted">No profiles in .qa/envs/.</p>` : sections
     }`,

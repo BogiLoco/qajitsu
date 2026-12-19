@@ -1,53 +1,22 @@
 import type { ProjectOverview } from "./overview.js";
-import type { ConsoleRun, ConsoleRunEntry } from "./data.js";
+import { recordedDecision, type ConsoleRun, type ConsoleRunEntry } from "./data.js";
+import { esc, page, runTabs, seg } from "./layout.js";
 
-/** Text for HTML: every character that could open markup is escaped. */
-export const esc = (text: string): string =>
-  text.replace(
-    /[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c,
-  );
-/** A path segment for a link. */
-const seg = (s: string): string => encodeURIComponent(s);
+export { esc, page, projectSwitcher, PROJECTS_SLOT } from "./layout.js";
 
-const STYLE = `
-:root{color-scheme:light dark;--fg:#1b1f24;--muted:#57606a;--line:#d0d7de;--bg:#fff;--chip:#f6f8fa}
-@media (prefers-color-scheme:dark){:root{--fg:#e6edf3;--muted:#9da7b3;--line:#30363d;--bg:#0d1117;--chip:#161b22}}
-body{font:14px/1.5 system-ui,sans-serif;margin:0;padding:0 16px 48px;color:var(--fg);background:var(--bg)}
-header{display:flex;gap:12px;align-items:baseline;border-bottom:1px solid var(--line);padding:12px 0;margin-bottom:16px}
-header a{color:inherit;text-decoration:none;font-weight:600}nav{color:var(--muted)}nav a{color:inherit}
-table{border-collapse:collapse;width:100%;max-width:1100px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--muted);font-weight:500}code,pre{font:12px/1.45 ui-monospace,monospace}pre{background:var(--chip);padding:12px;overflow:auto;border-radius:6px}.diff .da{color:#1a7f37}.diff .dr{color:#cf222e}.diff .dk{color:var(--muted)}
-.s{display:inline-block;padding:0 6px;border-radius:4px;background:var(--chip);font-size:12px}
-.PASSED{color:#1a7f37}.FAILED{color:#cf222e}.FLAKY,.NEEDS_REVIEW{color:#9a6700}.BLOCKED,.NOT_RUN{color:var(--muted)}
-.muted{color:var(--muted)}section{margin:20px 0}h1{font-size:20px}h2{font-size:16px;margin-top:24px}
-aside.jobs{border:1px solid var(--line);border-radius:6px;padding:6px 12px;margin-bottom:12px;max-width:1100px}aside.jobs ul{margin:4px 0;padding-left:18px}
-form{margin:6px 0}
-ol.stages{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:8px 0;max-width:1100px}
-.stage{border:1px solid var(--line);border-radius:6px;padding:4px 10px}.stage-name{font-weight:600}
-.stage-done .stage-state{color:#1a7f37}.stage-waiting,.stage-running{border-color:#9a6700}
-.stage-interrupted .stage-state,.stage-failed .stage-state,.stage-cancelled .stage-state,.stage-not-allowed .stage-state{color:#cf222e}
-p.next{font-size:15px}p.next form{display:inline}`;
+/** A status badge: the name in words, coloured by status; a run's lifecycle (lower case) gets its own colour class. */
+const status = (s: string): string => {
+  const cls = /^[A-Z_]+$/.test(s) ? s : `run-${s.toLowerCase().replace(/[^a-z]/g, "")}`;
+  return `<span class="s ${esc(cls)}">${esc(s)}</span>`;
+};
 
-/**
- * A console page: header with the path, the content; no scripts, so nothing in a page runs code (REQ-WEB-01).
- *
- * @param title - Page title (escaped here).
- * @param crumbs - Links of the path, `[label, href]` (escaped here).
- * @param body - Content, already escaped HTML.
- * @param head - Extra head elements, already escaped (a refresh while a job runs).
- */
-export function page(
-  title: string,
-  crumbs: readonly (readonly [string, string])[],
-  body: string,
-  head = "",
-): string {
-  const nav = crumbs.map(([label, href]) => `<a href="${esc(href)}">${esc(label)}</a>`).join(" / ");
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${head}<title>${esc(title)} · QAJitsu</title><style>${STYLE}</style></head><body><header><a href="/">QAJitsu console</a><nav>${nav}</nav></header><h1>${esc(title)}</h1>${body}</body></html>`;
-}
-
-const status = (s: string): string => `<span class="s ${esc(s.replace(/[^A-Z_]/g, ""))}">${esc(s)}</span>`;
+/** A moment for people: date and time in UTC, the exact value kept in the element. */
+const when = (iso: string): string => {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso);
+  return m === null
+    ? esc(iso)
+    : `<time datetime="${esc(iso)}" title="${esc(iso)}">${m[1] ?? ""} ${m[2] ?? ""} UTC</time>`;
+};
 
 /** The projects page. */
 export function projectsPage(projects: readonly ProjectOverview[]): string {
@@ -80,22 +49,16 @@ export function projectsPage(projects: readonly ProjectOverview[]): string {
         : `${usd(p.month.costUsd)}${p.month.unknownPrices ? " at least" : ""}${
             p.month.limitUsd === undefined ? "" : ` of ${usd(p.month.limitUsd)}`
           }`;
-      return `<tr><td><a href="/p/${seg(p.slug)}">${esc(p.slug)}</a><br><span class="muted">${String(p.tickets)} ticket(s), ${String(p.inProgress)} in progress</span></td><td>${waiting}</td><td>${latest}</td><td>${month}</td></tr>`;
+      return `<tr><td><a href="/p/${seg(p.slug)}"><strong>${esc(p.slug)}</strong></a><br><span class="muted">${String(p.tickets)} ticket(s), ${String(p.inProgress)} in progress</span></td><td>${waiting}</td><td>${latest}</td><td>${month}</td></tr>`;
     })
     .join("");
+  const waiting = projects.reduce((n, p) => n + (p.problem === undefined ? p.waiting.length : 0), 0);
+  const tiles = `<div class="tiles"><div class="tile"><span>Projects</span><strong>${String(projects.length)}</strong></div><div class="tile${waiting > 0 ? " warn" : ""}"><span>Waiting for you</span><strong>${String(waiting)}</strong></div></div>`;
   return page(
     "Projects",
     [],
-    `<table><tr><th>Project</th><th>Waiting for you</th><th>Latest results</th><th>This month</th></tr>${rows}</table>`,
+    `<p class="sub">Every project on this machine: what waits for you and the latest results.</p>${tiles}<section><table><tr><th>Project</th><th>Waiting for you</th><th>Latest results</th><th>This month</th></tr>${rows}</table></section>`,
   );
-}
-
-/** Links to every project, shown on every page (REQ-WEB-13/AC1). */
-export function projectSwitcher(slugs: readonly string[], current?: string): string {
-  if (slugs.length < 2) return "";
-  return `<nav class="switcher">Projects: ${slugs
-    .map((s) => (s === current ? `<strong>${esc(s)}</strong>` : `<a href="/p/${seg(s)}">${esc(s)}</a>`))
-    .join(" · ")} · <a href="/">all</a></nav>`;
 }
 
 /** A project's tickets. */
@@ -110,15 +73,15 @@ export function ticketsPage(
   const rows = tickets
     .map(
       (t) =>
-        `<tr><td><a href="/p/${seg(slug)}/t/${seg(t.ticket)}">${esc(t.ticket)}</a></td><td>${t.latest ? status(t.latest.status) : ""}</td><td>${esc(t.latest?.createdAt ?? "")}</td><td>${String(t.runs)}</td></tr>`,
+        `<tr><td><a href="/p/${seg(slug)}/t/${seg(t.ticket)}"><strong>${esc(t.ticket)}</strong></a></td><td>${t.latest ? status(t.latest.status) : ""}</td><td>${when(t.latest?.createdAt ?? "")}</td><td>${String(t.runs)}</td></tr>`,
     )
     .join("");
   return page(
     slug,
     [[slug, `/p/${seg(slug)}`]],
     tickets.length === 0
-      ? `<p class="muted">No runs yet: start with <code>qj fetch &lt;TICKET&gt;</code>.</p>`
-      : `<table><tr><th>Ticket</th><th>Latest run</th><th>Started</th><th>Runs</th></tr>${rows}</table>`,
+      ? `<section><p class="muted">No runs yet: start with <code>qj fetch &lt;TICKET&gt;</code>.</p></section>`
+      : `<section><h2>Tickets</h2><table><tr><th>Ticket</th><th>Latest run</th><th>Started</th><th>Runs</th></tr>${rows}</table></section>`,
   );
 }
 
@@ -133,7 +96,7 @@ export function runsPage(
   const rows = runs
     .map(
       (r) =>
-        `<tr><td><a href="/p/${seg(slug)}/t/${seg(ticket)}/r/${seg(r.runId)}">${esc(r.runId)}</a></td><td>${status(r.status)}</td><td>${esc(r.createdAt)}</td></tr>`,
+        `<tr><td><a href="/p/${seg(slug)}/t/${seg(ticket)}/r/${seg(r.runId)}">${esc(r.runId)}</a></td><td>${status(r.status)}</td><td>${when(r.createdAt)}</td></tr>`,
     )
     .join("");
   return page(
@@ -142,7 +105,7 @@ export function runsPage(
       [slug, `/p/${seg(slug)}`],
       [ticket, `/p/${seg(slug)}/t/${seg(ticket)}`],
     ],
-    `${pipeline}<table><tr><th>Run</th><th>Status</th><th>Started</th></tr>${rows}</table>${actions}`,
+    `${pipeline}<section><h2>Runs</h2><table><tr><th>Run</th><th>Status</th><th>Started</th></tr>${rows}</table></section>${actions}`,
   );
 }
 
@@ -153,15 +116,107 @@ const size = (bytes: number): string =>
       ? `${(bytes / 1e3).toFixed(1)} kB`
       : `${String(bytes)} B`;
 
-/** A run: what it computed and stored, with links to its report, evidence and plans (REQ-WEB-01/AC1+AC2). */
+/** The rows of the matrix's table by case id, each as its cells by column name (text only, escaped when shown). */
+function matrixRows(markdown: string | undefined): {
+  readonly columns: readonly string[];
+  readonly rows: ReadonlyMap<string, ReadonlyMap<string, string>>;
+} {
+  const lines = (markdown ?? "").split("\n").filter((l) => l.trim().startsWith("|"));
+  const cells = (line: string): string[] =>
+    line
+      .trim()
+      .replace(/^\||\|$/g, "")
+      // The matrix writes a pipe inside a cell as \|: only an unescaped pipe ends a cell.
+      .split(/(?<!\\)\|/)
+      .map((c) => c.trim().replace(/\\\|/g, "|"));
+  const [head, , ...body] = lines;
+  if (head === undefined) return { columns: [], rows: new Map() };
+  const columns = cells(head);
+  const rows = new Map<string, ReadonlyMap<string, string>>();
+  for (const line of body) {
+    const values = cells(line);
+    const id = values[0];
+    if (id !== undefined) rows.set(id, new Map(columns.map((c, i) => [c, values[i] ?? ""])));
+  }
+  return { columns, rows };
+}
+
+/**
+ * The lines of the matrix around its table, as the verdict wrote them: the causes of the decision (shown only when the
+ * matrix names the decision the run recorded, so a stale matrix never contradicts it) and the note that a plan was
+ * approved by a model only (REQ-PLAN-10/AC5).
+ */
+function matrixNotes(
+  markdown: string | undefined,
+  decision: string | undefined,
+): { readonly cause?: string; readonly approval: readonly string[] } {
+  const lines = (markdown ?? "").split("\n").map((l) => l.trim());
+  const approval = lines
+    .filter((l) => /^_Plan v\d+ was approved by a model only/.test(l))
+    .map((l) => l.replace(/^_|_$/g, ""));
+  const head = decision === undefined ? undefined : `**Decision: ${decision}`;
+  const line =
+    head === undefined
+      ? undefined
+      : lines.find((l) => l.startsWith(head) && /^[\s(:*]/.test(l.slice(head.length)));
+  const cause = line
+    ?.slice(head?.length ?? 0)
+    .replace(/\*\*$/, "")
+    .trim();
+  return cause === undefined || cause === "" ? { approval } : { cause, approval };
+}
+
+/** The results card: every case the run computed, with the matrix's columns beside it; the status is the run's. */
+function resultsSection(run: ConsoleRun, reportHref: string | undefined): string {
+  const results = Object.entries(run.results);
+  if (results.length === 0)
+    return `<section><h2>Results (computed by the run)</h2><p class="muted">No results yet.</p></section>`;
+  const { columns, rows } = matrixRows(run.matrixMd);
+  // The status column of the matrix is never shown: a case's status comes from the run's results (REQ-WEB-18/AC3).
+  const extra = columns.filter((c, i) => i > 0 && c !== "Status");
+  const body = results
+    .map(([id, s]) => {
+      const row = rows.get(id);
+      return `<tr><td>${esc(id)}</td><td>${status(s)}</td>${extra.map((c) => `<td>${esc(row?.get(c) ?? "")}</td>`).join("")}</tr>`;
+    })
+    .join("");
+  return `<section><h2>Results (computed by the run)</h2><table><tr><th>Case</th><th>Status</th>${extra.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>${body}</table>${
+    reportHref === undefined ? "" : `<p><a href="${reportHref}">Full report</a></p>`
+  }</section>`;
+}
+
+/** The tiles over a run: cases per status, counted from the run's results, and its evidence files. */
+function runTiles(run: ConsoleRun): string {
+  const counts = new Map<string, number>();
+  for (const s of Object.values(run.results)) counts.set(s, (counts.get(s) ?? 0) + 1);
+  const order = ["PASSED", "FAILED", "FLAKY", "NEEDS_REVIEW", "BLOCKED", "NOT_RUN"];
+  const shown = [
+    ...order.filter((s) => s === "PASSED" || s === "FAILED" || (counts.get(s) ?? 0) > 0),
+    ...[...counts.keys()].filter((s) => !order.includes(s)),
+  ];
+  const tile = (label: string, n: number, cls = ""): string =>
+    `<div class="tile${cls === "" ? "" : ` ${esc(cls)}`}"><span>${esc(label)}</span><strong>${String(n)}</strong></div>`;
+  return `<div class="tiles">${tile("Cases", Object.keys(run.results).length)}${shown
+    .map((s) => tile(s, counts.get(s) ?? 0, ["FLAKY", "NEEDS_REVIEW"].includes(s) ? "warn" : s))
+    .join("")}${tile("Evidence files", run.evidence.length)}</div>`;
+}
+
+/** A run: what it computed and stored, with links to its report, evidence and plans (REQ-WEB-01/AC1+AC2, REQ-WEB-18/AC3). */
 export function runPage(slug: string, ticket: string, run: ConsoleRun, waiting = ""): string {
   const base = `/p/${seg(slug)}/t/${seg(ticket)}/r/${seg(run.record.runId)}`;
-  const results = Object.entries(run.results);
+  const report = run.hasReport ? `${base}/files/report/report.html` : undefined;
+  const decision = recordedDecision(run.record.data);
+  const notes = matrixNotes(run.matrixMd, decision);
+  const banner =
+    (decision === undefined
+      ? ""
+      : `<div class="decision ${decision === "GO" ? "go" : decision === "NO-GO" ? "nogo" : "other"}">Decision: ${esc(decision)}${notes.cause === undefined ? "" : `<span class="cause">${esc(notes.cause)}</span>`}</div>`) +
+    notes.approval.map((n) => `<p class="decision other">${esc(n)}</p>`).join("");
   const facts = [
     ["Status", status(run.record.status)],
     ["Stage", esc(run.record.stage)],
-    ["Started", esc(run.record.createdAt)],
-    ["Updated", esc(run.record.updatedAt)],
+    ["Started", when(run.record.createdAt)],
+    ["Updated", when(run.record.updatedAt)],
     ...(run.approvedVersion === undefined ? [] : [["Approved plan", `v${String(run.approvedVersion)}`]]),
     ...(run.audit === undefined ? [] : [["Audit", esc(run.audit)]]),
     ...(run.publishedUrl === undefined
@@ -189,26 +244,27 @@ export function runPage(slug: string, ticket: string, run: ConsoleRun, waiting =
         `<tr><td><a href="${base}/files/evidence/${e.path.split("/").map(seg).join("/")}">${esc(e.path)}</a></td><td>${esc(e.kind)}</td><td>${size(e.bytes)}</td><td><code>${esc(e.sha256.slice(0, 16))}…</code></td></tr>`,
     )
     .join("");
+  const main =
+    resultsSection(run, report) +
+    `<section><h2>Evidence (${String(run.evidence.length)} files, by SHA-256)</h2>${
+      run.evidence.length === 0
+        ? `<p class="muted">No evidence yet.</p>`
+        : `<table><tr><th>File</th><th>Kind</th><th>Size</th><th>SHA-256</th></tr>${evidence}</table>`
+    }</section>`;
+  const side =
+    `<section><h2>Details</h2><table class="facts">${facts}</table></section>` +
+    `<section><h2>Plans</h2>${plans === "" ? `<p class="muted">No plan yet.</p>` : `<p>${plans}</p><p><a href="${base}/review">Review the plan</a></p>`}</section>`;
+  const crumbs = [
+    [slug, `/p/${seg(slug)}`],
+    [ticket, `/p/${seg(slug)}/t/${seg(ticket)}`],
+    [run.record.runId, base],
+  ] as const;
   return page(
     `${ticket} · ${run.record.runId}`,
-    [
-      [slug, `/p/${seg(slug)}`],
-      [ticket, `/p/${seg(slug)}/t/${seg(ticket)}`],
-      [run.record.runId, base],
-    ],
-    `<section><table>${facts}</table><p><a href="${base}/live">Live view</a> · <a href="${base}/logs">Logs</a> · <a href="${base}/agents">Agent activity</a> · <a href="${base}/baselines">Visual baselines</a></p></section>${waiting}` +
-      `<section><h2>Results (computed by the run)</h2>${
-        results.length === 0
-          ? `<p class="muted">No results yet.</p>`
-          : `<table><tr><th>Case</th><th>Status</th></tr>${results.map(([c, s]) => `<tr><td>${esc(c)}</td><td>${status(s)}</td></tr>`).join("")}</table>`
-      }${run.hasReport ? `<p><a href="${base}/files/report/report.html">Full report</a></p>` : ""}</section>` +
-      (run.matrixMd ? `<section><h2>Matrix</h2><pre>${esc(run.matrixMd)}</pre></section>` : "") +
-      `<section><h2>Plans</h2>${plans === "" ? `<p class="muted">No plan yet.</p>` : `<p>${plans}</p><p><a href="${base}/review">Review the plan</a></p>`}</section>` +
-      `<section><h2>Evidence (${String(run.evidence.length)} files, by SHA-256)</h2>${
-        run.evidence.length === 0
-          ? `<p class="muted">No evidence yet.</p>`
-          : `<table><tr><th>File</th><th>Kind</th><th>Size</th><th>SHA-256</th></tr>${evidence}</table>`
-      }</section>`,
+    crumbs,
+    `<p class="sub">${status(run.record.status)}<span>Stage ${esc(run.record.stage)}</span><span>Started ${when(run.record.createdAt)}</span></p>${banner}${runTiles(run)}${runTabs(crumbs, report)}${waiting}<div class="cols"><div>${main}</div><div>${side}</div></div>`,
+    "",
+    false,
   );
 }
 

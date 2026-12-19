@@ -98,7 +98,9 @@ describe("the console's home page over every project (REQ-WEB-13/AC1)", () => {
     const s = await signedIn(p.home);
     const page = await (await s.get("/p/demo")).text();
     expect(page).toContain('<nav class="switcher">');
-    expect(page).toContain("<strong>demo</strong>");
+    expect(page).toMatch(/<a href="[^"]*\/p\/demo" class="on" aria-current="page">/);
+    // REQ-WEB-18/AC1: the list sits in the sidebar.
+    expect(page.indexOf('<nav class="switcher">')).toBeLessThan(page.indexOf("</aside>"));
     expect(page).toContain(`href="${s.prefix}/p/other"`);
   }, 240_000);
 });

@@ -85,6 +85,7 @@ ${stepControls}<table><tr><th>Case</th><th>Title</th><th>State</th><th>Step</th>
       [slug, `/p/${seg(slug)}`],
       [ticket, `/p/${seg(slug)}/t/${seg(ticket)}`],
       [runId, base],
+      ["live", `${base}/live`],
     ],
     body,
     `${moving ? `<noscript><meta http-equiv="refresh" content="3"></noscript>` : ""}<script src="/assets/live.js" defer></script>`,

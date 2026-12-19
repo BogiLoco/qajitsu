@@ -28,6 +28,7 @@ export function logsPage(
         [slug, `/p/${seg(slug)}`],
         [ticket, `/p/${seg(slug)}/t/${seg(ticket)}`],
         [runId, base],
+        ["logs", `${base}/logs`],
       ],
       `<p class="muted">This run has no logs yet.</p>`,
     );
@@ -50,6 +51,7 @@ export function logsPage(
       [slug, `/p/${seg(slug)}`],
       [ticket, `/p/${seg(slug)}/t/${seg(ticket)}`],
       [runId, base],
+      ["logs", `${base}/logs`],
     ],
     `${form}${lines}`,
   );
