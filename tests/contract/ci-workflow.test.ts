@@ -44,7 +44,11 @@ describe("CI dependency review (REQ-NFR-05/AC4)", () => {
 
 describe("contributor experience (REQ-NFR-06/AC2)", () => {
   it("REQ-NFR-06/AC2: CI runs the CONTRIBUTING commands on a fresh runner without caches within five minutes", async () => {
-    const job = (await workflow()).jobs["contributor-setup"];
+    const job = (await workflow()).jobs["contributor-setup"] as
+      (Workflow["jobs"][string] & { readonly "runs-on": string }) | undefined;
+    // Nightly on macOS: the private repository's Linux runner has two cores, a contributor's laptop more.
+    expect(job?.["runs-on"]).toBe("macos-latest");
+    expect(job?.if).toBe("github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'");
     const step = job?.steps.find((s) => s.run === "pnpm install && pnpm verify") as
       (Step & { readonly "timeout-minutes"?: number }) | undefined;
     expect(step?.["timeout-minutes"]).toBe(5);
@@ -102,11 +106,38 @@ describe("fast and full verification (REQ-NFR-06/AC2, REQ-NFR-02)", () => {
     expect(parts("verify:full")).toContain("pnpm test:coverage");
     // Both run the same checks around the tests.
     const around = (name: string) =>
-      parts(name).filter((p) => !p.startsWith("pnpm test:unit") && !p.startsWith("pnpm test:coverage"));
+      parts(name).filter(
+        (p) =>
+          !p.startsWith("pnpm test:unit") &&
+          !p.startsWith("pnpm test:coverage") &&
+          !p.startsWith("pnpm test:merge"),
+      );
     expect(around("verify")).toEqual(around("verify:full"));
     expect(scripts["test:coverage"]).toBe("vitest run --coverage");
+    // CI on two-core runners: the tests in three parts, merged with the same checks and coverage thresholds.
+    expect(around("verify:merged")).toEqual(around("verify:full"));
+    expect(parts("verify:merged")).toContain("pnpm test:merge");
+    expect(scripts["test:merge"]).toBe("vitest run --merge-reports --coverage");
     const ci = await workflow();
-    expect(ci.jobs["verify"]?.steps.some((s) => s.run === "pnpm verify:full")).toBe(true);
+    const verify = ci.jobs["verify"] as (Workflow["jobs"][string] & { readonly needs?: string }) | undefined;
+    expect(verify?.needs).toBe("tests");
+    expect(verify?.steps.some((s) => s.run === "pnpm verify:merged")).toBe(true);
+    const shards = ci.jobs["tests"] as
+      | (Workflow["jobs"][string] & { readonly strategy: { readonly matrix: { readonly part: number[] } } })
+      | undefined;
+    const parts3 = shards?.strategy.matrix.part ?? [];
+    expect(parts3).toEqual([1, 2, 3]);
+    expect(
+      shards?.steps.some(
+        (s) =>
+          s.run === "pnpm exec vitest run --coverage --reporter=blob --shard=${{ matrix.part }}/3" &&
+          (s as Step & { readonly env?: Record<string, string> }).env?.["QAJITSU_COVERAGE_PART"] === "1",
+      ),
+    ).toBe(true);
+    // REQ-NFR-07/AC2: macOS still runs everything, nightly and on demand.
+    const mac = ci.jobs["verify-macos"];
+    expect(mac?.if).toBe("github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'");
+    expect(mac?.steps.some((s) => s.run === "pnpm verify:full")).toBe(true);
     const release = parse(
       await readFile(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8"),
     ) as Workflow;

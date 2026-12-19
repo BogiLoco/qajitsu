@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
 
@@ -18,6 +19,12 @@ const INTEGRATION = [
   "packages/cli/src/commands/**/*.test.ts",
   "packages/adapters/runner-web/src/{browser,browser-login,web-actions}.test.ts",
 ];
+
+/**
+ * One part of a sharded CI run (`QAJITSU_COVERAGE_PART=1`) covers only its share of the code: the thresholds are checked
+ * once, when the parts are merged (`pnpm test:merge`), never on a part.
+ */
+const part = process.env["QAJITSU_COVERAGE_PART"] === "1";
 
 export default defineConfig({
   resolve: {
@@ -43,6 +50,8 @@ export default defineConfig({
     restoreMocks: true,
     // Many tests drive the CLI end to end (a real demo shop, git, a browser); 5 s is too short on CI runners.
     testTimeout: 30_000,
+    // Most tests wait on a browser, git or a child process: two workers even on a two-core runner (Vitest would use one).
+    maxWorkers: Math.max(2, availableParallelism() - 1),
     coverage: {
       provider: "v8",
       // Add a package here when it gets its first implementation.
@@ -52,19 +61,21 @@ export default defineConfig({
       ],
       exclude: ["**/*.test.ts", "**/src/interfaces/**", "packages/cli/src/bin.ts"],
       reporter: ["text-summary", "html", "lcov"],
-      thresholds: {
-        lines: 80,
-        branches: 80,
-        functions: 80,
-        statements: 80,
-        // Trust core: see .claude/rules/trust-core.md and REQ-NFR-02.
-        "packages/{guard,verifier,steps}/src/**": {
-          lines: 95,
-          branches: 95,
-          functions: 95,
-          statements: 95,
-        },
-      },
+      thresholds: part
+        ? {}
+        : {
+            lines: 80,
+            branches: 80,
+            functions: 80,
+            statements: 80,
+            // Trust core: see .claude/rules/trust-core.md and REQ-NFR-02.
+            "packages/{guard,verifier,steps}/src/**": {
+              lines: 95,
+              branches: 95,
+              functions: 95,
+              statements: 95,
+            },
+          },
     },
   },
 });

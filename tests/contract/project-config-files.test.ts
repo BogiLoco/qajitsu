@@ -42,11 +42,17 @@ describe("benchmark stays out of PR CI (REQ-LLM-06/AC3)", () => {
 });
 
 describe("platforms (REQ-NFR-07)", () => {
-  it("REQ-NFR-07/AC2: CI runs verify and e2e on Linux and macOS", () => {
+  it("REQ-NFR-07/AC2: CI runs verify and e2e on Linux and macOS (macOS nightly and on demand)", () => {
     const ci = parse(read(".github/workflows/ci.yml")) as {
-      jobs: Record<string, { strategy?: { matrix?: { os?: string[] } } }>;
+      jobs: Record<string, { "runs-on"?: string; if?: string; strategy?: { matrix?: { os?: string } } }>;
     };
-    for (const job of ["verify", "e2e"])
-      expect(ci.jobs[job]?.strategy?.matrix?.os).toEqual(["ubuntu-24.04", "macos-latest"]);
+    const nightly = "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'";
+    expect(ci.jobs["verify"]?.["runs-on"]).toBe("ubuntu-24.04");
+    expect(ci.jobs["verify-macos"]?.["runs-on"]).toBe("macos-latest");
+    expect(ci.jobs["verify-macos"]?.if).toBe(nightly);
+    // e2e: Linux on every run, Linux and macOS nightly and on demand.
+    expect(ci.jobs["e2e"]?.strategy?.matrix?.os).toBe(
+      `\${{ fromJSON((${nightly}) && '["ubuntu-24.04", "macos-latest"]' || '["ubuntu-24.04"]') }}`,
+    );
   });
 });

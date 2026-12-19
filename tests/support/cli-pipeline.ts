@@ -203,7 +203,9 @@ export async function createDemoPipeline(
   };
   const cleanup = async () => {
     await shop.close();
-    await rm(home, { recursive: true, force: true });
+    // A file the run writes as it ends can land while the folder is removed (ENOTEMPTY on a slow CI runner,
+    // 2026-12-18): Node retries the removal, as the sandbox's own cleanup does.
+    await rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   };
   return { run, runDir, executed, cleanup, project, home };
 }
