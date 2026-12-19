@@ -1,5 +1,12 @@
 # @qajitsu/adapter-env-compose
 
+## 0.5.0
+
+### Patch Changes
+
+- Updated dependencies [471a9cd]
+  - @qajitsu/core@0.5.0
+
 ## 0.4.0
 
 ### Patch Changes

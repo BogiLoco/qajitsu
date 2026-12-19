@@ -1,5 +1,37 @@
 # @qajitsu/cli
 
+## 0.5.0
+
+### Minor Changes
+
+- 3d35c1f: The console has a new layout: a sidebar with every project and the open project's sections, a top bar with the path, and cards. A run page leads with its GO / NO-GO decision, tiles with the number of cases per status, and tabs to its live view, logs, agent activity, baselines and plan review. Its results table shows the matrix's columns beside each case, with the status the run computed. Statuses are coloured badges in light and dark mode. A ticket's next step is the main button, and every action is a card that says what it does; rarely used groups (after the run, certificate, knowledge base) are folded. Pages still run no script.
+
+### Patch Changes
+
+- 471a9cd: Testing an app without its code is easier to set up: `qj doctor` fails with the full path when the app file of `mobile.android.app` is not there, and `qj fetch` in a project without repositories names `code: { access: none }` instead of suggesting `--pr`, `--mr` or `--ref`.
+- 8fdac19: A refused API key (HTTP 401/403) now fails with `MODEL_KEY_REFUSED`, naming the model and the secret reference and pointing to `qj doctor --models`, instead of the provider's bare message. `qj init` warns when `.env.local` is not ignored by git. The offline demo shows a recorded failure hint instead of "triage did not produce valid output".
+- a0b8362: An element a mobile plan expects to be absent now blocks when no screen of the app was recorded and no element ids were found in its code, because a misspelled name is always absent: `qj plan --draft` refuses it and `qj approve` needs `--confirm-placeholders`. Once the device is up, `qj plan` in the same run records the app's first screen instead of reusing the recording made without it. Plans approved earlier are not checked again.
+- 2b0fde9: A mobile plan may name elements of later screens when only the app's first screen could be recorded: an element expected to be present is a warning to confirm instead of a refusal; one expected to be absent still blocks. `qj plan --draft` and `qj approve` now show the warnings that do not block, the console shows them before its approve button, and a model-only approval flow hands such a plan to a person.
+- 9801c03: `qj plan` no longer starts a browser to record the environment's pages when neither the change nor the project involves the web (API-only and mobile-only projects); a mobile app's first screen is still recorded, and `--snapshot` or `--build` still record everything.
+- Updated dependencies [471a9cd]
+- Updated dependencies [8fdac19]
+- Updated dependencies [a0b8362]
+- Updated dependencies [2b0fde9]
+- Updated dependencies [f585fd9]
+- Updated dependencies [f17d1d9]
+  - @qajitsu/core@0.5.0
+  - @qajitsu/models@0.5.0
+  - @qajitsu/verifier@0.5.0
+  - @qajitsu/agents@0.5.0
+  - @qajitsu/steps@0.5.0
+  - @qajitsu/adapter-codehost-local@0.5.0
+  - @qajitsu/adapter-env-remote@0.5.0
+  - @qajitsu/adapter-evidence-local@0.5.0
+  - @qajitsu/adapter-files@0.5.0
+  - @qajitsu/adapter-secrets-env@0.5.0
+  - @qajitsu/report@0.5.0
+  - @qajitsu/toolchain@0.5.0
+
 ## 0.4.0
 
 ### Minor Changes

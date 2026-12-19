@@ -1,5 +1,18 @@
 # @qajitsu/verifier
 
+## 0.5.0
+
+### Patch Changes
+
+- a0b8362: An element a mobile plan expects to be absent now blocks when no screen of the app was recorded and no element ids were found in its code, because a misspelled name is always absent: `qj plan --draft` refuses it and `qj approve` needs `--confirm-placeholders`. Once the device is up, `qj plan` in the same run records the app's first screen instead of reusing the recording made without it. Plans approved earlier are not checked again.
+- 2b0fde9: A mobile plan may name elements of later screens when only the app's first screen could be recorded: an element expected to be present is a warning to confirm instead of a refusal; one expected to be absent still blocks. `qj plan --draft` and `qj approve` now show the warnings that do not block, the console shows them before its approve button, and a model-only approval flow hands such a plan to a person.
+- f585fd9: A plan may expect an element to be gone when an earlier step of the same case expects it to be there, and the planner is told so. Expected absences that nothing proves now also block for texts and labels of a native app (also when its code has element ids), and for web cases when no page was recorded and the code has no element ids: plan again with `--snapshot`, or approve with `--confirm-placeholders`. The ids of Android's window (`android:id/content`) no longer count as elements of the app; the ids of Android's dialogs do.
+- f17d1d9: Steps of a test run in the order of the plan: a spec whose steps are out of order goes back to the author, and a step started after a later one is refused, so the attempt cannot pass. Before, a test could check that something is gone before the step that makes it appear.
+- Updated dependencies [471a9cd]
+- Updated dependencies [f17d1d9]
+  - @qajitsu/core@0.5.0
+  - @qajitsu/steps@0.5.0
+
 ## 0.4.0
 
 ### Minor Changes
