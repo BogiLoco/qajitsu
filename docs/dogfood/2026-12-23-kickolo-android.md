@@ -30,7 +30,7 @@ They are input for requirements, not requirements; each item becomes a `REQ-...`
    which QAJitsu on the host cannot reach, so planning reported the environment unreachable. QAJitsu already shows
    `localhost` to the emulator as `10.0.2.2` (`{{base_url}}` in `intent_args`); the profile should say `localhost`.
    Needed: `qj init` and `qj doctor` should say so when a profile names `10.0.2.2`.
-5b. **Launch arguments are per project, not per case.** The app got a debug start route that sets career stars
+   5b. **Launch arguments are per project, not per case.** The app got a debug start route that sets career stars
    (`/debug/progress?level=2&stars=1`), but `mobile.android.intent_args` applies to every case and refuses `?` and
    `&`. Needed: launch arguments (or a deep link) per case, validated and recorded in the evidence (see item 4).
 6. **`qj explore` has no mobile mode.** The session had to be driven by hand. Needed: the explorer on an Appium
