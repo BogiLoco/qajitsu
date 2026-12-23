@@ -92,9 +92,12 @@ export function appiumLocator(selector: string, platform: "android" | "ios"): st
     case "xpath":
       return value;
     case "text":
-      return platform === "android"
+      if (platform === "ios") return `-ios predicate string:label == ${quoted} OR value == ${quoted}`;
+      // REQ-EXEC-68/AC1: Flutter leaves `text` empty and joins a card's texts in content-desc with line breaks, so
+      // the text is the whole content-desc or one of its lines. XPath 1.0 has no escapes: a quote keeps UiSelector.
+      return value.includes('"') || value.includes("\n")
         ? `android=new UiSelector().text(${quoted})`
-        : `-ios predicate string:label == ${quoted} OR value == ${quoted}`;
+        : `//*[@text="${value}" or contains(concat("\n", @content-desc, "\n"), "\n${value}\n")]`;
     default:
       throw new Error(
         `Selector '${selector.slice(0, 60)}' is not supported in native apps: use testid:, label:, text:, id: or xpath:`,
@@ -194,8 +197,13 @@ export function createAppiumDeviceFactory(options: MobileRunnerOptions): Browser
             case "checked":
               return (await el.getAttribute("checked")) === "true";
             case "text":
-            case "value":
-              return (await el.getText()).trim();
+            case "value": {
+              // A missing element rejects here, so it never reads as an empty text (REQ-EXEC-22/AC11).
+              const text = (await el.getText()).trim();
+              // REQ-EXEC-68/AC3: Flutter shows its texts only in content-desc.
+              if (text !== "" || options.platform !== "android") return text;
+              return ((await el.getAttribute("content-desc")) ?? "").trim();
+            }
           }
         },
         useAccount: () =>

@@ -25,6 +25,13 @@ const WEB_ROLES = new Set([
   "cell",
 ]);
 
+/** The non-empty lines of a text, trimmed. */
+const lines = (text: string): string[] =>
+  text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l !== "");
+
 /**
  * The selectors the runners resolve for an element, the most stable first (REQ-EXEC-22/AC1): the test id, then the
  * accessible role and name (web), then the visible text. An element with none of them gets none.
@@ -41,7 +48,9 @@ export function selectorsFor(element: UiElementFact, platform: UiPlatform): stri
   if (platform === "web" && element.role && element.name && WEB_ROLES.has(element.role))
     out.push(`role:${element.role}:${element.name}`);
   const text = element.text ?? (platform === "web" ? undefined : element.name);
-  if (text && text.length <= 80) out.push(`text:${text}`);
+  // REQ-EXEC-68/AC4: a native text with line breaks (Flutter's merged texts) is found one line at a time.
+  const texts = platform === "android" && text?.includes("\n") ? lines(text) : text ? [text] : [];
+  for (const t of texts) if (t.length <= 80) out.push(`text:${t}`);
   return out;
 }
 
@@ -179,7 +188,16 @@ export function unknownSelectors(
       case "text":
       case "label":
         return elements.some(
-          (e) => e.text === rest || e.name === rest || (platforms[0] !== "web" && e.testid === rest),
+          (e) =>
+            e.text === rest ||
+            e.name === rest ||
+            (platforms[0] !== "web" && e.testid === rest) ||
+            // REQ-EXEC-68/AC1: on Android `text:` finds one whole line of a merged text, nothing less;
+            // `label:` is the exact accessibility id at run time, so a line is never a label.
+            (kind === "text" &&
+              platforms.includes("android") &&
+              e.text?.includes("\n") === true &&
+              lines(e.text).includes(rest)),
         );
       default:
         return true;
