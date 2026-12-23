@@ -26,9 +26,13 @@ They are input for requirements, not requirements; each item becomes a `REQ-...`
    SharedPreferences. There is no per-case `pm clear`, no seeding of a debuggable app's data (`run-as`), no setup deep
    link. The case can only be BLOCKED. Needed: `mobile.android.reset` (none / clear data per case) and setup steps
    for debug builds (deep link, intent extras, or a file pushed with `run-as`), recorded in the evidence.
-5. **One address for two networks.** The emulator reaches the host at `10.0.2.2`, QAJitsu on the host does not, so
-   planning reported the environment unreachable and API checks would fail. Needed: a device base URL separate from
-   the host base URL in the environment profile.
+5. **One address for two networks (already solved, but not obvious).** The profile was written with `10.0.2.2`,
+   which QAJitsu on the host cannot reach, so planning reported the environment unreachable. QAJitsu already shows
+   `localhost` to the emulator as `10.0.2.2` (`{{base_url}}` in `intent_args`); the profile should say `localhost`.
+   Needed: `qj init` and `qj doctor` should say so when a profile names `10.0.2.2`.
+5b. **Launch arguments are per project, not per case.** The app got a debug start route that sets career stars
+   (`/debug/progress?level=2&stars=1`), but `mobile.android.intent_args` applies to every case and refuses `?` and
+   `&`. Needed: launch arguments (or a deep link) per case, validated and recorded in the evidence (see item 4).
 6. **`qj explore` has no mobile mode.** The session had to be driven by hand. Needed: the explorer on an Appium
    session (page source + screenshot per step), with the same observations, review and promote flow; plus a way to
    record a person's or an external agent's manual session (`qj explore --manual`) so its findings enter review.
