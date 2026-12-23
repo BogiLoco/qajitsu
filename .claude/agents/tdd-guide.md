@@ -2,7 +2,7 @@
 name: tdd-guide
 description: Test-driven development specialist for QAJitsu. Use proactively when starting a feature or fix, when unsure how to test agent behaviour without a real LLM, or how to mock Jira, GitHub, GitLab, Docker or a runner.
 tools: Read, Grep, Glob, Write, Edit, Bash
-model: inherit
+model: sonnet
 skills:
   - tdd
   - coding-standards
