@@ -18,6 +18,7 @@ import {
 } from "@qajitsu/core";
 import { unzip } from "@qajitsu/report";
 import type { RunSession } from "../session.js";
+import { readFixture } from "../web-files.js";
 import { headlessFor } from "./live.js";
 
 type AppSource = NonNullable<MobileConfig["android"]>["app"];
@@ -399,6 +400,8 @@ export async function prepareMobile(
             deepLinkScheme: android.deep_link_scheme,
             appId: android.app_id,
             actionTimeoutMs: mobile.action_timeout_ms,
+            // REQ-EXEC-69/AC1: a case's files come from the project's fixtures only.
+            fixture: (path: string) => readFixture(project.qaDir, path),
           }),
         );
       }

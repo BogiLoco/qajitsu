@@ -7,7 +7,7 @@ import {
   type UiProperty,
   planGesture,
 } from "@qajitsu/steps";
-import { applyDeviceSetup, needsDeviceSetup } from "./device-setup.js";
+import { applyDeviceSetup, needsDeviceSetup, type CopiedFile } from "./device-setup.js";
 import { pageSourceElements } from "./page-source.js";
 
 /** The part of a WebdriverIO element the driver uses. */
@@ -32,6 +32,8 @@ export interface AppiumClient {
   execute(script: string, ...args: unknown[]): Promise<unknown>;
   keys(value: string | string[]): Promise<unknown>;
   getPageSource(): Promise<string>;
+  /** Writes a base64 file on the device, for a case's files (REQ-EXEC-69/AC1). */
+  pushFile?(path: string, data: string): Promise<unknown>;
   takeScreenshot(): Promise<string>;
   /** Screen size in the units of element rectangles (points on iOS), to scale them to screenshot pixels. */
   getWindowSize?(): Promise<{ width: number; height: number }>;
@@ -58,6 +60,8 @@ export interface MobileRunnerOptions {
   /** Android package or iOS bundle id, for deep links. */
   readonly appId?: string | undefined;
   readonly actionTimeoutMs?: number;
+  /** Reads a file of the project's `.qa/fixtures/`, for a case's files on the device (REQ-EXEC-69/AC1). */
+  readonly fixture?: ((path: string) => Promise<Uint8Array>) | undefined;
   /** Extra values to mask in device logs, page source and errors (device farm credentials). */
   readonly secrets?: readonly string[];
 }
@@ -141,11 +145,12 @@ export function createAppiumDeviceFactory(options: MobileRunnerOptions): Browser
     const settings = input.plan.cases.find((c) => c.id === input.caseId)?.device;
     const setup = needsDeviceSetup(settings) ? settings : undefined;
     let setupDone = false;
+    let copied: Record<string, CopiedFile> = {};
     const start = async (): Promise<UiDriver> => {
       if (!client) {
         if (setup && options.platform !== "android")
           throw new Error(
-            "device settings (permissions, launch extras) are Android only for now (REQ-EXEC-43)",
+            "device settings (permissions, launch extras, files) are Android only for now (REQ-EXEC-43, REQ-EXEC-69)",
           );
         const capabilities = { ...options.capabilities, ...(setup ? { "appium:autoLaunch": false } : {}) };
         client = await options.connect(capabilities).catch((error: unknown) => {
@@ -153,9 +158,11 @@ export function createAppiumDeviceFactory(options: MobileRunnerOptions): Browser
         });
         if (recording !== "off") await client.startRecordingScreen().catch(() => undefined);
         if (setup) {
-          await applyDeviceSetup(client, setup, options.capabilities).catch((error: unknown) => {
-            throw new Error(masker.maskText(error instanceof Error ? error.message : String(error)));
-          });
+          copied = await applyDeviceSetup(client, setup, options.capabilities, options.fixture).catch(
+            (error: unknown) => {
+              throw new Error(masker.maskText(error instanceof Error ? error.message : String(error)));
+            },
+          );
           setupDone = true;
         }
       }
@@ -342,7 +349,10 @@ export function createAppiumDeviceFactory(options: MobileRunnerOptions): Browser
             stepId: "case",
             kind: "log",
             name: "device-setup.json",
-            content: masker.maskText(JSON.stringify(setup)),
+            // REQ-EXEC-69/AC2: copied files by hash and size, never their content.
+            content: masker.maskText(
+              JSON.stringify(Object.keys(copied).length > 0 ? { ...setup, files: copied } : setup),
+            ),
           });
         try {
           if (recording !== "off") {

@@ -1093,3 +1093,23 @@ by a correct app.
 - [ ] AC2: In native apps `has-text:<t>` finds an element whose `text` or `content-desc` contains `t` (Android) or whose label or value contains it (iOS), as it narrows matches on the web.
 - [x] AC3: The `text` and `value` properties of an Android element are its `text`, or its `content-desc` when `text` is empty; an element that is not found still fails the step, never counts as an empty text.
 - [x] AC4: In the screen snapshot, a `content-desc` with line breaks is recorded as the element's text, line by line, not as a test id: the author gets one `text:` selector per line, and the review knows a `text:` selector naming one whole line (never part of a line, and never as `label:`).
+
+### REQ-EXEC-69 · Recorded motion and other files on the device before a mobile case
+
+- Status: implemented
+- Priority: should
+- Stage: later
+- Related: REQ-EXEC-43, REQ-EXEC-38, REQ-EVD-03, INV-3, INV-7
+
+Apps driven by the camera (pose, gestures, scanning) cannot be tested on an emulator: nobody moves in front of it.
+Found on the first real app (`docs/dogfood/2026-12-23-kickolo-android.md`): training reads body points from the
+camera, so its scores, stars and rankings could only be tested by hand. Such apps can have a debug-only replay of
+recorded motion (body points with timestamps) in place of the camera; QAJitsu brings the recording to the device and
+starts the app with it, so the same recording gives the same result on every run.
+
+**Acceptance criteria**
+
+- [x] AC1: A mobile case of the approved plan can copy files of the project's `.qa/fixtures/` to the device before the app starts (`device.files`: a file name on the device and the fixture's path, at most 8 files of at most 50 MB each); on Android they land in the app's internal files folder, `files/qajitsu/<name>` of the app's data (copied with `run-as`, so the app must be a debuggable build; a file put on shared storage is not readable by the app on Android 11 and later), after the app is installed and before it runs.
+- [x] AC2: Each copied file is evidence of the case with its SHA-256 and size in `device-setup.json`; its content is not stored again.
+- [x] AC3: A missing fixture, a path outside `.qa/fixtures/`, a device that refuses the copy (e.g. a release build), iOS, or a runner without file access makes the case BLOCKED with the reason; the case never runs without its files.
+- [x] AC4: The mobile guide documents the contract for a camera app's debug replay: the files folder, a launch extra that names the recording (`device.launch_extras`), and that the replay exists in debug builds only; the planner may use `device.files` for a mobile case.

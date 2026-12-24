@@ -431,6 +431,22 @@ export const TestCaseSchema = z.strictObject({
         )
         .refine((r) => Object.keys(r).length <= 8, "At most 8 launch extras")
         .optional(),
+      /**
+       * Files of `.qa/fixtures/` copied to the device before the app starts (REQ-EXEC-69/AC1), by their name in the
+       * app's internal files folder (`files/qajitsu/<name>`, debuggable builds), e.g. a recorded motion for a camera app's
+       * debug replay.
+       */
+      files: z
+        .record(
+          z
+            .string()
+            .regex(/^[A-Za-z0-9_-][\w.-]{0,79}$/, "A file name: letters, digits, _, - and ., no folders"),
+          z
+            .string()
+            .regex(/^(?!\/)(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9_./-]{1,200}$/, "A path inside .qa/fixtures/"),
+        )
+        .refine((r) => Object.keys(r).length <= 8, "At most 8 files")
+        .optional(),
     })
     .optional(),
   /**

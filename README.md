@@ -1242,7 +1242,10 @@ How QAJitsu is built: [docs/architecture/](docs/architecture/overview.md).
   login) next to the failure and for the failure hints, and the report shows which case reached which endpoint of the
   change. The page's WebSocket messages can be checked (`websocket.received`, `websocket.sent`). Mixed cases combine
   API and UI.
-  Android runs through Appium on an emulator QAJitsu starts; iOS through a device farm. [docs/guides/mobile.md](docs/guides/mobile.md)
+  Android runs through Appium on an emulator QAJitsu starts; iOS through a device farm. A mobile case can preset
+  Android permissions, start the app with launch extras from the plan (e.g. a debug start route) and copy files of
+  `.qa/fixtures/` into the app before it starts, such as a recorded motion that a camera app's debug build replays in
+  place of the camera. [docs/guides/mobile.md](docs/guides/mobile.md)
 - **Real web pages, not only forms.** Uploads (file inputs, file choosers, drop zones; files from `.qa/fixtures/` or
   generated from the plan) and downloads checked by name, type, size, hash and content (CSV, JSON, XLSX, PDF);
   elements inside iframes (`frame:title:Payment >> testid:pay`) and narrowed by their context

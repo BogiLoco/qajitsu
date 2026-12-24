@@ -205,6 +205,41 @@ the fresh install has them) and then starts the app: with `mobile.android.activi
 plan refuses values with spaces, quotes or backslashes, and at most 8 extras. `device-setup.json` records what was
 set. Android only for now: on iOS, or with extras but no `activity`, the case is BLOCKED with the reason.
 
+### Recorded motion and other files on the device (REQ-EXEC-69)
+
+Apps driven by the camera (pose, gestures, scanning) cannot be tested on an emulator: nobody moves in front of it.
+Give the app a **debug-only replay**: an implementation of its camera source that reads a recording (for a pose app,
+body points with timestamps) from a file instead of the camera. QAJitsu copies the recording to the device and starts
+the app with it, so the same recording gives the same result on every run:
+
+```yaml
+cases:
+  - id: TC-04
+    type: mobile
+    device:
+      permissions: { camera: granted }
+      files: { "post.json": "pose/syn_post_01.json" } # name on the device: path inside .qa/fixtures/
+      launch_extras: { route: "/debug/pose?file=post.json" } # how the app learns which recording to replay
+```
+
+The contract with the app:
+
+- QAJitsu copies each file to `files/qajitsu/<name>` in the app's internal data, after installing the app and before
+  starting it (in Flutter: `getApplicationSupportDirectory()`, on Android `/data/user/0/<app id>/files/qajitsu/`).
+  The copy uses `run-as`, so the app must be a **debuggable build**; a release build refuses it and the case is
+  BLOCKED. Files that adb puts on shared storage (`Android/data/<app id>/files`) are not readable by the app on
+  Android 11 and later, which is why QAJitsu does not use them.
+- A launch extra names the recording (`device.launch_extras`); Flutter reads `--es route` as its start route, other
+  frameworks read any extra from the launch intent.
+- The replay exists in debug builds only (`kDebugMode`, `BuildConfig.DEBUG`), never in what ships.
+- For an exact result, the replay also fixes what the app would otherwise pick at random or by the clock (e.g. the
+  order of commands): record those values next to the motion and feed them back.
+
+`device-setup.json` names every copied file with its SHA-256 and size. A missing fixture, a path outside
+`.qa/fixtures/` or a refused copy makes the case BLOCKED with the reason: it never runs without its files. At most
+8 files of at most 50 MB each. The replay tests what the app does with the motion (scores, stars, rankings, hints),
+not the camera or the pose model itself.
+
 ## Evidence (REQ-EVD-03)
 
 - a screenshot after every step (`S1.png`, ...), a full screenshot on failure;
