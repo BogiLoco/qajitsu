@@ -1,5 +1,24 @@
 # @qajitsu/adapter-runner-mobile
 
+## 0.6.0
+
+### Minor Changes
+
+- 99365c0: Android apps built with Flutter (and other frameworks that show texts only in `content-desc`): `text:` finds the
+  whole description or one of its lines, the `text` property reads the description when the text is empty, and the
+  screen snapshot offers one `text:` selector per line instead of a merged label as a test id (REQ-EXEC-68).
+- bca9c5f: Mobile cases of the plan can preset Android permissions and launch extras (`device.permissions`, `device.launch_extras`); the runner applies them before the app starts and records them as `device-setup.json` (REQ-EXEC-43).
+- 7264318: Mobile cases can copy files of `.qa/fixtures/` into the app before it starts (`device.files`), e.g. a recorded motion for a camera app's debug replay; each file is evidence with its SHA-256 (REQ-EXEC-69).
+
+### Patch Changes
+
+- Updated dependencies [bca9c5f]
+- Updated dependencies [7264318]
+  - @qajitsu/core@0.6.0
+  - @qajitsu/adapter-runner-api@0.6.0
+  - @qajitsu/steps@0.6.0
+  - @qajitsu/toolchain@0.6.0
+
 ## 0.5.0
 
 ### Patch Changes
