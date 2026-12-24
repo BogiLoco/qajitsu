@@ -239,7 +239,9 @@ async function pipeline(
     return { exitCode: result.exitCode, statuses: record.data.results, out: result.out };
   } finally {
     await shop.close();
-    await rm(home, { recursive: true, force: true });
+    // A file the run writes as it ends can land while the folder is removed (ENOTEMPTY on a slow CI runner,
+    // 2026-12-24, as in tests/support/cli-pipeline.ts): Node retries the removal; the test itself is not retried.
+    await rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
 
