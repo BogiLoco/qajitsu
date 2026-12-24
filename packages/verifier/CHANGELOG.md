@@ -1,5 +1,20 @@
 # @qajitsu/verifier
 
+## 0.6.0
+
+### Minor Changes
+
+- 99365c0: Android apps built with Flutter (and other frameworks that show texts only in `content-desc`): `text:` finds the
+  whole description or one of its lines, the `text` property reads the description when the text is empty, and the
+  screen snapshot offers one `text:` selector per line instead of a merged label as a test id (REQ-EXEC-68).
+
+### Patch Changes
+
+- Updated dependencies [bca9c5f]
+- Updated dependencies [7264318]
+  - @qajitsu/core@0.6.0
+  - @qajitsu/steps@0.6.0
+
 ## 0.5.0
 
 ### Patch Changes

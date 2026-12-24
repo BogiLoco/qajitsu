@@ -1,5 +1,12 @@
 # @qajitsu/core
 
+## 0.6.0
+
+### Minor Changes
+
+- bca9c5f: Mobile cases of the plan can preset Android permissions and launch extras (`device.permissions`, `device.launch_extras`); the runner applies them before the app starts and records them as `device-setup.json` (REQ-EXEC-43).
+- 7264318: Mobile cases can copy files of `.qa/fixtures/` into the app before it starts (`device.files`), e.g. a recorded motion for a camera app's debug replay; each file is evidence with its SHA-256 (REQ-EXEC-69).
+
 ## 0.5.0
 
 ### Patch Changes

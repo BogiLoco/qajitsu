@@ -1,5 +1,16 @@
 # @qajitsu/adapter-runner-web
 
+## 0.6.0
+
+### Patch Changes
+
+- Updated dependencies [bca9c5f]
+- Updated dependencies [7264318]
+  - @qajitsu/core@0.6.0
+  - @qajitsu/adapter-runner-api@0.6.0
+  - @qajitsu/steps@0.6.0
+  - @qajitsu/toolchain@0.6.0
+
 ## 0.5.0
 
 ### Patch Changes
