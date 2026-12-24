@@ -38,6 +38,19 @@ describe("elements from the Appium page source (REQ-EXEC-22/AC1)", () => {
     ]);
   });
 
+  it("REQ-EXEC-68/AC4: a Flutter content-desc with line breaks is the element's text, line by line, never a test id", () => {
+    const xml = `<hierarchy>
+  <android.view.View class="android.view.View" text="" content-desc="Poziom 2: Stadion miejski" enabled="false" displayed="true"/>
+  <android.view.View class="android.view.View" text="" content-desc="2&#10;Za darmo&#10;Stadion miejski&#10;zablokowany" displayed="true"/>
+  <android.widget.Button class="android.widget.Button" text="" content-desc="Trening&#10;Karta 1 z 4" resource-id="tab" displayed="true"/>
+</hierarchy>`;
+    expect(pageSourceElements(xml, "android")).toEqual([
+      { role: "View", testid: "Poziom 2: Stadion miejski", disabled: true },
+      { role: "View", text: "2\nZa darmo\nStadion miejski\nzablokowany" },
+      { role: "Button", resourceId: "tab", text: "Trening\nKarta 1 z 4" },
+    ]);
+  });
+
   it("REQ-EXEC-22/AC2: a page source that is not XML gives no elements", () => {
     expect(pageSourceElements("", "android")).toEqual([]);
     expect(pageSourceElements("error: no session", "ios")).toEqual([]);

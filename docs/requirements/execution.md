@@ -1073,3 +1073,23 @@ password.
 - [x] AC3: A step can type an account's secret into a field without knowing it: `ui.fillSecret(selector, "user:standard", "password" | "username")`. The trusted parent resolves the value from the account; the spec, the agents, the evidence, the trace and the journal see only the mask.
 - [x] AC4: The value typed by `ui.fillSecret` is masked in screenshots of that field, in the DOM snapshot, in the HAR and in the video's metadata; a field whose value would be shown in clear text (not `type=password`) is masked in screenshots too.
 - [x] AC5: The healer may change the selector of `ui.fillSecret`, never the alias or the field; the assertion lock compares both. A spec that passes anything but an alias of the case's data and `password` or `username` is refused statically.
+
+### REQ-EXEC-68 · Texts of Flutter and other cross-platform apps on Android
+
+- Status: in-progress
+- Priority: must
+- Stage: later
+- Related: REQ-EXEC-21, REQ-EXEC-22, REQ-EXEC-39, INV-1, INV-4
+
+Flutter (and other frameworks that draw their own widgets) leaves the Android `text` attribute empty and puts what the
+screen shows into `content-desc`, often several texts of one card joined with line breaks
+(`2\nZa darmo\nStadion miejski\n...`). Found on the first real app (`docs/dogfood/2026-12-23-kickolo-android.md`):
+`text:` found nothing and the `text` property of every element was empty, so a plan's expectations could not be met
+by a correct app.
+
+**Acceptance criteria**
+
+- [x] AC1: On Android `text:<t>` finds an element whose `text` is `t`, or whose `content-desc` is `t` or has `t` as one of its lines.
+- [ ] AC2: In native apps `has-text:<t>` finds an element whose `text` or `content-desc` contains `t` (Android) or whose label or value contains it (iOS), as it narrows matches on the web.
+- [x] AC3: The `text` and `value` properties of an Android element are its `text`, or its `content-desc` when `text` is empty; an element that is not found still fails the step, never counts as an empty text.
+- [x] AC4: In the screen snapshot, a `content-desc` with line breaks is recorded as the element's text, line by line, not as a test id: the author gets one `text:` selector per line, and the review knows a `text:` selector naming one whole line (never part of a line, and never as `label:`).

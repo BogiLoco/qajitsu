@@ -35,7 +35,10 @@
       "Bash(npm publish *)",
       "Bash(pnpm publish *)",
       "Bash(git push --force *)",
-      "Bash(git push -f *)"
+      "Bash(git push -f *)",
+      "Skill(demo-bug)",
+      "Skill(model-evals)",
+      "Skill(release)"
     ]
   },
   "hooks": {

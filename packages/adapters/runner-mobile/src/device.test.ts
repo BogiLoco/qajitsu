@@ -67,6 +67,10 @@ describe("Appium device driver (REQ-EXEC-06, REQ-EVD-03)", () => {
     expect(appiumLocator("xpath://android.widget.Button[2]", "android")).toBe("//android.widget.Button[2]");
     expect(appiumLocator("label:Pay", "ios")).toBe("~Pay");
     expect(appiumLocator('text:Say "hi"', "android")).toBe('android=new UiSelector().text("Say \\"hi\\"")');
+    // REQ-EXEC-68/AC1: Flutter puts texts into content-desc, several joined with line breaks.
+    expect(appiumLocator("text:Orlik", "android")).toBe(
+      '//*[@text="Orlik" or contains(concat("\n", @content-desc, "\n"), "\nOrlik\n")]',
+    );
     expect(appiumLocator("text:Pay", "ios")).toBe('-ios predicate string:label == "Pay" OR value == "Pay"');
     expect(() => appiumLocator("css:#x", "android")).toThrow(/not supported in native apps/);
     expect(() => appiumLocator("role:button", "ios")).toThrow(/testid:, label:, text:, id: or xpath:/);
@@ -97,6 +101,32 @@ describe("Appium device driver (REQ-EXEC-06, REQ-EVD-03)", () => {
     // REQ-EXEC-22/AC12: so "disabled" or "not checked" cannot pass for a made-up name either.
     await expect(d.property("testid:chekout-title", "enabled")).rejects.toThrow(/wasn't found/);
     await expect(d.property("testid:chekout-title", "checked")).rejects.toThrow(/wasn't found/);
+  });
+
+  it("REQ-EXEC-68/AC3: an Android element with an empty text reads its content-desc; iOS and a found text stay as they are", async () => {
+    const { client } = fakeClient();
+    const flutter = (text: string, desc: string | null) =>
+      ({
+        isDisplayed: () => Promise.resolve(true),
+        getText: () => Promise.resolve(text),
+        getAttribute: (n: string) => Promise.resolve(n === "content-desc" ? desc : null),
+      }) as unknown as AppiumElement;
+    const driver = async (platform: "android" | "ios", el: AppiumElement) =>
+      createAppiumDeviceFactory({
+        platform,
+        connect: () => Promise.resolve({ ...client, $: () => Promise.resolve(el) }),
+        capabilities: {},
+        recording: "off",
+      })(input).driver();
+    const merged = await driver("android", flutter("", "2\nZa darmo\nStadion miejski"));
+    expect(await merged.property("text:Stadion miejski", "text")).toBe("2\nZa darmo\nStadion miejski");
+    expect(await merged.property("text:Stadion miejski", "value")).toBe("2\nZa darmo\nStadion miejski");
+    // A real text wins over the description; no description is still an empty text of a found element.
+    expect(
+      await (await driver("android", flutter(" Pay ", "pay-button"))).property("testid:pay", "text"),
+    ).toBe("Pay");
+    expect(await (await driver("android", flutter("", null))).property("testid:pay", "text")).toBe("");
+    expect(await (await driver("ios", flutter("", "desc"))).property("testid:pay", "text")).toBe("");
   });
 
   it("REQ-EXEC-06 + REQ-EVD-03/AC2+AC3: drives the app; recording, masked device logs and page source on failure", async () => {

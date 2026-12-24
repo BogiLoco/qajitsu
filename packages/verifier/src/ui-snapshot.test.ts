@@ -127,4 +127,30 @@ describe("snapshot of the running application (REQ-EXEC-22)", () => {
     expect(unknownSelectors(["testid:x"], "mobile", { screens: [checkout] })).toEqual([]);
     expect(unknownSelectors(["testid:x"], "api", { screens })).toEqual([]);
   });
+
+  it("REQ-EXEC-68/AC4: a Flutter card's texts are one selector per line, known like the runner finds them", () => {
+    const card: UiScreen = {
+      where: "app:start",
+      platform: "android",
+      elements: [{ role: "View", text: "2\nZa darmo\nStadion miejski\n" + "x".repeat(81) }],
+    };
+    expect(selectorsFor(card.elements[0] ?? {}, "android")).toEqual([
+      "text:2",
+      "text:Za darmo",
+      "text:Stadion miejski",
+    ]);
+    const unknown = (s: string[]) => unknownSelectors(s, "mobile", { screens: [card] });
+    expect(unknown(["text:Stadion miejski"])).toEqual([]);
+    // label: is the exact accessibility id at run time, so a line of a merged text is not one.
+    expect(unknown(["label:Za darmo"])).toEqual(["label:Za darmo"]);
+    // Part of a line, or several lines, is not what the runner finds: still unknown.
+    expect(unknown(["text:Stadion", "text:Za darmo\nStadion miejski", "text:2 Za darmo"])).toEqual([
+      "text:Stadion",
+      "text:Za darmo\nStadion miejski",
+      "text:2 Za darmo",
+    ]);
+    // On the web a line break in a text is just a text.
+    const web: UiScreen = { where: "/", platform: "web", elements: [{ role: "text", text: "a\nb" }] };
+    expect(unknownSelectors(["text:a"], "web", { screens: [web] })).toEqual(["text:a"]);
+  });
 });

@@ -6,6 +6,10 @@ const decode = (v: string): string =>
     .replace(/&apos;/g, "'")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
+    .replace(/&#(\d{1,6});/g, (_, n: string) => String.fromCodePoint(Math.min(Number(n), 0x10ffff)))
+    .replace(/&#x([0-9a-f]{1,6});/gi, (_, n: string) =>
+      String.fromCodePoint(Math.min(parseInt(n, 16), 0x10ffff)),
+    )
     .replace(/&amp;/g, "&");
 
 /** The attributes of one XML start tag. */
@@ -33,9 +37,13 @@ export function pageSourceElements(xml: string, platform: "android" | "ios"): Ui
     if (platform === "android") {
       const kind = a["class"] ?? m[1] ?? "";
       if (kind === "hierarchy" || a["displayed"] === "false") continue;
-      const testid = value(a["content-desc"]);
+      const desc = value(a["content-desc"]);
+      // REQ-EXEC-68/AC4: a content-desc with line breaks is Flutter's merged texts, not an id an author can name;
+      // its lines stay apart, since `text:` finds one line (REQ-EXEC-68/AC1).
+      const merged = desc?.includes("\n") === true;
+      const testid = merged ? undefined : desc;
       const resourceId = value(a["resource-id"])?.replace(/^.*:id\//, "");
-      const text = value(a["text"]);
+      const text = value(a["text"]) ?? (merged ? desc : undefined);
       if (!testid && !resourceId && !text) continue;
       elements.push({
         role: kind.split(".").at(-1),
