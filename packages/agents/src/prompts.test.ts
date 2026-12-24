@@ -32,3 +32,11 @@ describe("planner prompt (REQ-PLAN-02, REQ-EXEC-05)", () => {
     expect(PLANNER_SYSTEM).toContain("never add a wait to a step whose result is immediate");
   });
 });
+
+describe("planner prompt for mobile device settings (REQ-EXEC-43, REQ-EXEC-69)", () => {
+  it("REQ-EXEC-69/AC4: the planner knows device files for a camera app's debug replay", () => {
+    const flat = PLANNER_SYSTEM.replace(/\s+/g, " ");
+    expect(flat).toContain('"device": "files": {"<name on the device>": "<path in .qa/fixtures/>"}');
+    expect(flat).toContain('"launch_extras": {"<name>": "<value>"}');
+  });
+});

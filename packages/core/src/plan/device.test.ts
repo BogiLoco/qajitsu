@@ -58,3 +58,27 @@ describe("device settings of a mobile case (REQ-EXEC-43)", () => {
     ]);
   });
 });
+
+describe("files on the device before a mobile case (REQ-EXEC-69)", () => {
+  it("REQ-EXEC-69/AC1: a mobile case names files of .qa/fixtures/ by their name on the device", () => {
+    const parsed = PlanSchema.parse(
+      plan("mobile", {
+        files: { "gora.json": "pose/syn_gora_01.json" },
+        launch_extras: { pose_replay: "gora.json" },
+      }),
+    );
+    expect(parsed.cases[0]?.device?.files).toEqual({ "gora.json": "pose/syn_gora_01.json" });
+  });
+
+  it("REQ-EXEC-69/AC1: names stay in the files folder and paths inside .qa/fixtures/; at most 8 files", () => {
+    for (const name of ["a/b.json", "..", ".hidden", "", "x".repeat(81), "a b.json"])
+      expect(issues("mobile", { files: { [name]: "pose/a.json" } }), name).not.toEqual([]);
+    for (const path of ["/etc/passwd", "../secret.json", "pose/../../x", "", "a b.json"])
+      expect(issues("mobile", { files: { "a.json": path } }), path).not.toEqual([]);
+    expect(
+      issues("mobile", {
+        files: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`f${String(i)}.json`, "pose/a.json"])),
+      }),
+    ).not.toEqual([]);
+  });
+});

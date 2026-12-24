@@ -428,6 +428,17 @@
                   "type": "string",
                   "pattern": "^[^\\s'\"\\\\`]{1,300}$"
                 }
+              },
+              "files": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-][\\w.-]{0,79}$"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "pattern": "^(?!\\/)(?!.*(^|\\/)\\.\\.(\\/|$))[A-Za-z0-9_./-]{1,200}$"
+                }
               }
             },
             "additionalProperties": false

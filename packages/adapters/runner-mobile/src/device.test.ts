@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AttemptInput } from "@qajitsu/adapter-runner-api";
 import { describe, expect, it } from "vitest";
 import { deviceFactoryContract } from "../../../../tests/contract/device-factory.contract.js";
@@ -432,6 +433,80 @@ describe("device settings of a mobile case (REQ-EXEC-43)", () => {
     const perms = run({ permissions: { microphone: "denied" } }, { "appium:appPackage": "a.b" });
     await perms.session.driver();
     expect(perms.calls.at(-1)).toBe('mobile: activateApp {"appId":"a.b"}');
+  });
+
+  const withFiles = (
+    device: unknown,
+    fixture: ((path: string) => Promise<Uint8Array>) | undefined,
+    platform: "android" | "ios" = "android",
+    push = true,
+  ) => {
+    const { client, calls } = fakeClient();
+    const withPush: AppiumClient = push
+      ? {
+          ...client,
+          pushFile: (path, data) =>
+            Promise.resolve(calls.push(`push ${path} ${Buffer.from(data, "base64").toString()}`)),
+        }
+      : client;
+    const session = createAppiumDeviceFactory({
+      platform,
+      connect: () => Promise.resolve(withPush),
+      capabilities: { "appium:appPackage": "pl.kickolo.kickolo", "appium:appActivity": ".MainActivity" },
+      recording: "off",
+      ...(fixture ? { fixture } : {}),
+    })(withDevice(device));
+    return { session, calls };
+  };
+
+  it("REQ-EXEC-69/AC1+AC2: fixtures are copied to the app's files folder after the permissions, before the start", async () => {
+    const read: string[] = [];
+    const r = withFiles(
+      {
+        permissions: { camera: "granted" },
+        files: { "gora.json": "pose/syn_gora_01.json" },
+        launch_extras: { pose_replay: "gora.json" },
+      },
+      (path) => {
+        read.push(path);
+        return Promise.resolve(new TextEncoder().encode('{"frames":[]}'));
+      },
+    );
+    await r.session.driver();
+    expect(read).toEqual(["pose/syn_gora_01.json"]);
+    expect(r.calls).toEqual([
+      'mobile: changePermissions {"permissions":["android.permission.CAMERA"],"appPackage":"pl.kickolo.kickolo","action":"grant"}',
+      'push @pl.kickolo.kickolo/files/qajitsu/gora.json {"frames":[]}',
+      `mobile: startActivity {"component":"pl.kickolo.kickolo/.MainActivity","extras":[["s","pose_replay","'gora.json'"]],"wait":true}`,
+    ]);
+    // The evidence names each file with its hash and size, not its content.
+    const items = (await r.session.close(false)).filter((i) => i.name === "device-setup.json");
+    expect(JSON.parse(String(items[0]?.content))).toEqual({
+      permissions: { camera: "granted" },
+      launch_extras: { pose_replay: "gora.json" },
+      files: {
+        "gora.json": {
+          fixture: "pose/syn_gora_01.json",
+          sha256: createHash("sha256").update('{"frames":[]}').digest("hex"),
+          bytes: 13,
+        },
+      },
+    });
+  });
+
+  it("REQ-EXEC-69/AC3: a case never runs without its files", async () => {
+    const files = { files: { "gora.json": "pose/missing.json" } };
+    const missing = withFiles(files, () =>
+      Promise.reject(new Error("No fixture pose/missing.json in .qa/fixtures/.")),
+    );
+    await expect(missing.session.driver()).rejects.toThrow("No fixture pose/missing.json in .qa/fixtures/.");
+    expect(missing.calls).not.toContainEqual(expect.stringMatching(/startActivity|activateApp/));
+    const noReader = withFiles(files, undefined);
+    await expect(noReader.session.driver()).rejects.toThrow(/device files need the project's fixtures/);
+    const noPush = withFiles(files, () => Promise.resolve(new Uint8Array([1])), "android", false);
+    await expect(noPush.session.driver()).rejects.toThrow(/cannot copy files/);
+    const ios = withFiles(files, () => Promise.resolve(new Uint8Array([1])), "ios");
+    await expect(ios.session.driver()).rejects.toThrow(/Android only/);
   });
 
   it("REQ-EXEC-43/AC6: a case without device settings starts as before", async () => {
