@@ -31,7 +31,7 @@ export function deviceFactoryContract(name: string, create: () => Promise<Create
         deepLinkScheme: "demoshop",
         appId: "dev.qajitsu.demoshop",
       });
-      const session = factory({ secrets: ["token-123"] } as unknown as AttemptInput);
+      const session = factory({ secrets: ["token-123"], plan: { cases: [] } } as unknown as AttemptInput);
       const d = await session.driver();
       await d.click("testid:checkout");
       expect(await d.property("testid:cart-count", "text")).toBe("Cart: 1 item");

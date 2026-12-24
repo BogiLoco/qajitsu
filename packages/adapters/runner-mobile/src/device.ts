@@ -7,6 +7,7 @@ import {
   type UiProperty,
   planGesture,
 } from "@qajitsu/steps";
+import { applyDeviceSetup, needsDeviceSetup } from "./device-setup.js";
 import { pageSourceElements } from "./page-source.js";
 
 /** The part of a WebdriverIO element the driver uses. */
@@ -133,12 +134,27 @@ export function createAppiumDeviceFactory(options: MobileRunnerOptions): Browser
     const masker = createMasker({ secrets: [...input.secrets, ...(options.secrets ?? [])] });
     let client: AppiumClient | undefined;
     let current = "app:launch";
+    // REQ-EXEC-43/AC6+AC7: the case's device settings come from the approved plan (invariant 3).
+    const settings = input.plan.cases.find((c) => c.id === input.caseId)?.device;
+    const setup = needsDeviceSetup(settings) ? settings : undefined;
+    let setupDone = false;
     const start = async (): Promise<UiDriver> => {
       if (!client) {
-        client = await options.connect({ ...options.capabilities }).catch((error: unknown) => {
+        if (setup && options.platform !== "android")
+          throw new Error(
+            "device settings (permissions, launch extras) are Android only for now (REQ-EXEC-43)",
+          );
+        const capabilities = { ...options.capabilities, ...(setup ? { "appium:autoLaunch": false } : {}) };
+        client = await options.connect(capabilities).catch((error: unknown) => {
           throw new Error(masker.maskText(error instanceof Error ? error.message : String(error)));
         });
         if (recording !== "off") await client.startRecordingScreen().catch(() => undefined);
+        if (setup) {
+          await applyDeviceSetup(client, setup, options.capabilities).catch((error: unknown) => {
+            throw new Error(masker.maskText(error instanceof Error ? error.message : String(error)));
+          });
+          setupDone = true;
+        }
       }
       const c = client;
       const find = async (selector: string): Promise<AppiumElement> => {
@@ -313,6 +329,13 @@ export function createAppiumDeviceFactory(options: MobileRunnerOptions): Browser
         const c = client;
         client = undefined;
         const items: EvidenceItem[] = [];
+        if (setup && setupDone)
+          items.push({
+            stepId: "case",
+            kind: "log",
+            name: "device-setup.json",
+            content: masker.maskText(JSON.stringify(setup)),
+          });
         try {
           if (recording !== "off") {
             const video = await c.stopRecordingScreen().catch(() => "");

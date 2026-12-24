@@ -45,7 +45,7 @@ const fakeClient = () => {
   };
   return { client, calls };
 };
-const input = { secrets: ["token-123"] } as unknown as AttemptInput;
+const input = { secrets: ["token-123"], plan: { cases: [] } } as unknown as AttemptInput;
 
 deviceFactoryContract("appium (source)", () => Promise.resolve(createAppiumDeviceFactory));
 
@@ -311,5 +311,104 @@ describe("Appium device driver (REQ-EXEC-06, REQ-EVD-03)", () => {
     await expect(
       (await plain(input).driver()).gesture?.({ kind: "tap", selector: "testid:x" }),
     ).rejects.toThrow("needs an Appium session with W3C actions");
+  });
+});
+
+describe("device settings of a mobile case (REQ-EXEC-43)", () => {
+  const withDevice = (device: unknown, caseId = "TC-01") =>
+    ({
+      secrets: [],
+      caseId,
+      plan: { cases: [{ id: "TC-01", device }, { id: "TC-02" }] },
+    }) as unknown as AttemptInput;
+  const run = (
+    device: unknown,
+    capabilities: Record<string, unknown> = {
+      "appium:appPackage": "pl.kickolo.kickolo",
+      "appium:appActivity": ".MainActivity",
+    },
+    platform: "android" | "ios" = "android",
+    caseId = "TC-01",
+  ) => {
+    const { client, calls } = fakeClient();
+    let caps: Record<string, unknown> = {};
+    const session = createAppiumDeviceFactory({
+      platform,
+      connect: (c) => {
+        caps = c;
+        return Promise.resolve(client);
+      },
+      capabilities,
+      recording: "off",
+    })(withDevice(device, caseId));
+    return { session, calls, caps: () => caps };
+  };
+
+  it("REQ-EXEC-43/AC6+AC7: permissions are set before the app starts, then it starts with the case's extras", async () => {
+    const r = run({
+      permissions: { camera: "granted", location: "denied" },
+      launch_extras: { route: "/debug/progress?level=2&stars=1" },
+    });
+    await r.session.driver();
+    // The session must not start the app itself: permissions first.
+    expect(r.caps()["appium:autoLaunch"]).toBe(false);
+    expect(r.calls).toEqual([
+      'mobile: changePermissions {"permissions":["android.permission.CAMERA"],"appPackage":"pl.kickolo.kickolo","action":"grant"}',
+      'mobile: changePermissions {"permissions":["android.permission.ACCESS_FINE_LOCATION","android.permission.ACCESS_COARSE_LOCATION"],"appPackage":"pl.kickolo.kickolo","action":"revoke"}',
+      // `am start` gets the values in single quotes, so `?` and `&` reach the app unchanged.
+      `mobile: startActivity {"component":"pl.kickolo.kickolo/.MainActivity","extras":[["s","route","'/debug/progress?level=2&stars=1'"]],"wait":true}`,
+    ]);
+    // What was set is evidence of the case.
+    const items = (await r.session.close(false)).filter((i) => i.name !== "logcat.log");
+    expect(items.map((i) => [i.name, i.kind])).toEqual([["device-setup.json", "log"]]);
+    expect(JSON.parse(String(items[0]?.content))).toEqual({
+      permissions: { camera: "granted", location: "denied" },
+      launch_extras: { route: "/debug/progress?level=2&stars=1" },
+    });
+  });
+
+  it("REQ-EXEC-43/AC7: the project's intent_args go with the case's extras", async () => {
+    const r = run(
+      { launch_extras: { route: "/x" } },
+      {
+        "appium:appPackage": "dev.shop",
+        "appium:appActivity": ".Main",
+        "appium:optionalIntentArguments": "--es api_url http://10.0.2.2:3000 --ez demo true --ei n 3",
+      },
+    );
+    await r.session.driver();
+    expect(r.calls).toEqual([
+      `mobile: startActivity {"component":"dev.shop/.Main","extras":[["s","api_url","'http://10.0.2.2:3000'"],["z","demo","true"],["i","n","3"],["s","route","'/x'"]],"wait":true}`,
+    ]);
+    // Flags the parser does not know are refused rather than dropped.
+    const odd = run(
+      { launch_extras: { route: "/x" } },
+      {
+        "appium:appPackage": "a.b",
+        "appium:appActivity": ".M",
+        "appium:optionalIntentArguments": "--activity-clear-top",
+      },
+    );
+    await expect(odd.session.driver()).rejects.toThrow(/intent_args.*--activity-clear-top/);
+  });
+
+  it("REQ-EXEC-43/AC7: without an activity, or on iOS, a case with launch settings does not run without them", async () => {
+    const noActivity = run({ launch_extras: { route: "/x" } }, { "appium:appPackage": "a.b" });
+    await expect(noActivity.session.driver()).rejects.toThrow(/launch extras need mobile.android.activity/);
+    expect(noActivity.calls).not.toContainEqual(expect.stringContaining("startActivity"));
+    const ios = run({ permissions: { camera: "granted" } }, {}, "ios");
+    await expect(ios.session.driver()).rejects.toThrow(/device settings .* Android only/);
+    // Permissions alone start the app by its id.
+    const perms = run({ permissions: { microphone: "denied" } }, { "appium:appPackage": "a.b" });
+    await perms.session.driver();
+    expect(perms.calls.at(-1)).toBe('mobile: activateApp {"appId":"a.b"}');
+  });
+
+  it("REQ-EXEC-43/AC6: a case without device settings starts as before", async () => {
+    const r = run(undefined, { "appium:appPackage": "a.b" }, "android", "TC-02");
+    await r.session.driver();
+    expect(r.caps()).toEqual({ "appium:appPackage": "a.b" });
+    expect(r.calls).toEqual([]);
+    expect((await r.session.close(false)).map((i) => i.name)).toEqual(["logcat.log"]);
   });
 });
