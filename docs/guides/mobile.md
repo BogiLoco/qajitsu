@@ -185,12 +185,33 @@ They run as W3C touch actions through Appium; a target that is not on the screen
 evidence (`S1-gestures.json`) and is drawn on a copy of the step's screenshot (`S1-gestures.png`). The same gestures
 work in web cases on an emulated phone (`web.matrix.devices`, Chromium).
 
+### Permissions and launch extras per case (REQ-EXEC-43)
+
+A mobile case of the plan can say how the device looks before the app starts. The settings are part of the approved
+plan, so the run cannot change them:
+
+```yaml
+cases:
+  - id: TC-03
+    type: mobile
+    device:
+      permissions: { camera: denied, notifications: granted } # camera, microphone, location, notifications, contacts
+      launch_extras: { route: "/debug/progress?level=5&stars=1" } # --es extras of the app's launch intent
+```
+
+QAJitsu opens the session without starting the app, grants and revokes the named permissions (the others stay as
+the fresh install has them) and then starts the app: with `mobile.android.activity` and the extras plus the project's
+`intent_args`, or by its id when only permissions are set. Values reach the app unchanged, `?` and `&` included; the
+plan refuses values with spaces, quotes or backslashes, and at most 8 extras. `device-setup.json` records what was
+set. Android only for now: on iOS, or with extras but no `activity`, the case is BLOCKED with the reason.
+
 ## Evidence (REQ-EVD-03)
 
 - a screenshot after every step (`S1.png`, ...), a full screenshot on failure;
 - the screen recording per case (`screen.mp4`), kept on failure by default;
 - device logs (`logcat.log` or `syslog.log`), masked;
-- the page source of the failing screen (`page-source.xml`).
+- the page source of the failing screen (`page-source.xml`);
+- the case's permissions and launch extras (`device-setup.json`), when the plan sets them.
 
 ## Demo
 

@@ -94,7 +94,9 @@ Rules:
   * a date, deadline, countdown or anything that depends on the time: the case gets "browser": {"clock":
     "<ISO time shortly before the moment>"} and a later step moves time forward (by at most 7 days);
   * the user's location, notifications, camera, microphone or clipboard: the case gets "browser": {"permissions":
-    [...], "geolocation": {"latitude": ..., "longitude": ...}};
+    [...], "geolocation": {"latitude": ..., "longitude": ...}}; a mobile (Android) case instead gets "device":
+    {"permissions": {"camera": "denied"}} (camera, microphone, location, notifications, contacts: granted or denied)
+    and, for a debug route or start state the app reads from its launch intent, "launch_extras": {"<name>": "<value>"};
   * uploading or downloading files: "files" on the case and "download" in the step's expect;
   * a login with a second factor: an authenticator code is the account's ("totp" in the environment), a code sent by
     e-mail or SMS is a step that expects "message": {"to": "...", "subject": "...", "code": "<regex of the code>"};

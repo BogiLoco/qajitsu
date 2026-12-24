@@ -675,10 +675,10 @@ Lists, carousels, pull-to-refresh and maps need gestures.
 
 ### REQ-EXEC-43 · Mobile: system features
 
-- Status: accepted
+- Status: in-progress
 - Priority: should
 - Stage: later
-- Related: REQ-EXEC-06, REQ-EXEC-11, REQ-EXEC-26, REQ-EVD-03
+- Related: REQ-EXEC-06, REQ-EXEC-11, REQ-EXEC-26, REQ-EVD-03, INV-3
 
 **Acceptance criteria**
 
@@ -687,6 +687,8 @@ Lists, carousels, pull-to-refresh and maps need gestures.
 - [ ] AC3: Push notifications can be sent to the emulator or simulator (Firebase test tokens, `simctl push`) and their arrival and tap checked.
 - [ ] AC4: Location, network conditions (offline, slow), biometrics (simulated success and failure) and the camera (a fixture image) can be set by a step on emulators and simulators.
 - [ ] AC5: A feature the device or farm cannot provide makes the case BLOCKED with the reason; on real devices it can fall back to a manual step (REQ-EXEC-11).
+- [x] AC6: A mobile case of the approved plan can preset Android permissions before the app starts (`device.permissions`: camera, microphone, location, notifications, contacts, each `granted` or `denied`); permissions it does not name stay as the fresh install has them, and what was set is recorded as evidence.
+- [x] AC7: A mobile case can start the Android app with string extras of its launch intent from the approved plan (`device.launch_extras`, e.g. a debug start route that prepares the app's state); values reach the app unchanged, `?` and `&` included, together with the project's `intent_args`. Values with spaces, quotes or backslashes are refused in the plan; on iOS, or without `mobile.android.activity`, the case is BLOCKED with the reason, never run without its settings.
 
 ### REQ-EXEC-44 · iOS on a local simulator
 

@@ -395,6 +395,43 @@
             },
             "additionalProperties": false
           },
+          "device": {
+            "type": "object",
+            "properties": {
+              "permissions": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "enum": [
+                    "camera",
+                    "microphone",
+                    "location",
+                    "notifications",
+                    "contacts"
+                  ]
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "enum": [
+                    "granted",
+                    "denied"
+                  ]
+                }
+              },
+              "launch_extras": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][\\w.]{0,60}$"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "pattern": "^[^\\s'\"\\\\`]{1,300}$"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
           "files": {
             "type": "object",
             "propertyNames": {
