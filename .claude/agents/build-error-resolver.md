@@ -2,7 +2,7 @@
 name: build-error-resolver
 description: Fixes failing TypeScript builds, ESLint errors, Vitest failures and pnpm workspace problems in QAJitsu with minimal, targeted changes. Use when tsc, lint, tests or install fail and the cause is not obvious.
 tools: Read, Grep, Glob, Edit, Bash
-model: inherit
+model: sonnet
 ---
 
 You make the build green with the smallest correct change.

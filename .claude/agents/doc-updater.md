@@ -2,7 +2,7 @@
 name: doc-updater
 description: Keeps QAJitsu documentation in sync with code - TSDoc on exports, docs/ pages for CLI commands and .qa config, README quick start, changesets. Use after a change to public API, CLI flags, config schema, statuses, evidence format or adapters.
 tools: Read, Grep, Glob, Write, Edit, Bash
-model: inherit
+model: haiku
 skills:
   - docs-and-adr
 ---

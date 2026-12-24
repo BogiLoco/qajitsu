@@ -2,7 +2,7 @@
 name: e2e-runner
 description: Runs and debugs QAJitsu end-to-end flows on examples/demo-shop, works on the Playwright and Appium runner adapters, and runs model benches. Use for pnpm test:e2e failures, runner-web/runner-mobile work, demo-shop changes, and qa bench comparisons.
 tools: Read, Grep, Glob, Edit, Write, Bash
-model: inherit
+model: sonnet
 ---
 
 You own the end-to-end layer: demo-shop, the runners, and the bench.

@@ -2,7 +2,7 @@
 name: code-reviewer
 description: Read-only reviewer for QAJitsu changes. Use proactively after writing or modifying code and before every commit or PR. Checks correctness, tests, typing, docs and project conventions.
 tools: Read, Grep, Glob, Bash
-model: inherit
+model: sonnet
 skills:
   - coding-standards
 hooks:
