@@ -1,22 +1,10 @@
-import { untrusted, type AgentTool } from "@qajitsu/agents";
-import { type EventLog, type EvidenceStore, type ExploreAction, type Observation } from "@qajitsu/core";
-import { assertSelector, type UiDriver } from "@qajitsu/steps";
+import { untrusted } from "@qajitsu/agents";
+import { assertSelector } from "@qajitsu/steps";
 import { z } from "zod";
-import { createObservationTool } from "./observation-tool.js";
-import { oneAtATime } from "./one-at-a-time.js";
+import { createExploreActions, type ExploreRecorder, type ExploreToolContext } from "./explore-recorder.js";
 
-const ORCHESTRATOR = { kind: "system", name: "orchestrator" } as const;
 const MAX_TEXT = 3000;
 const MAX_ELEMENTS = 80;
-
-/** What the exploration tools record; read by the command when the session ends. */
-export interface ExploreRecorder {
-  readonly tools: readonly AgentTool[];
-  readonly actions: readonly ExploreAction[];
-  readonly observations: readonly Observation[];
-  /** True once the explorer asked for an action beyond the step budget (REQ-EXEC-15/AC5). */
-  readonly exhausted: () => boolean;
-}
 
 const unescape = (s: string): string =>
   s
@@ -52,31 +40,13 @@ export function pageElements(html: string): string[] {
 }
 
 /**
- * Builds the explorer's tools (REQ-EXEC-15). Each browser action is performed by the trusted parent, which then
- * writes a screenshot into the session's evidence store (manifest with SHA-256) and journals the action before the
- * model sees the result (REQ-EXEC-15/AC2, invariants 2 and 7). Navigation is limited to paths of the environment
- * (invariant 10). Observations must cite actions of this session (REQ-EXEC-15/AC3). The step budget is counted
- * here, in code (REQ-EXEC-15/AC5).
+ * Builds the explorer's browser tools (REQ-EXEC-15). Each action is performed and recorded by the trusted parent
+ * (see {@link createExploreActions}). Navigation is limited to paths of the environment (invariant 10). Observations
+ * must cite actions of this session (REQ-EXEC-15/AC3).
  *
  * @param ctx - Browser, evidence store, masking, journal, budget, account aliases and clock.
  */
-export function createExploreTools(ctx: {
-  readonly driver: UiDriver;
-  readonly store: EvidenceStore;
-  readonly mask: (text: string) => string;
-  readonly events: EventLog;
-  readonly maxSteps: number;
-  readonly accounts: readonly string[];
-  readonly now: () => Date;
-  /**
-   * Asked before every action (REQ-WEB-05/AC7): the session's step controls hold here (pause, next step, pace);
-   * "stop" ends the session instead of acting.
-   */
-  readonly beforeAction?: ((id: string, action: string) => Promise<"continue" | "stop">) | undefined;
-}): ExploreRecorder {
-  const actions: ExploreAction[] = [];
-  const observations: Observation[] = [];
-  let exhausted = false;
+export function createExploreTools(ctx: ExploreToolContext): ExploreRecorder {
   const path = (): string => {
     const url = ctx.driver.url();
     try {
@@ -86,67 +56,13 @@ export function createExploreTools(ctx: {
       return url;
     }
   };
-  const refuse = (tool: string, reason: string): string => {
-    ctx.events.emit("explore", ORCHESTRATOR, "explore.refused", { tool, reason });
-    return `REFUSED: ${reason}`;
-  };
-
-  const act = async (
-    action: ExploreAction["action"],
-    target: string,
-    perform: () => Promise<void>,
-    value?: string,
-  ): Promise<string> => {
-    if (actions.length >= ctx.maxSteps) {
-      exhausted = true;
-      return "STEP BUDGET USED: stop exploring now and answer with the JSON answer: the checklist, findings and summary.";
-    }
-    const id = `A${String(actions.length + 1).padStart(2, "0")}`;
-    if (ctx.beforeAction !== undefined && (await ctx.beforeAction(id, action)) === "stop")
-      return "STOPPED: the session was stopped; do not act any more and answer with the JSON answer now.";
-    let error: string | undefined;
-    try {
-      await perform();
-    } catch (e) {
-      error = ctx.mask((e instanceof Error ? e.message : String(e)).split("\n")[0] ?? "").slice(0, 300);
-    }
-    let screenshot: string | undefined;
-    try {
-      const stored = await ctx.store.put(
-        { path: `${id}.png`, caseId: "explore", stepId: id, kind: "screenshot" },
-        await ctx.driver.screenshot(false),
-      );
-      screenshot = stored.path;
-    } catch {
-      // A page that cannot be captured still keeps its action in the timeline.
-    }
-    const record: ExploreAction = {
-      id,
-      action,
-      target: ctx.mask(target).slice(0, 400),
-      ...(value !== undefined ? { value: ctx.mask(value).slice(0, 400) } : {}),
-      ok: error === undefined,
-      ...(error !== undefined ? { error } : {}),
-      url: ctx.mask(ctx.driver.url()).slice(0, 2000),
-      ...(screenshot ? { screenshot } : {}),
-      at: ctx.now().toISOString(),
-    };
-    actions.push(record);
-    ctx.events.emit("explore", ORCHESTRATOR, "explore.action", {
-      id,
-      action,
-      target: record.target,
-      ok: record.ok,
-      ...(record.error !== undefined ? { error: record.error } : {}),
-      url: record.url,
-      // REQ-WEB-14/AC2: the console shows the latest screenshot while the session runs.
-      ...(record.screenshot !== undefined ? { screenshot: record.screenshot } : {}),
-    });
-    return `${id} ${error === undefined ? "done" : `failed: ${error}`}. Page: ${path()}`;
-  };
+  const { act, refuse, recorder } = createExploreActions(ctx, {
+    where: () => `Page: ${path()}`,
+    screenshot: () => ctx.driver.screenshot(false),
+  });
   const selectorOf = (raw: unknown): string => assertSelector(String(raw));
 
-  const tools: AgentTool[] = [
+  return recorder([
     {
       name: "explore_look",
       description: "See the current page: its path, visible text and interactive elements with selectors.",
@@ -237,12 +153,5 @@ export function createExploreTools(ctx: {
         });
       },
     },
-    createObservationTool({
-      knownIds: () => new Set(actions.map((a) => a.id)),
-      observations,
-      mask: ctx.mask,
-      events: ctx.events,
-    }),
-  ];
-  return { tools: oneAtATime(tools), actions, observations, exhausted: () => exhausted };
+  ]);
 }

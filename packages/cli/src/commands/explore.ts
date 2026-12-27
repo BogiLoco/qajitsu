@@ -4,6 +4,7 @@ import { lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises
 import { runUsage, saveRunUsage } from "../run-usage.js";
 import { createLocalEvidenceStore } from "@qajitsu/adapter-evidence-local";
 import { createRemoteEnvProvider, loginAccounts } from "@qajitsu/adapter-env-remote";
+import type * as RunnerApiPlugin from "@qajitsu/adapter-runner-api";
 import type { BrowserFactory } from "@qajitsu/adapter-runner-api";
 import type * as RunnerWebPlugin from "@qajitsu/adapter-runner-web";
 import { lazyBrowserLogin } from "../plugins/lazy.js";
@@ -32,6 +33,9 @@ import { startSessionClock } from "./explore-clock.js";
 import { controlStepPause, MAX_HOLD_MS } from "./step-control.js";
 import { printable } from "./cli-terminal.js";
 import { checkOption, checklistLine, sessionClaims } from "./explore-checklist.js";
+import { checkMobileOptions, openExploreDevice, type ExploreDevice } from "./explore-mobile.js";
+import { createMobileExploreTools } from "./explore-mobile-tools.js";
+import type { ExploreToolContext } from "./explore-recorder.js";
 import { createExploreTools } from "./explore-tools.js";
 import type { CommandIO } from "./fetch.js";
 import { writeCliPromotion, type CliExplorePorts } from "./explore-cli.js";
@@ -39,6 +43,8 @@ import { runningBuild } from "./env-up-reuse.js";
 import { headlessFor, liveView } from "./live.js";
 import { chooseEnvironment, type RunPorts } from "./run.js";
 
+/** How long a phone's screen gets to change after an action, before its screenshot (REQ-EXEC-70/AC3). */
+const SETTLE_MS = 1000;
 const SYSTEM = { kind: "system", name: "orchestrator" } as const;
 
 /** Options of `qajitsu explore`. */
@@ -57,6 +63,10 @@ export interface ExploreOptions {
   readonly slowMo?: string | undefined;
   /** Explore this command-line tool of `explore.cli` instead of the application in a browser (REQ-EXEC-24). */
   readonly cli?: string | undefined;
+  /** Explore the app of the project's `mobile` section on its first device (REQ-EXEC-70). */
+  readonly mobile?: boolean | undefined;
+  /** With `mobile`: the app may be built from the analysed branch (REQ-EXEC-70/AC6). */
+  readonly build?: boolean | undefined;
   /** The goal's checklist, item by item (REQ-EXEC-25/AC1). */
   readonly check?: readonly string[] | undefined;
 }
@@ -97,7 +107,8 @@ export const nextSessionId = async (session: RunSession): Promise<string> => {
 
 /**
  * `qajitsu explore <TICKET> --goal <text> [--time-box <min>] [--max-steps <n>] [--env <profile|url>]`: an
- * exploratory session (REQ-EXEC-15). The explorer agent asks for browser actions; the trusted parent performs them
+ * exploratory session (REQ-EXEC-15), with `--mobile` of the mobile app on a device (REQ-EXEC-70). The explorer agent
+ * asks for actions; the trusted parent performs them
  * in a browser limited to the environment allowlist, records a screenshot after each one, the video, trace, network
  * and console, and journals everything. The session produces observations for a person and a review report
  * (`explore/<session>/report.html`), never test results or statuses. Time box and step budget are enforced by code.
@@ -110,6 +121,11 @@ export async function runExplore(
   io: CommandIO,
   ports: RuntimePorts & ModelPorts & RunPorts & ExplorePorts,
 ): Promise<number> {
+  try {
+    checkMobileOptions(options);
+  } catch (error) {
+    return fail(io, error, (t) => t);
+  }
   // REQ-EXEC-24: a command-line tool instead of the application in a browser.
   if (options.cli !== undefined) {
     const { runCliExplore } = await import("./explore-cli.js");
@@ -117,6 +133,7 @@ export async function runExplore(
   }
   const masker = ports.masker ?? createMasker();
   let release: (() => Promise<void>) | undefined;
+  let device: ExploreDevice | undefined;
   try {
     const goal = (options.goal ?? "").trim();
     if (goal === "")
@@ -172,32 +189,22 @@ export async function runExplore(
             return undefined;
           })
         : undefined;
-    const id = await nextSessionId(session);
-    const dir = ws.path("explore", id);
-    await mkdir(dir, { recursive: true });
-    const store = createLocalEvidenceStore(ws.path("explore", id, "evidence"));
-    const startedAt = ports.now().toISOString();
-    // REQ-WEB-05/AC7: a pause left from before this session (a run, a person who left) holds nothing, and it is cleared
-    // before the session is announced, so a pause pressed on its page from then on is kept. A linked control folder
-    // is not touched (the console never writes through one either).
-    const controlDir = await lstat(ws.path("control")).catch(() => undefined);
-    if (controlDir?.isDirectory() === true) await rm(ws.path("control", "step.json"), { force: true });
-    events.emit("explore", SYSTEM, "explore.start", {
-      session: id,
-      goal,
-      ...(checks.length > 0 ? { checks } : {}),
-      env: env.name,
-      minutes,
-      maxSteps,
-      headed: view.headed,
-      ...(view.slowMoMs ? { slowMoMs: view.slowMoMs } : {}),
-    });
-    io.write(
-      `Exploratory session ${id} on ${env.name} (${env.baseUrl}): ${String(minutes)} min, ${String(maxSteps)} actions\n`,
-    );
-
+    if (options.mobile === true) {
+      io.write("Preparing the device and the app…\n");
+      const opened = await openExploreDevice(session, env.baseUrl, ports, {
+        allowBuild: options.build === true,
+        headed: view.headed,
+        minutes,
+      });
+      if ("reason" in opened) {
+        io.writeError(`The app cannot be explored: ${masker.maskText(opened.reason)}; no session started.\n`);
+        return 2;
+      }
+      device = opened;
+    }
     const httpCredentials = await httpCredentialsFor(env, session.resolveSecret);
     const factory =
+      device?.factory ??
       ports.exploreBrowser ??
       (await webRunner()).createPlaywrightBrowserFactory({
         ...(httpCredentials ? { httpCredentials } : {}),
@@ -231,6 +238,41 @@ export async function runExplore(
       timeoutMs: 30_000,
       ...(login ? { sessions: login.sessions, browserStates: login.browserStates } : {}),
     });
+    // REQ-EXEC-70/AC1: the app is open before the session is announced; otherwise there is no session.
+    if (device) {
+      const opened = await browser.driver().then(
+        () => undefined,
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+      if (opened !== undefined) {
+        io.writeError(`The app cannot be explored: ${masker.maskText(opened)}; no session started.\n`);
+        return 2;
+      }
+    }
+    const id = await nextSessionId(session);
+    const dir = ws.path("explore", id);
+    await mkdir(dir, { recursive: true });
+    const store = createLocalEvidenceStore(ws.path("explore", id, "evidence"));
+    const startedAt = ports.now().toISOString();
+    // REQ-WEB-05/AC7: a pause left from before this session (a run, a person who left) holds nothing, and it is cleared
+    // before the session is announced, so a pause pressed on its page from then on is kept. A linked control folder
+    // is not touched (the console never writes through one either).
+    const controlDir = await lstat(ws.path("control")).catch(() => undefined);
+    if (controlDir?.isDirectory() === true) await rm(ws.path("control", "step.json"), { force: true });
+    events.emit("explore", SYSTEM, "explore.start", {
+      session: id,
+      goal,
+      ...(checks.length > 0 ? { checks } : {}),
+      env: env.name,
+      minutes,
+      maxSteps,
+      headed: view.headed,
+      ...(view.slowMoMs ? { slowMoMs: view.slowMoMs } : {}),
+      ...(device ? { mobile: device.mobile } : {}),
+    });
+    io.write(
+      `Exploratory session ${id} ${device ? `of ${device.mobile.app} on ${device.mobile.device}, environment` : "on"} ${env.name} (${env.baseUrl}): ${String(minutes)} min, ${String(maxSteps)} actions\n`,
+    );
     const accounts = login
       ? [...new Set([...Object.keys(login.sessions), ...Object.keys(login.browserStates)])]
       : [];
@@ -244,6 +286,7 @@ export async function runExplore(
           target?: string;
           ok?: boolean;
           error?: string;
+          note?: string;
           url?: string;
           errors?: string[];
           severity?: string;
@@ -251,7 +294,7 @@ export async function runExplore(
         };
         const line =
           event === "explore.action"
-            ? `${d.id ?? ""}  ${d.action ?? ""} ${d.target ?? ""} → ${d.ok === true ? "ok" : `failed: ${d.error ?? ""}`}`
+            ? `${d.id ?? ""}  ${d.action ?? ""} ${d.target ?? ""} → ${d.ok === true ? "ok" : `failed: ${d.error ?? ""}`}${d.note === undefined ? "" : ` (${d.note})`}`
             : event === "explore.answer_rejected"
               ? `✘ answer rejected: ${(d.errors ?? []).join("; ")}`
               : event === "explore.observation"
@@ -299,7 +342,7 @@ export async function runExplore(
       }
       return go;
     };
-    const recorder = createExploreTools({
+    const context: ExploreToolContext = {
       beforeAction,
       driver: await browser.driver(),
       store,
@@ -308,7 +351,22 @@ export async function runExplore(
       maxSteps,
       accounts,
       now: ports.now,
-    });
+    };
+    const wait = ports.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+    const { slowMoMs } = view;
+    const mobileTools = device
+      ? createMobileExploreTools(context, {
+          credential: (alias, field) => login?.credential(alias, field),
+          registerSecret: (v) => {
+            masker.register(v);
+          },
+          paintMasks: (await sessionPlugins(session).load<typeof RunnerApiPlugin>("runner-api")).paintMasks,
+          settle: () => wait(SETTLE_MS),
+          ...(slowMoMs ? { slow: () => wait(slowMoMs) } : {}),
+          deepLinkBase: device.deepLinkBase,
+        })
+      : undefined;
+    const recorder = mobileTools ?? createExploreTools(context);
     // REQ-EXEC-15/AC5: the time box is a timer in code, not a request to the model.
     let endReason: ExploreSession["endReason"] = "finished";
     let summary = "";
@@ -337,6 +395,7 @@ export async function runExplore(
             testIdAttribute: project.config.web.test_id_attribute,
           }),
           tools: recorder.tools,
+          ...(device ? { mobile: { platform: device.mobile.platform } } : {}),
           accounts,
           session: {
             actions: () => recorder.actions,
@@ -370,9 +429,21 @@ export async function runExplore(
     // Session recordings, written by the trusted parent with hashes in the manifest (REQ-EXEC-15/AC2).
     const recordings: string[] = [];
     for (const item of await browser.close(true).catch(() => [])) {
+      // REQ-EXEC-70/AC4: a recording that shows a password is not kept (invariant 8).
+      if (item.kind === "video" && mobileTools?.secretShown() === true) {
+        events.emit("explore", SYSTEM, "explore.recording_dropped", {
+          session: id,
+          reason: "password shown",
+        });
+        io.writeError("The screen recording is not kept: a typed password was readable on the screen.\n");
+        continue;
+      }
       const stored = await store.put(
         { path: `recordings/${item.name}`, caseId: "explore", stepId: "session", kind: item.kind },
-        typeof item.content === "string" ? new TextEncoder().encode(item.content) : item.content,
+        typeof item.content === "string"
+          ? // The device's log and page source were masked without what the session typed later.
+            new TextEncoder().encode(mobileTools ? masker.maskText(item.content) : item.content)
+          : item.content,
       );
       recordings.push(stored.path);
     }
@@ -383,6 +454,7 @@ export async function runExplore(
       run: ws.runId,
       goal: masker.maskText(goal),
       environment: { name: env.name, baseUrl: env.baseUrl },
+      ...(device ? { mobile: device.mobile } : {}),
       model: modelId,
       startedAt,
       endedAt: ports.now().toISOString(),
@@ -426,12 +498,13 @@ export async function runExplore(
   } catch (error) {
     return fail(io, error, (t) => masker.maskText(t));
   } finally {
+    await device?.stop().catch(() => undefined);
     await release?.();
   }
 }
 
 /**
- * `qajitsu explore promote <TICKET> --session <S01> --observation <O1>`: turns an observation into a draft web case
+ * `qajitsu explore promote <TICKET> --session <S01> --observation <O1>`: turns an observation into a draft case
  * in a new plan version, citing the observation as its source (REQ-EXEC-15/AC4). The steps replay the recorded
  * actions; the expectation is the observation's "expected". Nothing runs until a person approves the plan.
  *
@@ -507,7 +580,8 @@ export async function runExplorePromote(
     const draftCase: TestCase = {
       id: caseId,
       title: observation.title,
-      type: "web",
+      // REQ-EXEC-70/AC7: seen in the mobile app, checked in the mobile app.
+      type: record.mobile ? "mobile" : "web",
       priority: observation.severity,
       reproduces: false,
       source: [{ kind: "observation", session: record.id, id: observation.id }],

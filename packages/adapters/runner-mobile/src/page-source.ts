@@ -12,8 +12,8 @@ const decode = (v: string): string =>
     )
     .replace(/&amp;/g, "&");
 
-/** The attributes of one XML start tag. */
-const attributes = (tag: string): Record<string, string> => {
+/** The attributes of one XML start tag, decoded. */
+export const attributes = (tag: string): Record<string, string> => {
   const out: Record<string, string> = {};
   for (const m of tag.matchAll(/\s([\w:-]+)="([^"]*)"/g))
     if (m[1] !== undefined) out[m[1]] = decode(m[2] ?? "");

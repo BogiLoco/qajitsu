@@ -1113,3 +1113,23 @@ starts the app with it, so the same recording gives the same result on every run
 - [x] AC2: Each copied file is evidence of the case with its SHA-256 and size in `device-setup.json`; its content is not stored again.
 - [x] AC3: A missing fixture, a path outside `.qa/fixtures/`, a device that refuses the copy (e.g. a release build), iOS, or a runner without file access makes the case BLOCKED with the reason; the case never runs without its files.
 - [x] AC4: The mobile guide documents the contract for a camera app's debug replay: the files folder, a launch extra that names the recording (`device.launch_extras`), and that the replay exists in debug builds only; the planner may use `device.files` for a mobile case.
+
+### REQ-EXEC-70 · Exploratory sessions of a mobile app
+
+- Status: implemented
+- Priority: should
+- Stage: later
+- Related: REQ-EXEC-06, REQ-EXEC-15, REQ-EXEC-25, REQ-EXEC-67, REQ-EXEC-68, REQ-EVD-03, REQ-ENV-06, INV-1, INV-2, INV-7, INV-8, INV-10
+
+`qj explore` could only drive a browser or a command-line tool. A mobile app had to be explored by hand before its plan
+was written, which is where most defects of the first real app were found (`docs/dogfood/2026-12-23-kickolo-android.md`).
+
+**Acceptance criteria**
+
+- [x] AC1: `qj explore <TICKET> --mobile --goal "<text>"` explores the app of the project's `mobile` section on its first device, with the time box, step budget, checklist, journal, evidence and report of a browser session; the record names the platform, the device and the app. When the device or the app cannot be prepared, no session starts: exit code 2 with the reason.
+- [x] AC2: Looking at the screen lists the controls a person can use, each with a selector that finds exactly that control: its id or accessibility id, else one of its text lines, else its position; a control without any label is listed and marked as such, a text field with its hint.
+- [x] AC3: The explorer can tap, long press, type, press a key, swipe (the screen or an element), go back and, when `deep_link_scheme` is set, open a path of the app; every action is recorded with a screenshot taken after the screen had time to settle, and the session with a screen recording (up to 30 minutes) and the device log.
+- [x] AC4: The explorer logs in on the app's own screens without knowing a password: it names an account alias and a field, QAJitsu types the value. The field is blacked out in screenshots; while a typed password is readable on the screen no screenshot is kept, and a session where that happened keeps no screen recording.
+- [x] AC5: The session stays in the app: when another app is in front (the app closed, crashed or opened something else), QAJitsu brings the app back before anything else happens and the action says so; the system's permission dialogs may be answered.
+- [x] AC6: An app built from the analysed branch needs `--build`; `--headed` shows the emulator; `--mobile` cannot be combined with `--cli`, and `--build` needs `--mobile`.
+- [x] AC7: An observation of a mobile session promoted to a plan case becomes a mobile case.

@@ -337,7 +337,7 @@ warning and in the journal, and fetching continues without it.
 
 - `--pr <url>`: use this GitHub pull request (repeatable)
 - `--mr <url>`: use this GitLab merge request (repeatable)
-- `--ref <[repo=]ref>`: use this branch, tag or SHA (repeatable)
+- `--ref <[repo=]ref>`: use this branch, tag or SHA, or `@working-tree` for the uncommitted code of a local repository (repeatable)
 
 Exit codes: `0` fetched, `3` configuration, access or ticket errors.
 
@@ -701,14 +701,18 @@ shows each action, rejected answer and observation as it happens.
   started for this run when it answers, else `environments.default`); an `env up` environment listens on 127.0.0.1 and
   needs no allowlist entry for its random port
 - `--time-box <minutes>`: stop after this many minutes (default 10), enforced by code
-- `--max-steps <n>`: stop after this many browser actions (default 40), enforced by code
+- `--max-steps <n>`: stop after this many actions (default 40), enforced by code
 - `--cli <tool>`: explore a command-line tool instead of the application (REQ-EXEC-24, see below)
-- `--headed`: show the browser, to watch the agent explore live (needs a display)
-- `--slow-mo <ms>`: wait this many milliseconds before every browser action, to follow it
+- `--mobile`: explore the app of the project's `mobile` section on its first device instead of a browser
+  (REQ-EXEC-70, see [mobile testing](../guides/mobile.md#exploring-the-app-req-exec-70))
+- `--build`: with `--mobile`, the app may be built from the analysed branch (it runs the branch's code)
+- `--headed`: show the browser or the emulator, to watch the agent explore live (needs a display)
+- `--slow-mo <ms>`: wait this many milliseconds before every action, to follow it
 - `--check <item>`: one item of the goal's checklist (repeatable, up to 30); without it the explorer splits the goal
   into its own checklist, which the report marks as written by the explorer
 
-Exit codes: `0` the session ran (whatever it observed), `2` the environment is not healthy, `3` errors.
+Exit codes: `0` the session ran (whatever it observed), `2` the environment is not healthy or, with `--mobile`, the
+device or app could not be prepared, `3` errors.
 
 The explorer's answer is checked by code, not trusted (REQ-EXEC-15/AC8, REQ-EXEC-25). It must act before it answers;
 it reports every checklist item, in order, as done with the actions that did it or as not done with the reason;

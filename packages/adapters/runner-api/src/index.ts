@@ -4,6 +4,7 @@
  *
  * @packageDocumentation
  */
+export { paintMasks } from "./annotate.js";
 export { executeAttempt, type AttemptInput } from "./attempt.js";
 export {
   createSandboxExecutor,

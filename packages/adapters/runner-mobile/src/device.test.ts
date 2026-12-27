@@ -78,6 +78,87 @@ describe("Appium device driver (REQ-EXEC-06, REQ-EVD-03)", () => {
     expect(sourceTexts(SOURCE)).toBe("Cart: 1 item\ncart-count\nCheckout\ncheckout\nA & B");
   });
 
+  it("REQ-EXEC-70/AC5: another app in front is left for the app under test; permission dialogs stay, and an app that does not come back is an error", async () => {
+    const open = async (fronts: (string | undefined)[], platform: "android" | "ios" = "android") => {
+      const { client } = fakeClient();
+      const activated: unknown[] = [];
+      const factory = createAppiumDeviceFactory({
+        platform,
+        connect: () =>
+          Promise.resolve({
+            ...client,
+            execute: (script: string, args?: unknown) => {
+              if (script === "mobile: activateApp") return Promise.resolve(activated.push(args));
+              const id = fronts.length > 1 ? fronts.shift() : fronts[0];
+              return id === undefined
+                ? Promise.reject(new Error("unknown command"))
+                : Promise.resolve(platform === "android" ? id : { bundleId: id });
+            },
+          }),
+        capabilities: {},
+        appId: "dev.shop",
+        pollMs: 0,
+      });
+      return { driver: await factory(input).driver(), activated };
+    };
+    const inApp = await open(["dev.shop"]);
+    expect(await inApp.driver.keepInApp?.()).toBeUndefined();
+    const dialog = await open(["com.google.android.permissioncontroller"]);
+    expect(await dialog.driver.keepInApp?.()).toBeUndefined();
+    expect([...inApp.activated, ...dialog.activated]).toEqual([]);
+    const left = await open(["com.android.launcher3", "com.android.launcher3", "dev.shop"]);
+    expect(await left.driver.keepInApp?.()).toBe("com.android.launcher3");
+    expect(left.activated).toEqual([{ appId: "dev.shop" }]);
+    const ios = await open(["com.apple.springboard", "dev.shop"], "ios");
+    expect(await ios.driver.keepInApp?.()).toBe("com.apple.springboard");
+    expect(ios.activated).toEqual([{ bundleId: "dev.shop" }]);
+    // A device that cannot say what is in front: the app is brought up, to be sure.
+    const unknown = await open([undefined]);
+    expect(await unknown.driver.keepInApp?.()).toBeUndefined();
+    expect(unknown.activated).toHaveLength(1);
+    const stuck = await open(["com.other"]);
+    await expect(stuck.driver.keepInApp?.()).rejects.toThrow(
+      "com.other is in front and dev.shop could not be brought back",
+    );
+  });
+
+  it("REQ-EXEC-70/AC2+AC3: the driver lists the screen's controls and records longer than Appium's 3 minutes when asked", async () => {
+    const { client } = fakeClient();
+    const limits: unknown[] = [];
+    const driver = async (recordingLimitS?: number) =>
+      createAppiumDeviceFactory({
+        platform: "android",
+        connect: () =>
+          Promise.resolve({ ...client, startRecordingScreen: (o) => Promise.resolve(limits.push(o)) }),
+        capabilities: {},
+        recordingLimitS,
+      })(input).driver();
+    expect(await (await driver()).controls?.()).toEqual([
+      { selector: "testid:checkout", role: "Button", label: "Checkout / checkout" },
+    ]);
+    await driver(600);
+    await driver(7200);
+    expect(limits).toEqual([undefined, { timeLimit: "600" }, { timeLimit: "1800" }]);
+  });
+
+  it("REQ-EXEC-70/AC4 + REQ-EXEC-67/AC4: a password with XML characters is masked in the page source", async () => {
+    const { client } = fakeClient();
+    const session = createAppiumDeviceFactory({
+      platform: "android",
+      connect: () =>
+        Promise.resolve({
+          ...client,
+          getPageSource: () => Promise.resolve('<hierarchy><x text="p&amp;ss&lt;word"/></hierarchy>'),
+        }),
+      capabilities: {},
+      recording: "off",
+    })({ ...input, secrets: ["p&ss<word"] });
+    await session.driver();
+    const source = (await session.close(true)).find((i) => i.name === "page-source.xml");
+    expect(source?.content).toContain("<hierarchy>");
+    expect(source?.content).not.toContain("ss&lt;word");
+  });
+
   it("REQ-EXEC-22/AC11 + REQ-EXEC-22/AC12: a name no element has is not visible, and its text is an error, never an empty text", async () => {
     const { client } = fakeClient();
     const missing = {

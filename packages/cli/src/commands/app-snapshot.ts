@@ -16,10 +16,10 @@ import {
   type UiScreen,
 } from "@qajitsu/core";
 import type { CommandExec } from "@qajitsu/adapter-env-compose";
-import type { CodeHost } from "@qajitsu/core";
-import { buildAdapters, type RuntimePorts } from "../adapters.js";
+import type { RuntimePorts } from "../adapters.js";
 import { acquireEnvLock, prepareBuild, removeEnvFiles, type PreparedBuild } from "./build-env.js";
 import type { RunSession } from "../session.js";
+import { codeHostsOf } from "./code-hosts.js";
 import type { CommandIO } from "./fetch.js";
 import { accountLogin } from "./lanes.js";
 import { prepareMobile, type PreparedMobile } from "./mobile.js";
@@ -210,27 +210,6 @@ export async function planSnapshot(
     await releaseEnv();
   }
 }
-
-/** The code hosts of the project, for an app built by CI (REQ-ENV-06/AC1). */
-const codeHostsOf = async (
-  session: RunSession,
-  ports: RuntimePorts,
-): Promise<Readonly<Record<string, CodeHost>>> =>
-  (
-    await buildAdapters(
-      session.project,
-      {
-        fetch: ports.fetch,
-        logger: session.logger,
-        now: ports.now,
-        resolveSecret: (r) => session.resolveSecret(r),
-        registerSecret: (v) => {
-          session.masker.register(v);
-        },
-      },
-      ports,
-    )
-  ).codeHosts;
 
 /** Records the environment's pages and the app's first screen into `ui/snapshot.json` (REQ-EXEC-22/AC7+AC9). */
 async function recordForPlanner(

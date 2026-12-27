@@ -887,7 +887,12 @@ export function createProgram(version: string, io: ProgramIO): Command {
     .argument("<ticket>", "Jira key, e.g. SHOP-482")
     .option("--pr <url>", "use this GitHub pull request (repeatable)", collect, [])
     .option("--mr <url>", "use this GitLab merge request (repeatable)", collect, [])
-    .option("--ref <[repo=]ref>", "use this branch, tag or SHA (repeatable)", collect, [])
+    .option(
+      "--ref <[repo=]ref>",
+      "use this branch, tag or SHA, or @working-tree for uncommitted local code (repeatable)",
+      collect,
+      [],
+    )
     .action((ticket: string, options: { pr: string[]; mr: string[]; ref: string[] }) =>
       withPorts((ports) => runFetch(ticket, options, commandIO, ports))(),
     );
@@ -1046,7 +1051,12 @@ export function createProgram(version: string, io: ProgramIO): Command {
     .argument("<ticket>", "Jira key, e.g. SHOP-482")
     .option("--pr <url>", "use this GitHub pull request (repeatable)", collect, [])
     .option("--mr <url>", "use this GitLab merge request (repeatable)", collect, [])
-    .option("--ref <[repo=]ref>", "use this branch, tag or SHA (repeatable)", collect, [])
+    .option(
+      "--ref <[repo=]ref>",
+      "use this branch, tag or SHA, or @working-tree for uncommitted local code (repeatable)",
+      collect,
+      [],
+    )
     .option(
       "--env <profile|url>",
       "environment profile from .qa/envs or a URL (default: environments.default)",
@@ -1092,13 +1102,18 @@ export function createProgram(version: string, io: ProgramIO): Command {
       "environment profile from .qa/envs or a URL (default: the one qj env up started for this run, else environments.default)",
     )
     .option("--time-box <minutes>", "stop after this many minutes (default 10)")
-    .option("--max-steps <n>", "stop after this many browser actions (default 40)")
-    .option("--headed", "show the browser while the agent explores")
+    .option("--max-steps <n>", "stop after this many actions (default 40)")
+    .option("--headed", "show the browser or the emulator while the agent explores")
+    .option("--mobile", "explore the app of the project's mobile section on its first device")
+    .option(
+      "--build",
+      "with --mobile: the app may be built from the analysed branch (runs the branch's code)",
+    )
     .option(
       "--cli <tool>",
       "explore this command-line tool of explore.cli in a sandbox instead of the application",
     )
-    .option("--slow-mo <ms>", "wait this many ms before every browser action, to follow it")
+    .option("--slow-mo <ms>", "wait this many ms before every action, to follow it")
     .option(
       "--check <item>",
       "one item of the goal's checklist; every item ends up done with its actions or not done with the reason (repeatable)",
@@ -1118,6 +1133,8 @@ export function createProgram(version: string, io: ProgramIO): Command {
           headed?: boolean;
           slowMo?: string;
           cli?: string;
+          mobile?: boolean;
+          build?: boolean;
         },
       ) => withPorts((ports) => runExplore(ticket, options, commandIO, ports))(),
     );
