@@ -39,6 +39,7 @@ import { runBaselineAccept } from "./commands/baseline.js";
 import { runRelease, type ReleaseOptions } from "./commands/release.js";
 import { runWatch } from "./commands/watch.js";
 import { runRegression, type RegressionOptions } from "./commands/regression.js";
+import { runRetest, type RetestOptions } from "./commands/retest.js";
 import { runProjectExport, runProjectImport } from "./commands/project-profile.js";
 import {
   runKnowledgeAdd,
@@ -1829,6 +1830,20 @@ export function createProgram(version: string, io: ProgramIO): Command {
     .option("--yes", "publish without asking")
     .action((options: RegressionOptions) =>
       withPorts((ports) => runRegression({ ...options, user: io.user }, commandIO, ports))(),
+    );
+
+  program
+    .command("retest")
+    .description(
+      "Run every case that FAILED again on the version installed or deployed now: fixed, still failing or returned (no models)",
+    )
+    .option("--tickets <keys>", "only the failures of these tickets, e.g. SHOP-482,SHOP-490")
+    .option(
+      "--env <profile|url>",
+      "environment profile from .qa/envs or a URL (default: environments.default)",
+    )
+    .action((options: RetestOptions) =>
+      withPorts((ports) => runRetest({ ...options, user: io.user }, commandIO, ports))(),
     );
 
   program

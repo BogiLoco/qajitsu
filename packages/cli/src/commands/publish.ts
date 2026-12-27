@@ -227,6 +227,13 @@ export async function runPublish(
         `Run ${ws.runId} is a benchmark run and is never published.`,
         {},
       );
+    // REQ-VER-25/AC6: a retest has only the ticket's failed cases; published, it would read as the ticket's result.
+    if (ws.record.data["retest"] !== undefined)
+      throw new ConfigError(
+        "RETEST_NOT_PUBLISHABLE",
+        `Run ${ws.runId} is a retest of some cases and is not published as the ticket's result; share its report instead.`,
+        {},
+      );
     // REQ-VER-06/AC4: a queued audit is collected first; while its batch is unanswered nothing is published.
     if ((await collectAndReport(session, io, ports.now)) === "pending") {
       io.write(

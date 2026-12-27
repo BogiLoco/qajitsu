@@ -373,3 +373,23 @@ For a new project, a QA lead can read the generated tests before they run until 
 - [x] AC3: A spec sent back goes to the author once with the reason, then the case is BLOCKED; an unreviewed spec never runs.
 - [x] AC4: Each decision is recorded with the reviewer, the spec's SHA-256 and the time, in the run record and the journal; the report shows which specs a person reviewed.
 - [x] AC5: The review can only stop a spec; it never sets or changes a status.
+
+### REQ-VER-25 · Retest of known failures on a new version
+
+- Status: implemented
+- Priority: should
+- Stage: later
+- Related: REQ-VER-11, REQ-EXEC-17, REQ-PUB-07, REQ-PUB-09, REQ-ENV-02, REQ-EXEC-23, INV-1, INV-3, INV-4, INV-6
+
+A new version arrives with "the bugs are fixed". Each bug was a FAILED case of some ticket's run; retesting them by hand
+means finding every run, and a changed test could hide a bug that is still there. REQ-VER-11 checks one fix by building
+both versions; this checks a whole list against whatever version is installed or deployed now.
+
+**Acceptance criteria**
+
+- [x] AC1: `qj retest [--tickets <KEY>,...] [--env <profile>]` runs again every case that FAILED in the latest full run of each ticket of the project, with the same approved steps and expected values and byte for byte the spec that failed; no agent or model takes part.
+- [x] AC2: A case whose failing spec cannot be proven from the run's records, or a run whose gates fail, is reported with the reason and never counts as fixed.
+- [x] AC3: Code computes the outcome of each case from the runner's statuses: FIXED (failed before, passes now), STILL FAILING, RETURNED (passed in an earlier retest, fails now) or NOT VERIFIED with the reason for anything else; a case that passes on the same version it failed on is NOT VERIFIED.
+- [x] AC4: The report (`retest.md`, `report.html`) lists each case with its bug keys, its status on every version it was tested on, and the outcome; versions come from the app file and the environment, and an unknown version is said to be unknown.
+- [x] AC5: The exit code is 0 when every case is fixed or no case had failed, 1 when a case fails, 2 when something could not be verified, 3 on errors.
+- [x] AC6: A retest covers only the failed cases, so it never stands for the ticket: it does not become the ticket's latest run, cannot be published as the ticket's result, and `qj release` ignores it, as it ignores runs of regression packs and the "before" run of a fix check.

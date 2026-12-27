@@ -60,3 +60,15 @@ export const RegressionRunSchema = z.object({
   /** Cases whose spec or expectations failed the hash check, with the reason; they are BLOCKED. */
   blocked: z.record(z.string(), z.string()).default({}),
 });
+
+/** `data.retest` of a run made by `qj retest` (REQ-VER-25): the run whose failures it repeats. */
+export const RetestRunSchema = z.object({ of: z.string() });
+
+/**
+ * Whether a run covers only a part of its ticket, or an old version of it, so it never stands for the ticket
+ * (REQ-VER-25/AC6): a retest, a regression pack, the "before" run of a fix check, or a benchmark.
+ *
+ * @param data - `data` of the run's record.
+ */
+export const isPartialRun = (data: Readonly<Record<string, unknown>>): boolean =>
+  ["retest", "regression", "fixCheckOf", "bench"].some((k) => data[k] !== undefined);

@@ -36,6 +36,7 @@ import { loadProject, type LoadedProject } from "../project.js";
 import { openSession, registerConfiguredSecrets, type ModelPorts } from "../session.js";
 import { z } from "zod";
 import type { CommandIO } from "./fetch.js";
+import { isPartialRun } from "./pack.js";
 import { computeVerdict } from "./verdict.js";
 
 /** `<exports>/releases/<name>.tickets.json` (REQ-WEB-11/AC4): the tickets `qj release` found for a release. */
@@ -109,6 +110,8 @@ async function ticketRow(
       continue;
     }
     if (session.ws.record.data["closed"] !== undefined) continue;
+    // REQ-VER-25/AC6: a run of some cases, or of an old version, says nothing about the whole ticket.
+    if (isPartialRun(session.ws.record.data)) continue;
     try {
       const v = await computeVerdict(session, ports.now);
       const counts: Record<string, number> = {};

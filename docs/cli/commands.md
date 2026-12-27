@@ -637,6 +637,37 @@ listed and never count as passed.
 Exit codes: `0` every case passed, `1` at least one regression (FAILED), `2` otherwise (BLOCKED, NOT_RUN, a pack that
 could not run, no packs found, or publishing not confirmed), `3` errors.
 
+### `qajitsu retest`
+
+Runs every case that FAILED in the latest full run of each ticket again on the version deployed or installed now
+(REQ-VER-25), without any agent or model. The approved steps and expected values are the same, and the spec is byte for
+byte the one that failed: its hash is checked against the run's journal, and a case whose spec cannot be proven is
+BLOCKED. Each ticket gets a run with only its failed cases; the ticket's latest run stays the full one, `qj publish`
+refuses the retest and `qj release` ignores it.
+
+Code decides the outcome of each case:
+
+| Outcome       | Meaning                                                                                                |
+| ------------- | ------------------------------------------------------------------------------------------------------ |
+| FIXED         | Failed before, passes now, and not on the version it failed on; an unknown version is noted            |
+| STILL FAILING | Fails again                                                                                            |
+| RETURNED      | Passed in an earlier retest of the same run, fails now                                                 |
+| NOT VERIFIED  | Anything else, with the reason: BLOCKED, FLAKY, NEEDS_REVIEW, or it passes on the version it failed on |
+
+The report goes to `exports/retest/<time>/` (`retest.md`, `report.html`) and lists each case with its bug keys and its
+status on every version it was tested on. The version comes from the app file (SHA-256 and version) and from the
+environment's version check; when neither is known the report says so.
+
+- `--tickets <keys>`: only these tickets, e.g. `SHOP-482,SHOP-490` (default: every ticket of the project)
+- `--env <profile|url>`: environment profile from `.qa/envs` or a URL (default: `environments.default`)
+
+Limits: a mobile app that has to be built or downloaded for a change needs a run with fetched changes, so configure the
+new app as a file for a retest, otherwise its cases are BLOCKED. Findings of `qj explore` are retested once they are
+cases of a run.
+
+Exit codes: `0` every case fixed, or no case had failed, `1` a case fails, `2` something could not be verified, `3`
+errors.
+
 ### `qajitsu release <name>`
 
 Release readiness over every ticket of a fix version or sprint (REQ-PUB-09). The tickets come from the ticket
