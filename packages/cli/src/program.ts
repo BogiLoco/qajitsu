@@ -886,7 +886,12 @@ export function createProgram(version: string, io: ProgramIO): Command {
     .argument("<ticket>", "Jira key, e.g. SHOP-482")
     .option("--pr <url>", "use this GitHub pull request (repeatable)", collect, [])
     .option("--mr <url>", "use this GitLab merge request (repeatable)", collect, [])
-    .option("--ref <[repo=]ref>", "use this branch, tag or SHA (repeatable)", collect, [])
+    .option(
+      "--ref <[repo=]ref>",
+      "use this branch, tag or SHA, or @working-tree for uncommitted local code (repeatable)",
+      collect,
+      [],
+    )
     .action((ticket: string, options: { pr: string[]; mr: string[]; ref: string[] }) =>
       withPorts((ports) => runFetch(ticket, options, commandIO, ports))(),
     );
@@ -1045,7 +1050,12 @@ export function createProgram(version: string, io: ProgramIO): Command {
     .argument("<ticket>", "Jira key, e.g. SHOP-482")
     .option("--pr <url>", "use this GitHub pull request (repeatable)", collect, [])
     .option("--mr <url>", "use this GitLab merge request (repeatable)", collect, [])
-    .option("--ref <[repo=]ref>", "use this branch, tag or SHA (repeatable)", collect, [])
+    .option(
+      "--ref <[repo=]ref>",
+      "use this branch, tag or SHA, or @working-tree for uncommitted local code (repeatable)",
+      collect,
+      [],
+    )
     .option(
       "--env <profile|url>",
       "environment profile from .qa/envs or a URL (default: environments.default)",

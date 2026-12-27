@@ -174,6 +174,20 @@ export async function runFetch(
       io.write(
         `  ${repoAlias}: ${change.kind} ${change.id} @ ${change.headSha.slice(0, 12)}${access === "metadata" ? " (description and file names only, no code)" : ""}\n`,
       );
+      // REQ-CTX-22: which local code the run holds, and what it does not. A bare repository has no working tree.
+      if (change.id === "working-tree") io.write(`    ${change.title ?? ""}\n`);
+      else {
+        const files = (await codeHosts[change.host]?.uncommittedFiles?.(change.repo).catch(() => 0)) ?? 0;
+        if (files > 0) {
+          events.emit("fetch", { kind: "system", name: "orchestrator" }, "repo.uncommitted", {
+            repo: repoAlias,
+            files,
+          });
+          io.write(
+            `    Warning: ${String(files)} uncommitted file${files === 1 ? "" : "s"} of ${repoAlias} ${files === 1 ? "is" : "are"} not part of this run; to test them: qj fetch ${key.data} --ref ${repoAlias}=@working-tree\n`,
+          );
+        }
+      }
     }
     // REQ-CTX-08: existing manual test cases, an extra untrusted planner source.
     await importTestCases({ ws, sources: testCaseSources, events, masker, io, now: ports.now });

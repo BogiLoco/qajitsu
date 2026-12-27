@@ -37,3 +37,18 @@ pnpm build
 node examples/demo-shop/scripts/setup-demo-repo.mjs   # creates ~/.qa-demo/git/demo-org/demo-shop
 cd examples/demo-shop && node ../../packages/cli/dist/bin.js fetch DEMO-1
 ```
+
+## Testing uncommitted code
+
+`qj fetch <TICKET> --ref <repo>=@working-tree` tests a repository of a `local` code host as it is on disk
+(REQ-CTX-22). Changed, deleted and new files that git does not ignore are frozen into one commit on top of `HEAD`.
+The run records its SHA like any other, and edits made later do not change the run; fetch again to test them.
+
+- `HEAD`, the branches, the index and the files of the repository stay as they are. Git gets one commit and the ref
+  `refs/qajitsu/working-tree/<sha>` that keeps it. `git push` does not send it; `git push --mirror` would. Delete a
+  snapshot you no longer need with `git update-ref -d refs/qajitsu/working-tree/<sha>`.
+- `.env` files (not `.env.example`), private keys, key stores, `key.properties`, `.npmrc` and similar files are not
+  taken from the working tree. The output names them. Other files are taken as they are, so keep secrets out of them.
+- Uncommitted changes inside git submodules are not included.
+
+A fetch of a branch, tag or SHA warns when the local repository has uncommitted files, because they are not tested.

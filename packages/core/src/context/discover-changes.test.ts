@@ -190,6 +190,25 @@ describe("discoverChanges (REQ-CTX-03)", () => {
     });
   });
 
+  it("REQ-CTX-22/AC1: @working-tree is refused on a remote code host, with the reason", async () => {
+    const codeHosts = {
+      github: fakeHost("github", "https://github.com"),
+      gitlab: fakeHost("gitlab", "https://gitlab.example.com"),
+    };
+    await expect(
+      discoverChanges({
+        ticket: ticket(),
+        config,
+        codeHosts,
+        overrides: { refs: ["web=@working-tree"] },
+        logger,
+      }),
+    ).rejects.toMatchObject({
+      code: "CHANGE_OVERRIDE_INVALID",
+      message: expect.stringContaining("'web' is on github") as string,
+    });
+  });
+
   it("REQ-CTX-03/AC5: nothing found stops with a clear message and never uses the default branch", async () => {
     const codeHosts = {
       github: fakeHost("github", "https://github.com"),

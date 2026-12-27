@@ -337,7 +337,7 @@ warning and in the journal, and fetching continues without it.
 
 - `--pr <url>`: use this GitHub pull request (repeatable)
 - `--mr <url>`: use this GitLab merge request (repeatable)
-- `--ref <[repo=]ref>`: use this branch, tag or SHA (repeatable)
+- `--ref <[repo=]ref>`: use this branch, tag or SHA, or `@working-tree` for the uncommitted code of a local repository (repeatable)
 
 Exit codes: `0` fetched, `3` configuration, access or ticket errors.
 
