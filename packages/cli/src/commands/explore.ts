@@ -4,7 +4,8 @@ import { lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises
 import { runUsage, saveRunUsage } from "../run-usage.js";
 import { createLocalEvidenceStore } from "@qajitsu/adapter-evidence-local";
 import { createRemoteEnvProvider, loginAccounts } from "@qajitsu/adapter-env-remote";
-import { paintMasks, type BrowserFactory } from "@qajitsu/adapter-runner-api";
+import type * as RunnerApiPlugin from "@qajitsu/adapter-runner-api";
+import type { BrowserFactory } from "@qajitsu/adapter-runner-api";
 import type * as RunnerWebPlugin from "@qajitsu/adapter-runner-web";
 import { lazyBrowserLogin } from "../plugins/lazy.js";
 import { sessionPlugins } from "./plugin.js";
@@ -359,7 +360,7 @@ export async function runExplore(
           registerSecret: (v) => {
             masker.register(v);
           },
-          paintMasks,
+          paintMasks: (await sessionPlugins(session).load<typeof RunnerApiPlugin>("runner-api")).paintMasks,
           settle: () => wait(SETTLE_MS),
           ...(slowMoMs ? { slow: () => wait(slowMoMs) } : {}),
           deepLinkBase: device.deepLinkBase,
