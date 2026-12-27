@@ -132,6 +132,13 @@ export async function discoverChanges(options: {
         );
       }
       const [repoAlias, repo] = target;
+      // REQ-CTX-22/AC1: only a repository on this machine has a working tree.
+      if (ref === "@working-tree" && hostOf(repo.host).type !== "local")
+        throw new ConfigError(
+          "CHANGE_OVERRIDE_INVALID",
+          `@working-tree needs a repository on this machine; '${repoAlias}' is on ${hostOf(repo.host).type}. Push the change and use its branch, or add a code host of type local.`,
+          { ref: spec },
+        );
       const kind = /^[0-9a-f]{40}$/.test(ref) ? "sha" : "branch";
       found.push({
         repoAlias,

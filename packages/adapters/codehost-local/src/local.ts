@@ -10,6 +10,7 @@ import {
   type GitExec,
   type TicketKey,
 } from "@qajitsu/core";
+import { WORKING_TREE, countUncommitted, freezeWorkingTree } from "./working-tree.js";
 
 const REPO = /^[\w.-]+(?:\/[\w.-]+)+$/;
 const SHA = /^[0-9a-f]{40}$/;
@@ -17,6 +18,7 @@ const SHA = /^[0-9a-f]{40}$/;
 /**
  * CodeHost over git repositories in a directory: `<root>/<repo path>` (bare or working repos).
  * Discovery matches the ticket key in branch names; there are no PRs, MRs or review comments.
+ * The ref `@working-tree` freezes uncommitted code into a commit (REQ-CTX-22).
  * Used by the demo-shop and e2e tests so `qj fetch` runs without accounts (REQ-NFR-04).
  *
  * @param config - Host alias and absolute root directory.
@@ -34,9 +36,13 @@ export function createLocalCodeHost(
     }
     return join(config.root, repo);
   };
-  const git = async (repo: string, args: readonly string[]): Promise<string> => {
+  const git = async (
+    repo: string,
+    args: readonly string[],
+    env?: Readonly<Record<string, string>>,
+  ): Promise<string> => {
     try {
-      return (await exec(["-C", dirOf(repo), ...args])).stdout;
+      return (await exec(["-C", dirOf(repo), ...args], env ? { env } : {})).stdout;
     } catch (error) {
       if (error instanceof AdapterError) throw error;
       throw new AdapterError("LOCAL_GIT_FAILED", `git ${args[0] ?? ""} failed in ${repo}.`, { repo });
@@ -88,6 +94,23 @@ export function createLocalCodeHost(
           ...locator,
         });
       }
+      if (locator.id === WORKING_TREE) {
+        const branch = await defaultBranch(locator.repo);
+        const frozen = await freezeWorkingTree((args, env) => git(locator.repo, args, env));
+        const leftOut =
+          frozen.leftOut.length > 0
+            ? `; left out because they may hold secrets: ${frozen.leftOut.join(", ")}`
+            : "";
+        return {
+          host: config.alias,
+          repo: locator.repo,
+          kind: "sha",
+          id: WORKING_TREE.slice(1),
+          title: `uncommitted working tree on ${branch} at ${frozen.head.slice(0, 12)}, ${String(frozen.files)} changed files${leftOut}`,
+          targetBranch: branch,
+          headSha: frozen.sha,
+        };
+      }
       const sha = (
         await git(locator.repo, ["rev-parse", "--verify", "--end-of-options", `${locator.id}^{commit}`])
       ).trim();
@@ -101,6 +124,7 @@ export function createLocalCodeHost(
         headSha: sha,
       };
     },
+    uncommittedFiles: (repo: string) => countUncommitted((args, env) => git(repo, args, env)),
     async getDiff(change: ChangeRef): Promise<string> {
       const base = change.targetBranch ?? (await defaultBranch(change.repo));
       return git(change.repo, ["diff", "--end-of-options", `${base}...${change.headSha}`]);

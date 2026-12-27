@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TicketKeySchema, createGitExec } from "@qajitsu/core";
@@ -73,6 +73,95 @@ describe("local code host (REQ-NFR-04)", () => {
     ).rejects.toMatchObject({ code: "LOCAL_GIT_FAILED" });
     await expect(host.findChangesForTicket(key, ["../x"])).rejects.toMatchObject({
       code: "LOCAL_REPO_INVALID",
+    });
+  });
+
+  describe("working tree (REQ-CTX-22)", () => {
+    const at = { repo: "demo-org/demo-shop", kind: "branch", id: "@working-tree" } as const;
+    const git = async (...args: string[]) => (await exec(["-C", repo, ...args])).stdout;
+    const files = async (sha: string) => (await git("ls-tree", "-r", "--name-only", sha)).trim().split("\n");
+    const snapshot = () => createLocalCodeHost({ alias: "local", root }, exec).resolveChange(at);
+
+    it("REQ-CTX-22/AC1: freezes changed, deleted and new files, without ignored ones", async () => {
+      await writeFile(join(repo, "gone.txt"), "x\n");
+      await writeFile(join(repo, ".gitignore"), "build/\n");
+      await git("add", ".");
+      await git("-c", "user.name=qa", "-c", "user.email=qa@example.com", "commit", "-qm", "more");
+      const head = (await git("rev-parse", "HEAD")).trim();
+      await rm(join(repo, "gone.txt"));
+      await writeFile(join(repo, "a.txt"), "edited\n");
+      await writeFile(join(repo, "nowy plik ż.txt"), "new\n");
+      await mkdir(join(repo, "build"));
+      await writeFile(join(repo, "build", "out.txt"), "ignored\n");
+      const change = await snapshot();
+      expect(change).toMatchObject({ kind: "sha", id: "working-tree", targetBranch: "main" });
+      expect((await git("rev-parse", `${change.headSha}^`)).trim()).toBe(head);
+      expect(await git("show", `${change.headSha}:a.txt`)).toBe("edited\n");
+      expect(await git("ls-tree", "-rz", "--name-only", change.headSha)).toBe(
+        [".gitignore", "a.txt", "nowy plik ż.txt", ""].join("\0"),
+      );
+      const host = createLocalCodeHost({ alias: "local", root }, exec);
+      expect(await host.getDiff(change)).toContain("+edited");
+      await writeFile(join(repo, "a.txt"), "later\n");
+      expect(await git("show", `${change.headSha}:a.txt`)).toBe("edited\n");
+      expect((await snapshot()).headSha).not.toBe(change.headSha);
+    });
+
+    it("REQ-CTX-22/AC2: leaves HEAD, branches, index and files alone", async () => {
+      await writeFile(join(repo, "staged.txt"), "s\n");
+      await git("add", "staged.txt");
+      await writeFile(join(repo, "a.txt"), "edited\n");
+      const state = async () => [
+        await git("rev-parse", "HEAD"),
+        await git("for-each-ref", "refs/heads"),
+        await git("status", "--porcelain"),
+        await git("ls-files", "--stage"),
+        await readFile(join(repo, "a.txt"), "utf8"),
+      ];
+      const before = await state();
+      const { headSha } = await snapshot();
+      expect(await state()).toEqual(before);
+      expect((await git("for-each-ref", "--format=%(refname) %(objectname)", "refs/qajitsu")).trim()).toBe(
+        `refs/qajitsu/working-tree/${headSha} ${headSha}`,
+      );
+    });
+
+    it("REQ-CTX-22/AC3: the same content gives the same SHA; a clean tree is HEAD", async () => {
+      expect((await snapshot()).headSha).toBe((await git("rev-parse", "HEAD")).trim());
+      expect(await git("for-each-ref", "refs/qajitsu")).toBe("");
+      await writeFile(join(repo, "a.txt"), "edited\n");
+      const first = await snapshot();
+      expect((await snapshot()).headSha).toBe(first.headSha);
+    });
+
+    it("REQ-CTX-22/AC4: secret files stay out, new or changed, and are named", async () => {
+      await writeFile(join(repo, ".env.local"), "TOKEN=old\n");
+      await git("add", "-f", ".env.local");
+      await git("-c", "user.name=qa", "-c", "user.email=qa@example.com", "commit", "-qm", "tracked env");
+      await writeFile(join(repo, ".env.local"), "TOKEN=new\n");
+      await mkdir(join(repo, "app"));
+      await writeFile(join(repo, "app", ".env"), "TOKEN=x\n");
+      await writeFile(join(repo, "app", ".env.example"), "TOKEN=\n");
+      await writeFile(join(repo, "app", "upload.jks"), "k\n");
+      await writeFile(join(repo, "app", "key.properties"), "k\n");
+      await writeFile(join(repo, "app", "main.ts"), "ok\n");
+      const change = await snapshot();
+      expect(await files(change.headSha)).toEqual([".env.local", "a.txt", "app/.env.example", "app/main.ts"]);
+      expect(await git("show", `${change.headSha}:.env.local`)).toBe("TOKEN=old\n");
+      expect(change.title).toContain("app/.env,");
+      expect(change.title).toContain(".env.local");
+      expect(change.title).toContain("app/upload.jks");
+      expect(change.title).toContain("app/key.properties");
+    });
+
+    it("REQ-CTX-22/AC5: counts uncommitted files", async () => {
+      const host = createLocalCodeHost({ alias: "local", root }, exec);
+      expect(await host.uncommittedFiles?.("demo-org/demo-shop")).toBe(0);
+      await writeFile(join(repo, "a.txt"), "edited\n");
+      await mkdir(join(repo, "new"));
+      await writeFile(join(repo, "new", "b.txt"), "1\n");
+      await writeFile(join(repo, "new", "c.txt"), "1\n");
+      expect(await host.uncommittedFiles?.("demo-org/demo-shop")).toBe(3);
     });
   });
 });

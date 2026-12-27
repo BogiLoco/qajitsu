@@ -81,6 +81,11 @@ export interface CodeHost {
   /** Unified diff of the change against its target branch (REQ-CTX-05). */
   getDiff(change: ChangeRef, signal?: AbortSignal): Promise<string>;
   getReviewComments(change: ChangeRef, signal?: AbortSignal): Promise<readonly ReviewComment[]>;
+  /**
+   * How many files of the repository differ from its last commit, for hosts that read a person's folder
+   * (REQ-CTX-22/AC5). Remote hosts leave it out.
+   */
+  uncommittedFiles?(repo: string): Promise<number>;
   /** Authenticated clone URL; never logged (REQ-CFG-06). */
   cloneUrl(repo: string): Promise<string>;
   /**

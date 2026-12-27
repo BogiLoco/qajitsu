@@ -165,6 +165,29 @@ describe("qajitsu fetch (stage 1 demo: REQ-CTX-01..04, REQ-WS-01, REQ-GEN-05)", 
     expect(result.out).toContain("shop: branch main");
   });
 
+  it("REQ-CTX-22/AC1+AC5: @working-tree checks out uncommitted code; other refs warn about it", async () => {
+    const repo = join(home, "git", "demo-org", "demo-shop");
+    await writeFile(join(repo, "cart.ts"), "export const v = 3;\n");
+    await writeFile(join(repo, "extra.ts"), "export const e = 1;\n");
+    const old = await run(["fetch", "DEMO-1", "--ref", "main"]);
+    expect(old.exitCode, old.err).toBe(0);
+    expect(old.out).toContain("2 uncommitted files of shop are not part of this run");
+    expect(old.out).toContain("--ref shop=@working-tree");
+
+    const result = await run(["fetch", "DEMO-1", "--ref", "shop=@working-tree"]);
+    expect(result.exitCode, result.err).toBe(0);
+    expect(result.out).not.toContain("not part of this run");
+    expect(result.out).toContain("uncommitted working tree on main");
+    const dir = /^Run \S+ for DEMO-1: (.+)$/m.exec(result.out)?.[1] ?? "";
+    expect(await readFile(join(dir, "repos", "shop", "cart.ts"), "utf8")).toContain("v = 3");
+    expect(await readFile(join(dir, "repos", "shop", "extra.ts"), "utf8")).toContain("e = 1");
+    const record = JSON.parse(await readFile(join(dir, "run.json"), "utf8")) as {
+      repos: Record<string, { sha: string; change: string }>;
+    };
+    expect(record.repos["shop"]?.change).toBe("sha:working-tree");
+    expect(record.repos["shop"]?.sha).toMatch(/^[0-9a-f]{40}$/);
+  });
+
   it("REQ-CTX-01/AC3: rejects a malformed key with exit code 3 before anything happens", async () => {
     const result = await run(["--project", "demo", "fetch", "../../etc"]);
     expect(result.exitCode).toBe(3);

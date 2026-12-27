@@ -300,7 +300,8 @@ qj fetch SHOP-482
 **What it does:** downloads the ticket (summary, description, acceptance criteria, comments), finds the linked PRs/MRs
 (the ticket's development panel, ticket key in branch names or titles), stores their diffs and review comments, and checks
 out every repository **at the exact commit of the change** into the run folder. If nothing is linked, pass the
-change yourself: `--pr <GitHub URL>`, `--mr <GitLab URL>` or `--ref <repo>=<branch|tag|sha>`. A tests repository
+change yourself: `--pr <GitHub URL>`, `--mr <GitLab URL>` or `--ref <repo>=<branch|tag|sha>`. Code that is not committed yet is tested with
+`--ref <repo>=@working-tree` (local repositories): it is frozen into an exact version first. A tests repository
 (`role: tests`) is checked out too, so the planner sees what is already covered. With `test_cases:` configured it
 also imports the **existing manual test cases** linked to the ticket (Xray, Zephyr Scale, TestRail or a CSV/Excel
 file) into `imported/cases.json`; a source that cannot be reached is reported and fetching continues without it.
@@ -1010,6 +1011,7 @@ qj knowledge reindex                                 # after changing the embedd
 qj test SHOP-482 --env staging                       # fetch, plan, run, publish in one go
 qj fetch SHOP-482 --pr https://github.com/shop-org/backend/pull/12
 qj fetch SHOP-482 --ref backend=release/2.4          # a branch, tag or SHA instead of a linked PR/MR
+qj fetch SHOP-482 --ref backend=@working-tree        # uncommitted code of a local repository, frozen as a version
 qj plan SHOP-482 --depth smoke                       # plan with review; only high-risk cases
 qj plan SHOP-482 --revise "add a case for expired codes"
 qj approve SHOP-482 --version 2 --approver "Ana Kowalska"
