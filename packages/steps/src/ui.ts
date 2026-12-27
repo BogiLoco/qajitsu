@@ -44,6 +44,23 @@ export interface UiPageRef {
   readonly url: string;
 }
 
+/** A control of a native screen a person can use, for exploring (REQ-EXEC-70/AC2). */
+export interface UiControl {
+  /** Finds exactly this control. */
+  readonly selector: UiSelector;
+  /** The native class, e.g. `Button` or `EditText`. */
+  readonly role: string;
+  /** What the control or its content says; undefined when it has no label at all. */
+  readonly label?: string | undefined;
+  /** Hint of a text field. */
+  readonly hint?: string | undefined;
+  /** The field hides what is typed. */
+  readonly password?: boolean | undefined;
+  readonly scrollable?: boolean | undefined;
+  readonly disabled?: boolean | undefined;
+  readonly checked?: boolean | undefined;
+}
+
 /** Browser driven by the trusted parent (ADR-0004). Implemented by `runner-web` on Playwright. */
 export interface UiDriver {
   readonly goto: (url: string) => Promise<void>;
@@ -81,6 +98,14 @@ export interface UiDriver {
   readonly bounds?: (selector: UiSelector) => Promise<ScreenBox | undefined>;
   /** The elements on the page or screen now, for snapshots of the trusted parent (REQ-EXEC-22/AC1). */
   readonly elements?: () => Promise<readonly UiElementFact[]>;
+  /** The controls of a native screen, each with a selector that finds exactly it (REQ-EXEC-70/AC2). */
+  readonly controls?: () => Promise<readonly UiControl[]>;
+  /**
+   * Makes sure the app under test is in front (REQ-EXEC-70/AC5): another app is left and the app brought back.
+   *
+   * @returns The app that was in front instead, or undefined when nothing had to be done.
+   */
+  readonly keepInApp?: () => Promise<string | undefined>;
   // Web actions (REQ-EXEC-38..40, ADR-0013); a driver without one refuses the action.
   readonly pointer?: (selector: UiSelector, kind: "hover" | "dblclick" | "rightclick") => Promise<void>;
   readonly dragTo?: (source: UiSelector, target: UiSelector) => Promise<void>;

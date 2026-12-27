@@ -289,6 +289,11 @@ export async function prepareMobile(
     readonly headed?: boolean;
     /** Downloads of `source: url` apps (default: global fetch). */
     readonly fetch?: typeof globalThis.fetch;
+    /**
+     * One long session on the first device instead of cases (REQ-EXEC-70): always recorded, up to the recording limit,
+     * and kept open while nothing is asked of the device for this long.
+     */
+    readonly longSession?: { readonly recordingLimitS: number; readonly idleTimeoutS: number };
   } = { allowBuild: false },
 ): Promise<PreparedMobile> {
   const { project } = session;
@@ -297,6 +302,9 @@ export async function prepareMobile(
   // REQ-GEN-11/AC2: devices are driven through the mobile runner plugin.
   const runner = await sessionPlugins(session).load<typeof MobilePlugin>("runner-mobile");
   const { connectAppium, createAppiumDeviceFactory, startAndroidEmulator } = runner;
+  const long = options.longSession;
+  const recording = long ? "always" : mobile.recording;
+  const recordingLimitS = long?.recordingLimitS;
   const stops: (() => Promise<void>)[] = [];
   const stop = async (): Promise<void> => {
     for (const s of stops.reverse()) await s().catch(() => undefined);
@@ -314,12 +322,12 @@ export async function prepareMobile(
       if (!/^https?:\/\/[\w.-]+(:\d+)?(\/[\w./-]*)?$/.test(launchUrl))
         return { ok: false, reason: "the environment URL cannot be passed to the app launch safely" };
       const app = await resolveAppBinary(session, android.app, codeHosts, project.config, options.fetch);
-      if (mobile.devices > 1 && !android.emulator && !android.emulators)
+      if (!long && mobile.devices > 1 && !android.emulator && !android.emulators)
         return {
           ok: false,
           reason: "mobile.devices > 1 needs mobile.android.emulator (QAJitsu starts one emulator per device)",
         };
-      const list = mobileDevices(mobile);
+      const list = long ? mobileDevices(mobile).slice(0, 1) : mobileDevices(mobile);
       // Started one after another: each emulator picks a console port the ones before it do not use. A device that
       // does not start is reported with the reason; the others go on (REQ-EXEC-20/AC4).
       const started: { name: string; serial?: string }[] = [];
@@ -394,9 +402,10 @@ export async function prepareMobile(
                     ),
                   }
                 : {}),
-              "appium:newCommandTimeout": 120,
+              "appium:newCommandTimeout": Math.ceil(long?.idleTimeoutS ?? 120),
             },
-            recording: mobile.recording,
+            recording,
+            recordingLimitS,
             deepLinkScheme: android.deep_link_scheme,
             appId: android.app_id,
             actionTimeoutMs: mobile.action_timeout_ms,
@@ -431,15 +440,20 @@ export async function prepareMobile(
       farm.provider === "browserstack"
         ? "https://hub-cloud.browserstack.com/wd/hub"
         : "https://ondemand.us-west-1.saucelabs.com/wd/hub";
-    const devices = mobileDevices(mobile).filter((d) => d.kind === "farm");
+    const farmDevices = mobileDevices(mobile).filter((d) => d.kind === "farm");
+    const devices = long ? farmDevices.slice(0, 1) : farmDevices;
     const factory = (device: { device: string; osVersion: string }): BrowserFactory =>
       createAppiumDeviceFactory({
         platform: "ios",
         connect: (caps) => connectAppium(hub, caps, { user, key }),
-        capabilities: farmCapabilities(farm, ios.bundle_id, device),
+        capabilities: {
+          ...farmCapabilities(farm, ios.bundle_id, device),
+          ...(long ? { "appium:newCommandTimeout": Math.ceil(long.idleTimeoutS) } : {}),
+        },
         // The farm credentials are masked in device logs, page source and connection errors.
         secrets: [user, key],
-        recording: mobile.recording,
+        recording,
+        recordingLimitS,
         deepLinkScheme: ios.deep_link_scheme,
         appId: ios.bundle_id,
         actionTimeoutMs: mobile.action_timeout_ms,

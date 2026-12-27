@@ -80,7 +80,7 @@ export const AGENT_ROLES: readonly AgentRoleDefinition[] = [
   {
     role: "explorer",
     purpose:
-      "Explore the application or a command-line tool towards a session goal through actions the trusted parent performs and records; report observations, never statuses.",
+      "Explore the application (web or mobile) or a command-line tool towards a session goal through actions the trusted parent performs and records; report observations, never statuses.",
     tools: [
       "read_context",
       "search_context",
@@ -92,6 +92,11 @@ export const AGENT_ROLES: readonly AgentRoleDefinition[] = [
       "explore_press",
       "explore_back",
       "explore_login_as",
+      // REQ-EXEC-70: sessions of a mobile app.
+      "explore_tap",
+      "explore_long_press",
+      "explore_swipe",
+      "explore_fill_account",
       // REQ-EXEC-24: command-line sessions; the trusted parent runs every command in the sandbox.
       "cli_run",
       "cli_start",
@@ -104,7 +109,7 @@ export const AGENT_ROLES: readonly AgentRoleDefinition[] = [
       "record_observation",
     ],
     requires: { tools: true, structuredOutput: true, contextWindow: 64_000 },
-    requirements: ["REQ-EXEC-15", "REQ-EXEC-24"],
+    requirements: ["REQ-EXEC-15", "REQ-EXEC-24", "REQ-EXEC-70"],
   },
   {
     role: "triage",

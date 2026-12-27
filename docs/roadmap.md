@@ -383,6 +383,7 @@ the evidence bundle as pipeline artifacts.
 - [REQ-EXEC-67](requirements/execution.md#req-exec-67--browser-sessions-from-cookies-and-account-secrets-typed-by-the-runner) Browser sessions from cookies and account secrets typed by the runner (must, implemented, AC 5/5)
 - [REQ-EXEC-68](requirements/execution.md#req-exec-68--texts-of-flutter-and-other-cross-platform-apps-on-android) Texts of Flutter and other cross-platform apps on Android (must, in-progress, AC 3/4)
 - [REQ-EXEC-69](requirements/execution.md#req-exec-69--recorded-motion-and-other-files-on-the-device-before-a-mobile-case) Recorded motion and other files on the device before a mobile case (should, implemented, AC 4/4)
+- [REQ-EXEC-70](requirements/execution.md#req-exec-70--exploratory-sessions-of-a-mobile-app) Exploratory sessions of a mobile app (should, implemented, AC 7/7)
 - [REQ-VER-11](requirements/verification.md#req-ver-11--bug-fix-verification-fails-before-passes-after) Bug fix verification: fails before, passes after (should, implemented, AC 4/4)
 - [REQ-VER-12](requirements/verification.md#req-ver-12--failure-triage-hints) Failure triage hints (should, implemented, AC 4/4)
 - [REQ-VER-13](requirements/verification.md#req-ver-13--why-a-case-was-blocked) Why a case was BLOCKED (should, implemented, AC 3/3)
