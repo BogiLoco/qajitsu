@@ -1,6 +1,6 @@
 {
   "name": "@qajitsu/adapter-notify-webhook",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "QAJitsu notifier: core-written messages to Slack, Microsoft Teams or a webhook (REQ-PUB-12).",
   "license": "Apache-2.0",
   "repository": {

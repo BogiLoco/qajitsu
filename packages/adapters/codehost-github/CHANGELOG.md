@@ -1,5 +1,15 @@
 # @qajitsu/adapter-codehost-github
 
+## 0.6.0
+
+### Patch Changes
+
+- Updated dependencies [bca9c5f]
+- Updated dependencies [7264318]
+- Updated dependencies [199f95d]
+- Updated dependencies [6765aa2]
+  - @qajitsu/core@0.6.0
+
 ## 0.5.0
 
 ### Patch Changes

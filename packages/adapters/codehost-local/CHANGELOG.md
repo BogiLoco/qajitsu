@@ -1,5 +1,19 @@
 # @qajitsu/adapter-codehost-local
 
+## 0.6.0
+
+### Minor Changes
+
+- 6765aa2: `--ref <repo>=@working-tree` tests the uncommitted code of a local repository: it is frozen into a commit with its own SHA, without touching the person's branches, index or files, and files that usually hold secrets stay out. A fetch of another ref warns about uncommitted files (REQ-CTX-22).
+
+### Patch Changes
+
+- Updated dependencies [bca9c5f]
+- Updated dependencies [7264318]
+- Updated dependencies [199f95d]
+- Updated dependencies [6765aa2]
+  - @qajitsu/core@0.6.0
+
 ## 0.5.0
 
 ### Patch Changes

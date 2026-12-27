@@ -1,5 +1,23 @@
 # @qajitsu/verifier
 
+## 0.6.0
+
+### Minor Changes
+
+- 99365c0: Android apps built with Flutter (and other frameworks that show texts only in `content-desc`): `text:` finds the
+  whole description or one of its lines, the `text` property reads the description when the text is empty, and the
+  screen snapshot offers one `text:` selector per line instead of a merged label as a test id (REQ-EXEC-68).
+- d387f80: `qj retest [--tickets ...] [--env ...]` runs every case that FAILED again on the version installed or deployed now, unchanged and without models, and says per bug: fixed, still failing, returned or not verified (REQ-VER-25). `qj release` no longer takes a run of a regression pack, a retest or the "before" run of a fix check for the ticket's latest run.
+
+### Patch Changes
+
+- Updated dependencies [bca9c5f]
+- Updated dependencies [7264318]
+- Updated dependencies [199f95d]
+- Updated dependencies [6765aa2]
+  - @qajitsu/core@0.6.0
+  - @qajitsu/steps@0.6.0
+
 ## 0.5.0
 
 ### Patch Changes
