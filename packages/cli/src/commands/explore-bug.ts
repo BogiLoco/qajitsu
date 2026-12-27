@@ -6,6 +6,7 @@ import {
   maskCredentials,
   readTicketSnapshot,
   ExploreSessionSchema,
+  type ExploreSession,
 } from "@qajitsu/core";
 import { renderObservationReport } from "@qajitsu/report";
 import { createMasker } from "@qajitsu/steps";
@@ -37,6 +38,23 @@ interface ExploreBugRecord {
   readonly created: boolean;
   readonly at: string;
   readonly by: string;
+}
+
+/**
+ * How to replay an observation: where its session ran, for a mobile session the app and device (REQ-EXEC-70/AC1).
+ *
+ * @param record - The session.
+ */
+export function replayHint(
+  record: Pick<ExploreSession, "id" | "run" | "environment"> & {
+    readonly mobile?: ExploreSession["mobile"] | undefined;
+  },
+): string {
+  const m = record.mobile;
+  const where = m
+    ? `in ${m.app}${m.version === undefined ? "" : ` ${m.version}`} on ${m.device} (${m.platform === "ios" ? "iOS" : "Android"}), environment ${record.environment.baseUrl}`
+    : `on ${record.environment.baseUrl}`;
+  return `Replay the steps above ${where}; the session's report is explore/${record.id}/report.html in run ${record.run}.`;
 }
 
 /**
@@ -129,7 +147,7 @@ export async function runExploreBug(
         evidence: manifest
           .filter((e) => shots.has(e.path))
           .map((e) => ({ path: `explore/${record.id}/evidence/${e.path}`, sha256: e.sha256 })),
-        reproduce: `Replay the steps above on ${record.environment.baseUrl}; the session's report is explore/${record.id}/report.html in run ${ws.runId}.`,
+        reproduce: replayHint(record),
       },
       mask,
     );

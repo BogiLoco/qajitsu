@@ -50,6 +50,7 @@
     "@qajitsu/adapter-secrets-env": "workspace:*",
     "@qajitsu/agents": "workspace:*",
     "@qajitsu/core": "workspace:*",
+    "@qajitsu/guard": "workspace:*",
     "@qajitsu/models": "workspace:*",
     "@qajitsu/report": "workspace:*",
     "@qajitsu/steps": "workspace:*",

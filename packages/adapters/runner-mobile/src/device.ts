@@ -8,6 +8,7 @@ import {
   planGesture,
 } from "@qajitsu/steps";
 import { applyDeviceSetup, needsDeviceSetup, type CopiedFile } from "./device-setup.js";
+import { pageSourceControls } from "./controls.js";
 import { pageSourceElements } from "./page-source.js";
 
 /** The part of a WebdriverIO element the driver uses. */
@@ -40,7 +41,7 @@ export interface AppiumClient {
   /** W3C pointer actions, for touch gestures (REQ-EXEC-41). */
   performActions?(actions: readonly Record<string, unknown>[]): Promise<unknown>;
   releaseActions?(): Promise<unknown>;
-  startRecordingScreen(): Promise<unknown>;
+  startRecordingScreen(options?: { timeLimit: string }): Promise<unknown>;
   stopRecordingScreen(): Promise<string>;
   getLogs(type: string): Promise<unknown[]>;
   deleteSession(): Promise<unknown>;
@@ -55,11 +56,15 @@ export interface MobileRunnerOptions {
   readonly capabilities: Readonly<Record<string, unknown>>;
   /** Screen recording per case (REQ-EVD-03/AC2). */
   readonly recording?: "retain-on-failure" | "always" | "off";
+  /** Longest recording in seconds (default: Appium's 3 minutes; Android records at most 30), for long sessions. */
+  readonly recordingLimitS?: number | undefined;
   /** URL scheme of the app's deep links; `ui.goto("/cart")` opens `<scheme>://cart`. */
   readonly deepLinkScheme?: string | undefined;
   /** Android package or iOS bundle id, for deep links. */
   readonly appId?: string | undefined;
   readonly actionTimeoutMs?: number;
+  /** Wait between checks that the app is back in front, in ms (default 250). */
+  readonly pollMs?: number;
   /** Reads a file of the project's `.qa/fixtures/`, for a case's files on the device (REQ-EXEC-69/AC1). */
   readonly fixture?: ((path: string) => Promise<Uint8Array>) | undefined;
   /** Extra values to mask in device logs, page source and errors (device farm credentials). */
@@ -110,6 +115,18 @@ export function appiumLocator(selector: string, platform: "android" | "ios"): st
   }
 }
 
+/** Apps that may be in front of the app under test: the system's own permission dialogs (REQ-EXEC-70/AC5). */
+const SYSTEM_DIALOG = /\.(permissioncontroller|packageinstaller)$/;
+
+/** The package or bundle id in front; undefined when the device does not say. */
+const appInFront = async (c: AppiumClient, platform: "android" | "ios"): Promise<string | undefined> => {
+  const answer = await c
+    .execute(platform === "android" ? "mobile: getCurrentPackage" : "mobile: activeAppInfo")
+    .catch(() => undefined);
+  const id = platform === "android" ? answer : (answer as { bundleId?: unknown } | undefined)?.bundleId;
+  return typeof id === "string" && id !== "" ? id : undefined;
+};
+
 /** Visible texts of an Appium page source (Android `text`/`content-desc`, iOS `label`/`value`). */
 export function sourceTexts(source: string): string {
   const texts = [...source.matchAll(/\s(?:text|content-desc|label|value)="([^"]*)"/g)]
@@ -123,6 +140,10 @@ export function sourceTexts(source: string): string {
     .filter((t) => t.trim() !== "");
   return [...new Set(texts)].join("\n");
 }
+
+/** A text as an attribute of the page source holds it. */
+const xmlText = (text: string): string =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 const base64 = (text: string): Uint8Array => new Uint8Array(Buffer.from(text, "base64"));
 
@@ -138,7 +159,10 @@ export function createAppiumDeviceFactory(options: MobileRunnerOptions): Browser
   const recording = options.recording ?? "retain-on-failure";
   const timeout = options.actionTimeoutMs ?? 10_000;
   return (input: AttemptInput): BrowserSession => {
-    const masker = createMasker({ secrets: [...input.secrets, ...(options.secrets ?? [])] });
+    // The page source is XML: a secret with & or < is masked as it is written there too.
+    const masker = createMasker({
+      secrets: [...input.secrets, ...(options.secrets ?? [])].flatMap((s) => [s, xmlText(s)]),
+    });
     let client: AppiumClient | undefined;
     let current = "app:launch";
     // REQ-EXEC-43/AC6+AC7: the case's device settings come from the approved plan (invariant 3).
@@ -156,7 +180,14 @@ export function createAppiumDeviceFactory(options: MobileRunnerOptions): Browser
         client = await options.connect(capabilities).catch((error: unknown) => {
           throw new Error(masker.maskText(error instanceof Error ? error.message : String(error)));
         });
-        if (recording !== "off") await client.startRecordingScreen().catch(() => undefined);
+        if (recording !== "off")
+          await client
+            .startRecordingScreen(
+              ...(options.recordingLimitS === undefined
+                ? []
+                : [{ timeLimit: String(Math.min(1800, Math.ceil(options.recordingLimitS))) }]),
+            )
+            .catch(() => undefined);
         if (setup) {
           copied = await applyDeviceSetup(client, setup, options.capabilities, options.fixture).catch(
             (error: unknown) => {
@@ -240,6 +271,26 @@ export function createAppiumDeviceFactory(options: MobileRunnerOptions): Browser
         },
         dom: () => c.getPageSource(),
         elements: async () => pageSourceElements(await c.getPageSource(), options.platform),
+        controls: async () => pageSourceControls(await c.getPageSource(), options.platform),
+        keepInApp: async () => {
+          const appId = options.appId;
+          if (appId === undefined) return undefined;
+          const inFront = await appInFront(c, options.platform);
+          if (inFront === appId || (inFront !== undefined && SYSTEM_DIALOG.test(inFront))) return undefined;
+          await c.execute(
+            "mobile: activateApp",
+            options.platform === "android" ? { appId } : { bundleId: appId },
+          );
+          // A device that does not say which app is in front: the app is brought up, nothing to report.
+          if (inFront === undefined) return undefined;
+          // The app needs a moment to come up; nothing is done on another app's screen.
+          for (let i = 0; i < 20; i += 1) {
+            const now = await appInFront(c, options.platform);
+            if (now === appId || (now !== undefined && SYSTEM_DIALOG.test(now))) return inFront;
+            await new Promise((r) => setTimeout(r, options.pollMs ?? 250));
+          }
+          throw new Error(`${inFront} is in front and ${appId} could not be brought back`);
+        },
         // REQ-EXEC-41: gestures as W3C touch actions, relative to their target, so they fit every screen size.
         gesture: async (g) => {
           if (!c.performActions) throw new Error(`ui.${g.kind}() needs an Appium session with W3C actions`);

@@ -3,16 +3,30 @@ import { z } from "zod";
 /** Action ids of a session: `A01`, `A02`, ... */
 export const ActionIdSchema = z.string().regex(/^A\d{2,3}$/);
 
-/** One browser action the trusted parent performed for the explorer, with what it recorded (REQ-EXEC-15/AC2). */
+/** One action (browser or device) the trusted parent performed for the explorer, with what it recorded (REQ-EXEC-15/AC2). */
 export const ExploreActionSchema = z.strictObject({
   id: ActionIdSchema,
-  /** `goto`, `click`, `fill`, `select`, `press`, `back` or `login_as`. */
-  action: z.enum(["goto", "click", "fill", "select", "press", "back", "login_as"]),
+  /** The last four are for a mobile app (REQ-EXEC-70/AC3+AC4). */
+  action: z.enum([
+    "goto",
+    "click",
+    "fill",
+    "select",
+    "press",
+    "back",
+    "login_as",
+    "tap",
+    "long_press",
+    "swipe",
+    "fill_account",
+  ]),
   /** Selector, path or alias the action used; never a secret (fill values are masked). */
   target: z.string().max(400),
   value: z.string().max(400).optional(),
   ok: z.boolean(),
   error: z.string().max(1000).optional(),
+  /** What code noticed about the action, e.g. that it left the app (REQ-EXEC-70/AC5). */
+  note: z.string().max(500).optional(),
   /** Page after the action. */
   url: z.string().max(2000),
   /** Screenshot after the action, a path in the session's evidence manifest. */
@@ -60,6 +74,16 @@ export const ExploreSessionSchema = z.strictObject({
   run: z.string(),
   goal: z.string().min(1).max(1000),
   environment: z.strictObject({ name: z.string(), baseUrl: z.string() }),
+  /** The device and app of a mobile session (REQ-EXEC-70/AC1); absent for a browser session. */
+  mobile: z
+    .strictObject({
+      platform: z.enum(["android", "ios"]),
+      device: z.string().max(200),
+      app: z.string().max(300),
+      version: z.string().max(100).optional(),
+      sha256: z.string().max(64).optional(),
+    })
+    .optional(),
   model: z.string(),
   startedAt: z.string(),
   endedAt: z.string(),

@@ -45,9 +45,23 @@ Tying every claim to a recorded action keeps the first and removes the second.
   today.
 - After a large refactoring, a session per main flow looks for anything broken that no case covers.
 
+## Exploring a mobile app
+
+**How it works.** `qj explore SHOP-482 --mobile --goal "log in and pay without an address"` runs the same session on the
+app of the project's `mobile` section: an emulator, a connected device or a farm. The agent reads the screen's texts
+and controls, taps, types, swipes and goes back; QAJitsu performs and records each action, with the screen recording
+and the device log. QAJitsu types account passwords itself, blacks the field out in screenshots, and brings the app
+back when it closes, noting that on the action. Details: [guides/mobile.md](../guides/mobile.md).
+
+**Why.** On the first real app most defects were found by exploring it by hand before any plan existed. A crash, an
+unlabelled button or a dead end is easier to see by using the app than by reading its ticket.
+
+**Use cases.** A tester gets a new build and lets an agent walk through the main tabs, then promotes what matters to
+mobile cases.
+
 ## Watching and steering a session
 
-**How it works.** `--headed` shows the browser while the agent works, and `--slow-mo <ms>` slows every action down. In
+**How it works.** `--headed` shows the browser or the emulator while the agent works, and `--slow-mo <ms>` slows every action down. In
 the console the session page follows it live and can pause it, step one action at a time or slow it down. Time a
 session spends paused is given back to its time box, up to 30 minutes in total; a session left paused ends as
 cancelled.

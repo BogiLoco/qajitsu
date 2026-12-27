@@ -515,6 +515,9 @@ importers:
       '@qajitsu/core':
         specifier: workspace:*
         version: link:../core
+      '@qajitsu/guard':
+        specifier: workspace:*
+        version: link:../guard
       '@qajitsu/models':
         specifier: workspace:*
         version: link:../models

@@ -240,6 +240,32 @@ The contract with the app:
 8 files of at most 50 MB each. The replay tests what the app does with the motion (scores, stars, rankings, hints),
 not the camera or the pose model itself.
 
+## Exploring the app (REQ-EXEC-70)
+
+```sh
+qj fetch SHOP-482
+qj explore SHOP-482 --mobile --goal "log in, open the cart, try to pay without an address" --time-box 15
+```
+
+The explorer agent uses the app like a person with a phone; QAJitsu performs and records every action. It runs on the
+first device of the `mobile` section, with the app that section names (an app with `source: build` needs `--build`).
+`--headed` shows the emulator.
+
+- **What the agent sees:** the visible text and the controls, each with a selector that finds exactly that control: an
+  id or accessibility id, else a line of its text, else its position. Controls without a label are listed as
+  `no label`: a screen reader cannot name them either.
+- **What it can do:** tap, long press, type, press a key, swipe, go back, and open a path when `deep_link_scheme` is set.
+- **Logging in:** the agent names an account of the environment (`accounts`, with `login`) and a field, QAJitsu types the
+  value on the app's own login screen. The field is blacked out in screenshots. While a typed password is readable on
+  the screen (a "show password" switch), no screenshot is kept and the recording of the session is dropped.
+- **Staying in the app:** when the app closes, crashes or opens another one, QAJitsu brings it back and notes that on the
+  action. The system's permission dialogs can be answered.
+- **Evidence:** a screenshot after each action, the screen recording (`screen.mp4`, up to 30 minutes) and the device log.
+- When the device or the app cannot be prepared, no session starts (exit code 2, with the reason).
+
+Observations are proposals for a person, never statuses. `qj explore promote` turns one into a draft **mobile** case.
+On a connected phone the agent uses the app with whatever account is logged in: use a test device.
+
 ## Evidence (REQ-EVD-03)
 
 - a screenshot after every step (`S1.png`, ...), a full screenshot on failure;

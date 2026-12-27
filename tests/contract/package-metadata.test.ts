@@ -93,6 +93,29 @@ describe("packages ready to publish (REQ-GEN-15/AC3)", () => {
     }
   });
 
+  it("REQ-GEN-11/AC1: the CLI imports only its own dependencies when it starts; a plugin is loaded when needed", () => {
+    // A plugin is a devDependency here, so a static import works in this repository and crashes every installed `qj`.
+    const cli = join(root, "packages", "cli");
+    const { dependencies } = JSON.parse(readFileSync(join(cli, "package.json"), "utf8")) as {
+      dependencies: Record<string, string>;
+    };
+    const files = readdirSync(join(cli, "src"), { recursive: true, encoding: "utf8" }).filter(
+      (f) => f.endsWith(".ts") && !f.endsWith(".test.ts"),
+    );
+    expect(files.length).toBeGreaterThan(50);
+    const missing = files.flatMap((f) =>
+      [
+        ...readFileSync(join(cli, "src", f), "utf8").matchAll(
+          /^(?:import|export)\s+(?!type\b)(?:[^;"']*?\sfrom\s+)?"(@qajitsu\/[a-z0-9-]+)[^"]*"/gm,
+        ),
+      ]
+        .map((m) => m[1] ?? "")
+        .filter((name) => dependencies[name] === undefined)
+        .map((name) => `${f}: ${name}`),
+    );
+    expect(missing).toEqual([]);
+  });
+
   it("REQ-GEN-15/AC2: every package releases in step, from one version", () => {
     const versions = new Set(published.map((p) => p.manifest.version));
     expect([...versions]).toHaveLength(1);

@@ -95,6 +95,29 @@ describe("exploratory session report (REQ-EXEC-15/AC6)", () => {
     expect(html).not.toMatch(/\b(PASSED|FAILED|BLOCKED|NEEDS_REVIEW)\b/);
   });
 
+  it("REQ-EXEC-70/AC1+AC5: a mobile session names its app and device, plays its recording and shows what code noted on an action", () => {
+    const mobile = ExploreSessionSchema.parse({
+      ...session,
+      mobile: {
+        platform: "android",
+        device: "pixel-8",
+        app: "dev.shop",
+        version: "1.4.2",
+        sha256: "a".repeat(64),
+      },
+      actions: session.actions.map((a, i) => (i === 0 ? { ...a, note: "left the app | <b>back</b>" } : a)),
+      recordings: ["recordings/screen.mp4"],
+    });
+    const html = renderExploreHtml(mobile, []);
+    expect(html).toContain("app dev.shop 1.4.2 on pixel-8 (Android), sha256 aaaaaaaaaaaa");
+    expect(html).toContain('<video src="evidence/recordings/screen.mp4" controls');
+    expect(html).toContain("<br><b>left the app | &lt;b&gt;back&lt;/b&gt;</b>");
+    const md = renderExploreMarkdown(mobile, []);
+    expect(md).toContain("on pixel-8 (Android)");
+    expect(md).toContain("(left the app \\| <b>back</b>)");
+    expect(renderExploreHtml(session, [])).not.toContain("on pixel-8");
+  });
+
   it("REQ-EXEC-25/AC5: the checklist, findings and comment come in that order; not done is shown, agent text escaped", () => {
     const withClaims = ExploreSessionSchema.parse({
       ...session,

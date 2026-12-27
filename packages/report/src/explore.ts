@@ -20,6 +20,13 @@ const END_REASON: Record<ExploreSession["endReason"], string> = {
   cancelled: "a person cancelled the session",
 };
 
+/** The device and app of a mobile session (REQ-EXEC-70/AC1), or nothing. */
+const mobileLine = (session: ExploreSession): string => {
+  const m = session.mobile;
+  if (m === undefined) return "";
+  return ` · app ${m.app}${m.version === undefined ? "" : ` ${m.version}`} on ${m.device} (${m.platform === "ios" ? "iOS" : "Android"})${m.sha256 === undefined ? "" : `, sha256 ${m.sha256.slice(0, 12)}`}`;
+};
+
 const describeAction = (a: ExploreSession["actions"][number]): string =>
   `${a.action} ${a.target}${a.value !== undefined ? ` = "${a.value}"` : ""}`;
 
@@ -41,7 +48,7 @@ export function renderExploreMarkdown(session: ExploreSession, manifest: readonl
     "",
     `Goal: ${mdText(session.goal)}`,
     "",
-    `Run ${session.run} · environment ${session.environment.name} (${session.environment.baseUrl}) · model ${session.model}`,
+    `Run ${session.run} · environment ${session.environment.name} (${session.environment.baseUrl})${mdText(mobileLine(session))} · model ${session.model}`,
     `${session.startedAt} – ${session.endedAt} · ended because ${END_REASON[session.endReason]}${session.error ? `: ${session.error}` : ""}`,
     `Budget: ${String(session.budget.minutes)} min, ${String(session.budget.steps)} actions; used ${String(session.actions.length)} actions.`,
     "",
@@ -84,7 +91,7 @@ export function renderExploreMarkdown(session: ExploreSession, manifest: readonl
   );
   for (const a of session.actions)
     out.push(
-      `| ${a.id} | ${describeAction(a).replace(/\|/g, "\\|")} | ${a.ok ? "ok" : `error: ${(a.error ?? "").replace(/\|/g, "\\|")}`} | ${a.url} | ${ref(a.screenshot)} |`,
+      `| ${a.id} | ${describeAction(a).replace(/\|/g, "\\|")} | ${a.ok ? "ok" : `error: ${(a.error ?? "").replace(/\|/g, "\\|")}`}${a.note === undefined ? "" : ` (${a.note.replace(/\|/g, "\\|")})`} | ${a.url} | ${ref(a.screenshot)} |`,
     );
   out.push("", "## Recordings", "", ...session.recordings.map((r) => `- ${ref(r)}`), "");
   return `${out.join("\n")}\n`;
@@ -125,12 +132,12 @@ ${o.expected ? `<p><b>Expected:</b> ${esc(o.expected)}</p>` : ""}${o.actual ? `<
   const timeline = session.actions
     .map(
       (a) =>
-        `<tr id="${esc(a.id)}" class="${a.ok ? "" : "bad"}"><td>${esc(a.id)}</td><td>${esc(a.at)}</td><td>${esc(describeAction(a))}</td><td>${a.ok ? "ok" : `error: ${esc(a.error ?? "")}`}</td><td><code>${esc(a.url)}</code></td><td>${a.screenshot ? `<a href="${esc(link(a.screenshot))}">${esc(a.screenshot)}</a>` : "–"}</td></tr>`,
+        `<tr id="${esc(a.id)}" class="${a.ok ? "" : "bad"}"><td>${esc(a.id)}</td><td>${esc(a.at)}</td><td>${esc(describeAction(a))}</td><td>${a.ok ? "ok" : `error: ${esc(a.error ?? "")}`}${a.note === undefined ? "" : `<br><b>${esc(a.note)}</b>`}</td><td><code>${esc(a.url)}</code></td><td>${a.screenshot ? `<a href="${esc(link(a.screenshot))}">${esc(a.screenshot)}</a>` : "–"}</td></tr>`,
     )
     .join("\n");
   const recordings = session.recordings
     .map((r) =>
-      r.endsWith(".webm")
+      /\.(webm|mp4)$/.test(r)
         ? `<figure><video src="${esc(link(r))}" controls preload="metadata"></video><figcaption class="muted">${esc(r)} · sha256 <code>${sha(r)}</code></figcaption></figure>`
         : `<li><a href="${esc(link(r))}">${esc(r)}</a> · sha256 <code>${sha(r)}</code></li>`,
     )
@@ -148,7 +155,7 @@ table{border-collapse:collapse;width:100%;margin:8px 0}td,th{border:1px solid #d
 </style></head><body>
 <h1>${esc(session.ticket)} · exploratory session ${esc(session.id)}</h1>
 <p><b>Goal:</b> ${esc(session.goal)}</p>
-<p class="muted">Run ${esc(session.run)} · environment ${esc(session.environment.name)} (${esc(session.environment.baseUrl)}) · model ${esc(session.model)}<br>
+<p class="muted">Run ${esc(session.run)} · environment ${esc(session.environment.name)} (${esc(session.environment.baseUrl)})${esc(mobileLine(session))} · model ${esc(session.model)}<br>
 ${esc(session.startedAt)} – ${esc(session.endedAt)} · ended because ${esc(END_REASON[session.endReason])}${session.error ? `: ${esc(session.error)}` : ""} · ${String(session.actions.length)} of ${String(session.budget.steps)} actions, ${String(session.budget.minutes)} min time box</p>
 <p class="note">Observations are proposals from an agent for a person to assess. They are not test results.</p>
 ${renderClaimsHtml(session)}
