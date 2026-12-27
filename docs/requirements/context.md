@@ -336,3 +336,24 @@ actually write.
 - [x] AC1: With `jira.type: file` a ticket is `<tickets_dir>/<KEY>.json` or `<tickets_dir>/<KEY>.md`. The Markdown file has a front matter (`key`, `summary`, optional `status`, `type`, `labels`, `components`) and the sections `## Description` and `## Acceptance criteria`, whose list items are the criteria AC1..ACn in order. A file without a key, a summary or a criterion, a key that is not the file's name, or both a `.json` and a `.md` for one key is an error that names the file; never a ticket without criteria.
 - [x] AC2: `qj ticket new <KEY> --title "<summary>"` writes `<tickets_dir>/<KEY>.md` from a template (front matter, the two sections, an example criterion) and refuses a key that exists or a project that does not use file tickets.
 - [x] AC3: fetch, plan, approve, run and publish (written to files) work on a Markdown ticket with no ticket system, covered by a test; plans cite its criteria as AC1..ACn.
+
+### REQ-CTX-22 · Uncommitted code as an exact version
+
+- Status: implemented
+- Priority: should
+- Stage: later
+- Related: REQ-CTX-03, REQ-CTX-04, REQ-ENV-03, REQ-VER-20, INV-3, INV-8
+
+- Note: asked for by the owner on 2026-12-27 after testing Kickolo, whose repository had one commit and all the work uncommitted while another agent kept changing it.
+
+An application is often tested before it is committed. Testing the last commit would silently test old code, and a
+plain copy of the folder has no version to put in a report. QAJitsu freezes the working tree of a local repository into
+a commit of its own, so everything that relies on an exact SHA keeps working.
+
+**Acceptance criteria**
+
+- [x] AC1: `--ref <repo>=@working-tree` on a `local` code host tests the repository as it is on disk: changed, deleted and new files that git does not ignore, frozen into one commit on top of `HEAD` whose SHA is recorded like any other; edits made later do not change the run. On another kind of code host the ref is refused with the reason.
+- [x] AC2: The person's repository keeps its `HEAD`, branches, index and files; only the commit and a ref under `refs/qajitsu/working-tree/` that keeps it are added.
+- [x] AC3: The same content on the same `HEAD` gives the same SHA; without uncommitted changes the SHA is `HEAD` itself.
+- [x] AC4: Files that usually hold secrets (`.env` and its variants except examples, private keys, key stores, `key.properties`) are not taken from the working tree, whether new or changed; the output names those left out.
+- [x] AC5: `qj fetch` of a branch, tag or SHA of a local repository with uncommitted changes says that they are not part of the run and how to include them.
