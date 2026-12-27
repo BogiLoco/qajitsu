@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -6,19 +6,17 @@ import {
   GateFailedError,
   QajitsuError,
   maskCredentials,
-  parseEventLines,
-  sha256,
   splitCredentials,
-  type CaseResultFile,
   type TestCase,
 } from "@qajitsu/core";
 import { createMasker } from "@qajitsu/steps";
 import { stringify } from "yaml";
 import { buildAdapters, type RuntimePorts } from "../adapters.js";
-import { openSession, type ModelPorts, type RunSession } from "../session.js";
+import { openSession, type ModelPorts } from "../session.js";
 import type { CommandIO } from "./fetch.js";
 import { packCasesSha256 } from "./pack.js";
 import { computeVerdict } from "./verdict.js";
+import { verifiedSpec } from "./verified-spec.js";
 
 /** Options of `qajitsu promote`. */
 export interface PromoteOptions {
@@ -35,47 +33,6 @@ export interface PromoteOptions {
 interface PackFile {
   readonly path: string;
   readonly text: string;
-}
-
-/**
- * The spec that produced a case's PASSED attempt, checked against the SHA-256 the runner recorded when it ran
- * (REQ-PUB-08/AC2): a spec changed after the run is never promoted.
- *
- * @throws {GateFailedError} `SPEC_NOT_VERIFIED` or `SPEC_CHANGED_SINCE_RUN`.
- */
-async function passedSpec(
-  session: RunSession,
-  result: CaseResultFile,
-): Promise<{ text: string; sha: string }> {
-  const passed = [...result.attempts].reverse().find((a) => a.outcome === "passed");
-  if (!passed?.specSha256)
-    throw new GateFailedError(
-      "SPEC_NOT_VERIFIED",
-      `${result.caseId}: the run did not record which spec passed; run the plan again before promoting.`,
-      { caseId: result.caseId },
-    );
-  const file =
-    passed.healed === true
-      ? session.ws.path("specs", "healed", `v${String(passed.attempt)}`, `${result.caseId}.spec.ts`)
-      : (result.spec ?? session.ws.path("specs", `${result.caseId}.spec.ts`));
-  // The hash is also in the hash-chained journal, so rewriting results/ alone cannot vouch for another spec.
-  const { events } = parseEventLines(await readFile(session.ws.path("journal", "events.jsonl"), "utf8"));
-  const started = events.find(
-    (e) =>
-      e.event === "case.attempt.start" &&
-      e.actor.kind === "runner" &&
-      (e.details as Record<string, unknown> | undefined)?.["caseId"] === result.caseId &&
-      (e.details as Record<string, unknown> | undefined)?.["attempt"] === passed.attempt,
-  );
-  const journaled = (started?.details as Record<string, unknown> | undefined)?.["specSha256"];
-  const bytes = await readFile(file).catch(() => undefined);
-  if (!bytes || sha256(bytes) !== passed.specSha256 || journaled !== passed.specSha256)
-    throw new GateFailedError(
-      "SPEC_CHANGED_SINCE_RUN",
-      `${result.caseId}: the spec is not the one that passed in run ${session.ws.runId}.`,
-      { caseId: result.caseId },
-    );
-  return { text: bytes.toString("utf8"), sha: passed.specSha256 };
 }
 
 /** Where packs go in the tests repository: `promote_dir`, else `qajitsu/` in its usual tests folder. */
@@ -167,7 +124,7 @@ export async function runPromote(
     for (const c of selected) {
       const result = verdict.results.get(c.id);
       if (!result) throw new GateFailedError("SPEC_NOT_VERIFIED", `${c.id} has no results file.`, {});
-      const spec = await passedSpec(session, result);
+      const spec = await verifiedSpec(session, result, "passed");
       specs[c.id] = spec.sha;
       files.push({ path: `${root}/${c.id}.qajitsu.ts`, text: spec.text });
     }

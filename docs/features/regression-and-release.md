@@ -3,7 +3,7 @@
 The work spent testing one ticket should keep paying off: the cases that passed become a regression suite, that suite
 runs on every new version without models, and the release decision is made from computed results across every ticket.
 
-Commands: `qj promote`, `qj regression`, `qj run --fix-check`, `qj release` ([cli/commands.md](../cli/commands.md)).
+Commands: `qj promote`, `qj regression`, `qj run --fix-check`, `qj retest`, `qj release` ([cli/commands.md](../cli/commands.md)).
 
 ## Regression suite from tickets
 
@@ -62,6 +62,20 @@ test actually detects the bug.
 
 **Use cases.** A developer says "fixed"; the fix check shows TC-01 failing on the parent commit and passing on the
 fix, which is what the reviewer needs to approve the merge.
+
+## Retest of known failures
+
+**How it works.** `qj retest --env staging` takes the latest full run of every ticket and runs its FAILED cases again on
+the version that is there now, with the same approved steps and exactly the spec that failed, without models. The report
+says per case: fixed, still failing, returned (it passed in an earlier retest) or not verified with the reason, and
+shows its status on every version tested. A case that passes on the same version it failed on is not called fixed. A
+retest covers only the failed cases, so it never replaces the ticket's own run in `qj publish` or `qj release`.
+
+**Why.** "All bugs are fixed" arrives as one message about many tickets. Checking them by hand means finding every run,
+and a test edited on the way can hide a bug that is still there.
+
+**Use cases.** A new build of the app lands with nine fixes; one command shows seven fixed, one still failing and one
+that came back since the previous build.
 
 ## Release readiness
 

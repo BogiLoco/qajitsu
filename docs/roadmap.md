@@ -389,6 +389,7 @@ the evidence bundle as pipeline artifacts.
 - [REQ-VER-14](requirements/verification.md#req-ver-14--mutation-check-of-a-change) Mutation check of a change (could, proposed, AC 0/11)
 - [REQ-VER-18](requirements/verification.md#req-ver-18--public-and-private-transparency-logs) Public and private transparency logs (could, proposed, AC 0/4)
 - [REQ-VER-22](requirements/verification.md#req-ver-22--cross-layer-consistency-checks) Cross-layer consistency checks (could, proposed, AC 0/3)
+- [REQ-VER-25](requirements/verification.md#req-ver-25--retest-of-known-failures-on-a-new-version) Retest of known failures on a new version (should, implemented, AC 6/6)
 - [REQ-EVD-07](requirements/evidence.md#req-evd-07--passive-observations-during-tests) Passive observations during tests (should, implemented, AC 5/5)
 - [REQ-EVD-08](requirements/evidence.md#req-evd-08--failure-screenshots-mark-the-failing-element) Failure screenshots mark the failing element (should, implemented, AC 5/5)
 - [REQ-EVD-09](requirements/evidence.md#req-evd-09--analysis-of-the-recorded-network-traffic) Analysis of the recorded network traffic (should, implemented, AC 7/7)
