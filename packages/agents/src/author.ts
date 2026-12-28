@@ -154,6 +154,8 @@ Rules (checked by code; a violating spec is rejected):
 - Mobile cases (type "mobile") test a native app that is already open: never ui.as (a native app cannot get a web
   session; log in through its own screens when the plan says so) and ui.goto only for deep links; perform every
   action of the step by tapping its elements (ui.click, ui.fill), ui.back() presses the Android back button.
+- A step with "device" in the plan (offline, lock, reboot, ...): QAJitsu does it before your actions of that step. Write
+  every such step, also when it only checks something, and never try to do it yourself.
 - QAJitsu reads web and mobile values from the live page: element states are verified as
   verify("<step id>", "elements.<selector>.<property>", undefined, plan.expect("<case>.<step>.elements.<selector>.<property>"))
   and visible texts as verify("<step id>", "texts.<n>", undefined, plan.expect("<case>.<step>.texts.<n>")).

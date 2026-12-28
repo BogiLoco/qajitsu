@@ -234,7 +234,7 @@ and `qj bench` reports detection and false-FAILED rates per model.
 
 <!-- prettier-ignore-start -->
 <!-- req-stage:8 -->
-- [REQ-ENV-06](requirements/environment.md#req-env-06--mobile-apps-and-devices) Mobile apps and devices (must, implemented, AC 3/3)
+- [REQ-ENV-06](requirements/environment.md#req-env-06--mobile-apps-and-devices) Mobile apps and devices (must, implemented, AC 4/4)
 - [REQ-EXEC-06](requirements/execution.md#req-exec-06--mobile-testing-android-and-ios) Mobile testing (Android and iOS) (must, implemented, AC 3/3)
 - [REQ-EVD-03](requirements/evidence.md#req-evd-03--mobile-evidence) Mobile evidence (must, implemented, AC 3/3)
 <!-- /req-stage -->
@@ -385,6 +385,7 @@ the evidence bundle as pipeline artifacts.
 - [REQ-EXEC-68](requirements/execution.md#req-exec-68--texts-of-flutter-and-other-cross-platform-apps-on-android) Texts of Flutter and other cross-platform apps on Android (must, in-progress, AC 3/4)
 - [REQ-EXEC-69](requirements/execution.md#req-exec-69--recorded-motion-and-other-files-on-the-device-before-a-mobile-case) Recorded motion and other files on the device before a mobile case (should, implemented, AC 4/4)
 - [REQ-EXEC-70](requirements/execution.md#req-exec-70--exploratory-sessions-of-a-mobile-app) Exploratory sessions of a mobile app (should, implemented, AC 7/7)
+- [REQ-EXEC-71](requirements/execution.md#req-exec-71--interruptions-and-conditions-of-the-phone-in-a-mobile-case) Interruptions and conditions of the phone in a mobile case (should, implemented, AC 8/8)
 - [REQ-VER-11](requirements/verification.md#req-ver-11--bug-fix-verification-fails-before-passes-after) Bug fix verification: fails before, passes after (should, implemented, AC 4/4)
 - [REQ-VER-12](requirements/verification.md#req-ver-12--failure-triage-hints) Failure triage hints (should, implemented, AC 4/4)
 - [REQ-VER-13](requirements/verification.md#req-ver-13--why-a-case-was-blocked) Why a case was BLOCKED (should, implemented, AC 3/3)
@@ -392,6 +393,7 @@ the evidence bundle as pipeline artifacts.
 - [REQ-VER-18](requirements/verification.md#req-ver-18--public-and-private-transparency-logs) Public and private transparency logs (could, proposed, AC 0/4)
 - [REQ-VER-22](requirements/verification.md#req-ver-22--cross-layer-consistency-checks) Cross-layer consistency checks (could, proposed, AC 0/3)
 - [REQ-VER-25](requirements/verification.md#req-ver-25--retest-of-known-failures-on-a-new-version) Retest of known failures on a new version (should, implemented, AC 6/6)
+- [REQ-VER-26](requirements/verification.md#req-ver-26--release-check-of-a-mobile-app) Release check of a mobile app (should, implemented, AC 7/7)
 - [REQ-EVD-07](requirements/evidence.md#req-evd-07--passive-observations-during-tests) Passive observations during tests (should, implemented, AC 5/5)
 - [REQ-EVD-08](requirements/evidence.md#req-evd-08--failure-screenshots-mark-the-failing-element) Failure screenshots mark the failing element (should, implemented, AC 5/5)
 - [REQ-EVD-09](requirements/evidence.md#req-evd-09--analysis-of-the-recorded-network-traffic) Analysis of the recorded network traffic (should, implemented, AC 7/7)

@@ -14,6 +14,7 @@ import type {
   TestCase,
 } from "@qajitsu/core";
 import {
+  describeDeviceCondition,
   NETWORK_ANALYSIS_FILE,
   plannedFields,
   retryAfterMs,
@@ -351,6 +352,8 @@ export interface CaseRuntime {
   /** In-process context (unit tests). The sandbox builds an equivalent proxy over IPC. */
   readonly context: CaseContext;
   readonly beginStep: (stepId: string) => void;
+  /** Begins a step and brings about the condition of the phone the plan gives it (REQ-EXEC-71/AC2). */
+  readonly enterStep: (stepId: string) => Promise<void>;
   readonly endStep: (stepId: string, error?: string) => Promise<void>;
   /**
    * After a round of a step's actions and checks (REQ-EXEC-46): `again` with the delay when the plan's wait allows
@@ -769,6 +772,31 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
     currentStep = stepId;
     if (planCase.steps.find((s) => s.id === stepId)?.wait)
       waits.set(stepId, { startedAt: options.now(), from: assertions.length, rounds: [], met: false });
+  };
+
+  /** Steps whose condition of the phone took effect (REQ-EXEC-71). */
+  const conditioned = new Set<string>();
+  /** REQ-EXEC-71/AC2+AC3: the plan's condition, brought about by trusted code before anything the spec does. */
+  const enterStep = async (stepId: string): Promise<void> => {
+    beginStep(stepId);
+    const condition = planCase.steps.find((s) => s.id === stepId)?.device;
+    if (condition === undefined) return;
+    const words = describeDeviceCondition(condition);
+    try {
+      const observed = await need(await browser(), "condition", "a condition of the phone")(condition);
+      media.push({
+        stepId,
+        kind: "log",
+        name: `${stepId}-device.json`,
+        content: `${JSON.stringify(maskValue({ condition, observed }), null, 2)}\n`,
+      });
+      conditioned.add(stepId);
+    } catch (error) {
+      // Also when the spec catches the error: the attempt does not pass.
+      const message = `${words}: ${describeError(error)}`;
+      failure ??= masker.maskText(message);
+      throw new Error(message, { cause: error });
+    }
   };
 
   /**
@@ -2164,8 +2192,9 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
       setOffline: (offline) => uiOp({ op: "setOffline", offline }),
     },
     step: async (stepId, fn) => {
-      beginStep(stepId);
+      const entered = enterStep(stepId);
       try {
+        await entered;
         // REQ-EXEC-46: a step with a planned wait repeats its actions and checks until they hold or time is up.
         for (;;) {
           await fn();
@@ -2204,6 +2233,7 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
   return {
     context,
     beginStep,
+    enterStep,
     pollRound,
     endStep,
     call,
@@ -2252,6 +2282,10 @@ export function createCaseRuntime(options: CaseRuntimeOptions): CaseRuntime {
       // REQ-EXEC-11/AC5: a manual step the spec never ran cannot be skipped into a pass.
       for (const id of manualSteps.keys())
         if (!steps.some((s) => s.id === id)) failure ??= `manual step ${id} was not performed`;
+      // REQ-EXEC-71/AC2: nor can a step that changes the phone be left out, e.g. "offline" with a check that then holds.
+      for (const s of planCase.steps)
+        if (s.device !== undefined && !conditioned.has(s.id))
+          failure ??= `step ${s.id} was not performed, so the phone was never in its condition: ${describeDeviceCondition(s.device)}`;
       // REQ-EXEC-47/AC4: every frame of every stream, masked.
       const evidence: EvidenceItem[] = [...media, ...streams.finish()];
       // REQ-EXEC-39/AC2: which page each action went to, when the case used more than one or new web actions.

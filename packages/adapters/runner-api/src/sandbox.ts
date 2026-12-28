@@ -449,7 +449,13 @@ export function createSandboxExecutor(
                   deadline.resume();
                   if (answer === "stop") throw new Error(`stopped by the tester before ${op.stepId}`);
                 }
-                runtime.beginStep(op.stepId);
+                // REQ-EXEC-71/AC2: a phone that restarts does not use up the case's time; the driver has its own limits.
+                deadline.pause();
+                try {
+                  await runtime.enterStep(op.stepId);
+                } finally {
+                  deadline.resume();
+                }
                 input.progress?.step(op.stepId);
               } else if (op.op === "endStep") await runtime.endStep(op.stepId, op.error);
               else if (op.op === "verify") await runtime.verify(op.stepId, op.field);

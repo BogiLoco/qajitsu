@@ -4,6 +4,7 @@ import { basename, dirname, resolve } from "node:path";
 import { parse, stringify } from "yaml";
 import { ConfigError, GateFailedError } from "../errors.js";
 import type { RunWorkspace } from "../workspace/run-workspace.js";
+import { describeDeviceCondition } from "./device-condition.js";
 import { PlanSchema, type Plan, type PlanDraft, type SourceRef, type TestCase } from "./schemas.js";
 
 /** File name of the frozen plan (invariant 3). */
@@ -201,6 +202,9 @@ export function renderPlanMarkdown(plan: Plan): string {
       out.push(
         `1. **${s.id}**${s.manual === true ? " _(manual)_" : ""} ${s.action}  `,
         ...(s.manual === true && s.instructions ? [`   Tester: ${s.instructions}  `] : []),
+        ...(s.device === undefined
+          ? []
+          : [`   Phone, before the step: ${describeDeviceCondition(s.device)}  `]),
         `   Expect: ${s.expect.description}${details.length > 0 ? ` (${details.join(", ")})` : ""}`,
       );
     });

@@ -4,6 +4,69 @@ const SecretRef = z.string().regex(/^secret:\/\/[a-z0-9-]+\/.+$/, "Expected a se
 const RelPath = z.string().regex(/^(?!\/)(?!.*\.\.)[\w./*-]+$/, "Relative path without ..");
 const Alias = z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/);
 
+/** An app file on this machine. */
+const FileAppSchema = z.strictObject({
+  source: z.literal("file"),
+  /** `.apk`, `.ipa` or `.app` file: absolute, or relative to the project folder (the one containing `.qa/`). */
+  path: z.string().min(1).max(1000),
+});
+
+/** An app download with the SHA-256 it must have. */
+const UrlAppSchema = z.strictObject({
+  source: z.literal("url"),
+  /** HTTPS (or local HTTP) download; its origin must be in `environments.allowlist`. */
+  url: z.url(),
+  /** SHA-256 the download must have; a different file is never installed. */
+  sha256: z.string().regex(/^[a-f0-9]{64}$/, "a SHA-256 in lower-case hex"),
+});
+
+/** An app built in the worktree of a repository. */
+const BuildAppSchema = z.strictObject({
+  source: z.literal("build"),
+  repo: Alias,
+  /** Argument array run in the worktree (no shell). */
+  command: z.array(z.string().min(1)).min(1),
+  output: RelPath,
+});
+
+/** The release build `qj release-check` checks and what the project expects of it (REQ-VER-26). */
+const ReleaseAppSchema = z.strictObject({
+  app: z.discriminatedUnion("source", [
+    BuildAppSchema.extend({
+      /** Variables of the build, e.g. the key store password as a `secret://` reference; masked in the report. */
+      env: z
+        .record(
+          z
+            .string()
+            .regex(/^[A-Za-z_]\w*$/)
+            .refine((n) => n !== "PATH" && n !== "HOME", "PATH and HOME are set by QAJitsu"),
+          z.string().max(4000),
+        )
+        .optional(),
+    }),
+    FileAppSchema,
+    UrlAppSchema,
+  ]),
+  /** Address of the release server; it must be in the app. */
+  server: z.url({ protocol: /^https$/ }).optional(),
+  /** Addresses of developer machines that must not be in the app. */
+  forbidden_addresses: z.array(z.string().min(3).max(300)).default(["10.0.2.2", "10.0.3.2"]),
+  /** Every permission the app may ask for, e.g. `android.permission.CAMERA`; `[]` for none. */
+  permissions: z.array(z.string().regex(/^[A-Za-z][\w.]*$/)).optional(),
+  /** Whether Android may back up the app's data; `rules`: limited by backup rules in the manifest. */
+  backup: z.enum(["allowed", "forbidden", "rules"]).optional(),
+  /** Pages the app or its store entry links to: terms, privacy policy, support. */
+  links: z
+    .array(z.url({ protocol: /^https$/ }))
+    .max(50)
+    .optional(),
+  /** How long the app must stay in front without a crash after it starts. */
+  start_s: z.number().int().min(3).max(300).default(10),
+});
+
+/** Parsed `mobile.android.release`. */
+export type ReleaseAppConfig = z.infer<typeof ReleaseAppSchema>;
+
 /**
  * Where the app binary comes from (REQ-ENV-06/AC1): a CI artifact of the change SHA, a file in the worktree, or a
  * build command run in the worktree. Without the app's repository (REQ-EXEC-23/AC1): a local file, a download checked
@@ -20,25 +83,9 @@ export const AppSourceSchema = z.discriminatedUnion("source", [
     file: RelPath,
   }),
   z.strictObject({ source: z.literal("path"), repo: Alias, path: RelPath }),
-  z.strictObject({
-    source: z.literal("build"),
-    repo: Alias,
-    /** Argument array run in the worktree (no shell). */
-    command: z.array(z.string().min(1)).min(1),
-    output: RelPath,
-  }),
-  z.strictObject({
-    source: z.literal("file"),
-    /** `.apk`, `.ipa` or `.app` file: absolute, or relative to the project folder (the one containing `.qa/`). */
-    path: z.string().min(1).max(1000),
-  }),
-  z.strictObject({
-    source: z.literal("url"),
-    /** HTTPS (or local HTTP) download; its origin must be in `environments.allowlist`. */
-    url: z.url(),
-    /** SHA-256 the download must have; a different file is never installed. */
-    sha256: z.string().regex(/^[a-f0-9]{64}$/, "a SHA-256 in lower-case hex"),
-  }),
+  BuildAppSchema,
+  FileAppSchema,
+  UrlAppSchema,
   /** The app is already installed on the device or emulator; it is started by its app id. */
   z.strictObject({ source: z.literal("installed") }),
 ]);
@@ -98,6 +145,10 @@ export const MobileSchema = z.strictObject({
   android: z
     .strictObject({
       app: AppSourceSchema,
+      /** The released version an update starts from, for steps with `update_app` (REQ-EXEC-71/AC5). */
+      previous_app: z.discriminatedUnion("source", [FileAppSchema, UrlAppSchema]).optional(),
+      /** The release build and what is expected of it, for `qj release-check` (REQ-VER-26). */
+      release: ReleaseAppSchema.optional(),
       /** Application id (package), used for deep links and logcat. */
       app_id: z.string().regex(/^[a-zA-Z][\w.]*$/),
       deep_link_scheme: z

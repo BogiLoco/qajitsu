@@ -393,3 +393,24 @@ both versions; this checks a whole list against whatever version is installed or
 - [x] AC4: The report (`retest.md`, `report.html`) lists each case with its bug keys, its status on every version it was tested on, and the outcome; versions come from the app file and the environment, and an unknown version is said to be unknown.
 - [x] AC5: The exit code is 0 when every case is fixed or no case had failed, 1 when a case fails, 2 when something could not be verified, 3 on errors.
 - [x] AC6: A retest covers only the failed cases, so it never stands for the ticket: it does not become the ticket's latest run, cannot be published as the ticket's result, and `qj release` ignores it, as it ignores runs of regression packs and the "before" run of a fix check.
+
+### REQ-VER-26 · Release check of a mobile app
+
+- Status: implemented
+- Priority: should
+- Stage: later
+- Related: REQ-PUB-09, REQ-ENV-06, REQ-CTX-04, REQ-CTX-22, REQ-EXEC-23, INV-1, INV-6, INV-8, INV-10
+
+Tests run on a debug build. On the first real app every test passed and the app could still not be released: the release
+build crashed at startup, did not build from a clean checkout, was signed with the debug key and pointed to a developer
+machine. None of this shows in a functional test, and all of it can be decided by code.
+
+**Acceptance criteria**
+
+- [x] AC1: `qj release-check` checks the release build described in `mobile.android.release`: a build made with `--build` from a clean checkout of the repository (committed files only, or a frozen working tree with `--ref @working-tree`; a throwaway home folder), a file, or `--apk <file>`. No model takes part.
+- [x] AC2: From the file itself it checks: signed, and not with the Android debug key; not debuggable; no permission outside the project's list; the configured server address is in the app over HTTPS and no address of a developer machine is; whether Android may back up the app's data matches the project's decision.
+- [x] AC3: It installs the file on an emulator QAJitsu starts, opens the app and checks that it is still in front, without a crash, after a configured time; the screenshot and the crash log are kept.
+- [x] AC4: It checks that every configured link (terms, privacy policy, support) answers with a page over HTTPS, following redirects only to hosts of the environment allowlist.
+- [x] AC5: Every check is `OK`, `PROBLEM` or `NOT CHECKED` with the observed and the expected value. Code computes the verdict: NOT READY with any problem, INCOMPLETE when anything was not checked, READY only when every check is OK. A tool that is missing, an answer that cannot be read or a setting the project left out is NOT CHECKED, never OK.
+- [x] AC6: The report (`release-check.md`, `release-check.json`) names the file by SHA-256, version and commit and goes to `exports/release-check/<time>/`; the exit code is 0 for READY, 1 for NOT READY, 2 for INCOMPLETE and 3 on errors.
+- [x] AC7: The report says it covers the package only: it never changes a test status and `qj release` stays the readiness of the tested tickets.
