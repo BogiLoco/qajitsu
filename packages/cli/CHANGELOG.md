@@ -1,5 +1,32 @@
 # @qajitsu/cli
 
+## 0.7.0
+
+### Minor Changes
+
+- 309d9eb: A step of a mobile case can name a condition of the phone in the plan (`device: { do: offline }`): `offline`, `online`, `background`, `lock`, `restart_app`, `reboot`, `advance_clock`, `update_app` or `new_phone`. QAJitsu performs it before the step, checks it on the device and records it as evidence; a condition that did not happen makes the case BLOCKED (REQ-EXEC-71). `mobile.android.previous_app` names the version an update starts from.
+  
+  The app file of a run is now always installed on the device, also when the same or a newer version is there: before, a run could test the old app while its report named the new file (REQ-ENV-06/AC4).
+- ff4d5af: `qj release-check [--build] [--apk <file>] [--ref <ref>]` checks the package of an Android release without models: it builds from a clean checkout, is signed with a release key, asks only for expected permissions, talks to the release server, starts on an emulator, and its links answer. Code computes READY, NOT READY or INCOMPLETE; what could not be checked is never READY (REQ-VER-26). Configured in `mobile.android.release`.
+
+### Patch Changes
+
+- Updated dependencies [309d9eb]
+- Updated dependencies [ff4d5af]
+  - @qajitsu/core@0.7.0
+  - @qajitsu/steps@0.7.0
+  - @qajitsu/agents@0.7.0
+  - @qajitsu/verifier@0.7.0
+  - @qajitsu/report@0.7.0
+  - @qajitsu/adapter-codehost-local@0.7.0
+  - @qajitsu/adapter-env-remote@0.7.0
+  - @qajitsu/adapter-evidence-local@0.7.0
+  - @qajitsu/adapter-files@0.7.0
+  - @qajitsu/adapter-secrets-env@0.7.0
+  - @qajitsu/guard@0.7.0
+  - @qajitsu/models@0.7.0
+  - @qajitsu/toolchain@0.7.0
+
 ## 0.6.0
 
 ### Minor Changes
