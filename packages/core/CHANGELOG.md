@@ -1,5 +1,14 @@
 # @qajitsu/core
 
+## 0.6.0
+
+### Minor Changes
+
+- bca9c5f: Mobile cases of the plan can preset Android permissions and launch extras (`device.permissions`, `device.launch_extras`); the runner applies them before the app starts and records them as `device-setup.json` (REQ-EXEC-43).
+- 7264318: Mobile cases can copy files of `.qa/fixtures/` into the app before it starts (`device.files`), e.g. a recorded motion for a camera app's debug replay; each file is evidence with its SHA-256 (REQ-EXEC-69).
+- 199f95d: `qj explore <TICKET> --mobile --goal "..."` explores the project's mobile app on its device: the agent taps, types, swipes and goes back, QAJitsu types passwords itself, brings the app back when it closes, and records screenshots, the screen and the device log (REQ-EXEC-70).
+- 6765aa2: `--ref <repo>=@working-tree` tests the uncommitted code of a local repository: it is frozen into a commit with its own SHA, without touching the person's branches, index or files, and files that usually hold secrets stay out. A fetch of another ref warns about uncommitted files (REQ-CTX-22).
+
 ## 0.5.0
 
 ### Patch Changes

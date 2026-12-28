@@ -1,5 +1,20 @@
 # @qajitsu/report
 
+## 0.6.0
+
+### Minor Changes
+
+- 199f95d: `qj explore <TICKET> --mobile --goal "..."` explores the project's mobile app on its device: the agent taps, types, swipes and goes back, QAJitsu types passwords itself, brings the app back when it closes, and records screenshots, the screen and the device log (REQ-EXEC-70).
+- d387f80: `qj retest [--tickets ...] [--env ...]` runs every case that FAILED again on the version installed or deployed now, unchanged and without models, and says per bug: fixed, still failing, returned or not verified (REQ-VER-25). `qj release` no longer takes a run of a regression pack, a retest or the "before" run of a fix check for the ticket's latest run.
+
+### Patch Changes
+
+- Updated dependencies [bca9c5f]
+- Updated dependencies [7264318]
+- Updated dependencies [199f95d]
+- Updated dependencies [6765aa2]
+  - @qajitsu/core@0.6.0
+
 ## 0.5.0
 
 ### Patch Changes

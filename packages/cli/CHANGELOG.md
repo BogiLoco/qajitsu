@@ -1,5 +1,36 @@
 # @qajitsu/cli
 
+## 0.6.0
+
+### Minor Changes
+
+- 199f95d: `qj explore <TICKET> --mobile --goal "..."` explores the project's mobile app on its device: the agent taps, types, swipes and goes back, QAJitsu types passwords itself, brings the app back when it closes, and records screenshots, the screen and the device log (REQ-EXEC-70).
+- d387f80: `qj retest [--tickets ...] [--env ...]` runs every case that FAILED again on the version installed or deployed now, unchanged and without models, and says per bug: fixed, still failing, returned or not verified (REQ-VER-25). `qj release` no longer takes a run of a regression pack, a retest or the "before" run of a fix check for the ticket's latest run.
+- 6765aa2: `--ref <repo>=@working-tree` tests the uncommitted code of a local repository: it is frozen into a commit with its own SHA, without touching the person's branches, index or files, and files that usually hold secrets stay out. A fetch of another ref warns about uncommitted files (REQ-CTX-22).
+
+### Patch Changes
+
+- 7264318: Mobile cases can copy files of `.qa/fixtures/` into the app before it starts (`device.files`), e.g. a recorded motion for a camera app's debug replay; each file is evidence with its SHA-256 (REQ-EXEC-69).
+- Updated dependencies [99365c0]
+- Updated dependencies [bca9c5f]
+- Updated dependencies [7264318]
+- Updated dependencies [199f95d]
+- Updated dependencies [d387f80]
+- Updated dependencies [6765aa2]
+  - @qajitsu/verifier@0.6.0
+  - @qajitsu/core@0.6.0
+  - @qajitsu/agents@0.6.0
+  - @qajitsu/steps@0.6.0
+  - @qajitsu/report@0.6.0
+  - @qajitsu/adapter-codehost-local@0.6.0
+  - @qajitsu/adapter-env-remote@0.6.0
+  - @qajitsu/adapter-evidence-local@0.6.0
+  - @qajitsu/adapter-files@0.6.0
+  - @qajitsu/adapter-secrets-env@0.6.0
+  - @qajitsu/guard@0.6.0
+  - @qajitsu/models@0.6.0
+  - @qajitsu/toolchain@0.6.0
+
 ## 0.5.0
 
 ### Minor Changes

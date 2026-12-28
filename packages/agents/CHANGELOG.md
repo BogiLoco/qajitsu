@@ -1,5 +1,26 @@
 # @qajitsu/agents
 
+## 0.6.0
+
+### Minor Changes
+
+- 199f95d: `qj explore <TICKET> --mobile --goal "..."` explores the project's mobile app on its device: the agent taps, types, swipes and goes back, QAJitsu types passwords itself, brings the app back when it closes, and records screenshots, the screen and the device log (REQ-EXEC-70).
+
+### Patch Changes
+
+- 7264318: Mobile cases can copy files of `.qa/fixtures/` into the app before it starts (`device.files`), e.g. a recorded motion for a camera app's debug replay; each file is evidence with its SHA-256 (REQ-EXEC-69).
+- Updated dependencies [99365c0]
+- Updated dependencies [bca9c5f]
+- Updated dependencies [7264318]
+- Updated dependencies [199f95d]
+- Updated dependencies [d387f80]
+- Updated dependencies [6765aa2]
+  - @qajitsu/verifier@0.6.0
+  - @qajitsu/core@0.6.0
+  - @qajitsu/steps@0.6.0
+  - @qajitsu/guard@0.6.0
+  - @qajitsu/models@0.6.0
+
 ## 0.5.0
 
 ### Patch Changes
