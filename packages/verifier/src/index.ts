@@ -30,3 +30,4 @@ export * from "./readiness.js";
 export * from "./timestamp.js";
 export * from "./graphql.js";
 export * from "./soap.js";
+export * from "./release-check.js";

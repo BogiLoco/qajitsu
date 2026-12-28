@@ -945,6 +945,195 @@
                 }
               ]
             },
+            "previous_app": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "type": "string",
+                      "const": "file"
+                    },
+                    "path": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "path"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "type": "string",
+                      "const": "url"
+                    },
+                    "url": {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "url",
+                    "sha256"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "release": {
+              "type": "object",
+              "properties": {
+                "app": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "source": {
+                          "type": "string",
+                          "const": "build"
+                        },
+                        "repo": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_-]{0,39}$"
+                        },
+                        "command": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "output": {
+                          "type": "string",
+                          "pattern": "^(?!\\/)(?!.*\\.\\.)[\\w./*-]+$"
+                        },
+                        "env": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z_]\\w*$"
+                          },
+                          "additionalProperties": {
+                            "type": "string",
+                            "maxLength": 4000
+                          }
+                        }
+                      },
+                      "required": [
+                        "source",
+                        "repo",
+                        "command",
+                        "output"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "source": {
+                          "type": "string",
+                          "const": "file"
+                        },
+                        "path": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "source",
+                        "path"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "source": {
+                          "type": "string",
+                          "const": "url"
+                        },
+                        "url": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "sha256": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{64}$"
+                        }
+                      },
+                      "required": [
+                        "source",
+                        "url",
+                        "sha256"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "server": {
+                  "type": "string",
+                  "format": "uri"
+                },
+                "forbidden_addresses": {
+                  "default": [
+                    "10.0.2.2",
+                    "10.0.3.2"
+                  ],
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 300
+                  }
+                },
+                "permissions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][\\w.]*$"
+                  }
+                },
+                "backup": {
+                  "type": "string",
+                  "enum": [
+                    "allowed",
+                    "forbidden",
+                    "rules"
+                  ]
+                },
+                "links": {
+                  "maxItems": 50,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uri"
+                  }
+                },
+                "start_s": {
+                  "default": 10,
+                  "type": "integer",
+                  "minimum": 3,
+                  "maximum": 300
+                }
+              },
+              "required": [
+                "app"
+              ],
+              "additionalProperties": false
+            },
             "app_id": {
               "type": "string",
               "pattern": "^[a-zA-Z][\\w.]*$"

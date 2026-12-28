@@ -7,7 +7,6 @@ import {
   RunIdSchema,
   TicketKeySchema,
   approvePlan,
-  createGitRepos,
   createRunWorkspace,
   exitCodeFor,
   renderTicketMarkdown,
@@ -30,13 +29,14 @@ import {
 import { createMasker, type Masker } from "@qajitsu/steps";
 import { gateNoSecrets } from "@qajitsu/verifier";
 import { parse } from "yaml";
-import { buildAdapters, createCliSecretResolver, type RuntimePorts } from "../adapters.js";
+import { createCliSecretResolver, type RuntimePorts } from "../adapters.js";
 import { createCliLogger } from "../logger.js";
-import { loadProject, resolveConfigPath, type LoadedProject } from "../project.js";
+import { loadProject, type LoadedProject } from "../project.js";
 import { openSession, registerConfiguredSecrets, type ModelPorts } from "../session.js";
 import type { CommandIO } from "./fetch.js";
 import { packCasesSha256, RegressionPackSchema, type RegressionPack } from "./pack.js";
 import { projectPublisher } from "./release.js";
+import { checkoutRepo, type RepoCheckout } from "./repo-checkout.js";
 import { runRun, type RunPorts } from "./run.js";
 import { computeVerdict } from "./verdict.js";
 
@@ -144,14 +144,14 @@ const packTicket = (key: Ticket["key"], pack: RegressionPack): Ticket => ({
   developmentLinks: [],
 });
 
-/** Checks out the tests repository at `ref` (default: its default branch) and returns the folder and a cleanup. */
+/** Checks out the tests repository at `ref` (default: its default branch). */
 async function checkoutTestsRepo(
   project: LoadedProject,
   ports: RuntimePorts,
   masker: Masker,
   ref: string | undefined,
   target: string,
-): Promise<{ dir: string; label: string; done: () => Promise<void> }> {
+): Promise<RepoCheckout> {
   const tests = Object.entries(project.config.repos).filter(([, r]) => r.role === "tests");
   const [entry] = tests;
   if (tests.length !== 1 || !entry)
@@ -162,44 +162,7 @@ async function checkoutTestsRepo(
         : `Several tests repositories (${tests.map(([a]) => a).join(", ")}); give a folder with --from.`,
       {},
     );
-  const [alias, repo] = entry;
-  const resolveSecret = createCliSecretResolver(project, ports, masker);
-  const logger = createCliLogger({ file: join(target, "qajitsu.log"), mask: (v) => masker.maskJson(v) });
-  const { codeHosts } = await buildAdapters(
-    project,
-    {
-      fetch: ports.fetch,
-      logger,
-      now: ports.now,
-      resolveSecret,
-      registerSecret: (v) => {
-        masker.register(v);
-      },
-    },
-    ports,
-  );
-  const host = codeHosts[repo.host];
-  if (!host) throw new ConfigError("REPO_UNKNOWN", `Code host '${repo.host}' is not configured.`, {});
-  const head = await host.resolveChange({ repo: repo.path, kind: "branch", id: ref ?? repo.default_ref });
-  const git = createGitRepos({
-    cacheDir: resolveConfigPath(
-      project.config.workspace.git_cache ?? "~/.qa-cache/git",
-      project.qaDir,
-      ports.home,
-    ),
-    exec: ports.gitExec,
-  });
-  const cloneUrl = await host.cloneUrl(repo.path);
-  const mirror = await git.ensureMirror(repo.host, repo.path, cloneUrl);
-  const dir = join(target, alias);
-  await git.addWorktree(mirror, head.headSha, dir, cloneUrl);
-  return {
-    dir,
-    label: `${alias}@${head.headSha.slice(0, 12)}`,
-    done: async () => {
-      await ports.gitExec(["-C", mirror, "worktree", "remove", "--force", dir]).catch(() => undefined);
-    },
-  };
+  return checkoutRepo(project, ports, masker, { alias: entry[0], ref, target });
 }
 
 /**

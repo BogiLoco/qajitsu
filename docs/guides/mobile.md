@@ -113,6 +113,9 @@ reported with the reason: in matrix mode its results are BLOCKED, in split mode 
 `qj setup` installs every system image and creates every AVD with its hardware profile; its memory check counts all
 emulators (about 2 GiB each plus 2 GiB). `mobile.devices` does not apply with a list.
 
+The app file is always installed on the device, also when the same or a newer version is already there, so a run
+tests the file its report names (REQ-ENV-06/AC4).
+
 App binaries come from CI for exactly the analysed commit (REQ-ENV-06/AC1): the newest successful GitHub
 Actions run or GitLab pipeline of that SHA with the named artifact (GitLab: job name). Downloads go to the
 run's `env/app/`, which cleanup removes.
@@ -137,10 +140,35 @@ from the code).
 To check that something disappears, let an earlier step of the same case expect it to be there (`visible: true`) and a
 later one expect it to be gone (`visible: false`): the first step fails for a misspelled name, so the plan is accepted.
 
+## Release check (REQ-VER-26)
+
+Tests run on a debug build. `qj release-check` looks at the package users will get, without models:
+
+```yaml
+mobile:
+  android:
+    release:
+      app:
+        source: build # with --build, from a clean checkout; or file, or url with sha256
+        repo: app
+        command: [./gradlew, assembleRelease]
+        output: app/build/outputs/apk/release/app-release.apk
+        env: { STORE_PASSWORD: "secret://env/STORE_PASSWORD" }
+      server: https://api.shop.example.com # must be in the app
+      forbidden_addresses: ["10.0.2.2", "10.0.3.2"] # must not be (this is the default)
+      permissions: [android.permission.INTERNET, android.permission.CAMERA] # everything the app may ask for
+      backup: forbidden # allowed | forbidden | rules (backup rules in the manifest)
+      links: ["https://shop.example.com/terms"] # hosts must be in environments.allowlist
+      start_s: 10 # still in front, without a crash, after this time
+```
+
+A setting you leave out is reported as NOT CHECKED, and the result is then INCOMPLETE, never READY. Options and exit
+codes: [cli/commands.md](../cli/commands.md).
+
 ## Security notes
 
 - `app: { source: build }` runs the analysed branch's build script on this machine, so it only runs with
-  `qj run --build`. It gets an allowlisted environment and a throwaway `HOME` inside the run's `env/`.
+  `qj run --build` (the release build only with `qj release-check --build`). It gets an allowlisted environment and a throwaway `HOME` inside the run's `env/`.
 - App paths and build outputs must stay inside the worktree (symlinks are resolved).
 - Artifacts are capped at 500 MB; `intent_args` may not contain shell metacharacters.
 - Appium listens on loopback under a random base path, because the emulator can reach the host's
@@ -204,6 +232,46 @@ the fresh install has them) and then starts the app: with `mobile.android.activi
 `intent_args`, or by its id when only permissions are set. Values reach the app unchanged, `?` and `&` included; the
 plan refuses values with spaces, quotes or backslashes, and at most 8 extras. `device-setup.json` records what was
 set. Android only for now: on iOS, or with extras but no `activity`, the case is BLOCKED with the reason.
+
+### Interruptions and conditions of the phone (REQ-EXEC-71)
+
+A step of a mobile case can say what happens to the phone before its actions. The condition is part of the approved
+plan (shown in words for approval), QAJitsu performs it, and the spec cannot skip or change it:
+
+```yaml
+steps:
+  - { id: S1, action: Finish the training, expect: { description: Result shown } }
+  - id: S2
+    action: Open the results
+    device: { do: reboot }
+    expect: { description: The result is still there, elements: { "text:Level 5": { visible: true } } }
+```
+
+| Condition       | What QAJitsu does                                                                                  |
+| --------------- | -------------------------------------------------------------------------------------------------- |
+| `offline`       | switches wifi and mobile data off and checks that no network is active                             |
+| `online`        | switches them on again and waits for a network                                                     |
+| `background`    | leaves the app for `seconds` and comes back                                                        |
+| `lock`          | locks the screen for `seconds` and unlocks it                                                      |
+| `restart_app`   | ends the app and opens it again                                                                    |
+| `reboot`        | restarts the phone, connects again and opens the app with its data; the recording is kept in parts |
+| `advance_clock` | moves the clock forward by `seconds` (at most 31 days)                                             |
+| `update_app`    | the case starts on `mobile.android.previous_app`; the version under test is installed over it      |
+| `new_phone`     | backs the app up as Android would, removes it, installs it and restores the backup                 |
+
+What was observed is evidence of the step (`S2-device.json`), for example that Android made no backup of the app and
+why. A condition that cannot be performed, or that did not take effect, makes the case BLOCKED, never PASSED or FAILED.
+After the case the network, the clock and the backup settings are put back.
+
+`offline`, `online`, `reboot`, `advance_clock` and `new_phone` change the whole phone, so they need an emulator
+QAJitsu starts (`mobile.android.emulator`); on a connected phone, on iOS and on device farms the case is BLOCKED with the
+reason. `update_app` needs the released version:
+
+```yaml
+mobile:
+  android:
+    previous_app: { source: file, path: builds/shop-1.4.1.apk } # or url with sha256; signed with the same key as `app`
+```
 
 ### Recorded motion and other files on the device (REQ-EXEC-69)
 

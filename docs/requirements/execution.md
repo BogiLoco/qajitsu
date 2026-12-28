@@ -1133,3 +1133,25 @@ was written, which is where most defects of the first real app were found (`docs
 - [x] AC5: The session stays in the app: when another app is in front (the app closed, crashed or opened something else), QAJitsu brings the app back before anything else happens and the action says so; the system's permission dialogs may be answered.
 - [x] AC6: An app built from the analysed branch needs `--build`; `--headed` shows the emulator; `--mobile` cannot be combined with `--cli`, and `--build` needs `--mobile`.
 - [x] AC7: An observation of a mobile session promoted to a plan case becomes a mobile case.
+
+### REQ-EXEC-71 · Interruptions and conditions of the phone in a mobile case
+
+- Status: implemented
+- Priority: should
+- Stage: later
+- Related: REQ-EXEC-06, REQ-EXEC-43, REQ-EXEC-26, REQ-ENV-06, REQ-EVD-03, INV-1, INV-3, INV-10
+
+On a real phone the network goes away, a call comes in, the screen locks, the phone restarts, the app is updated or moved
+to a new phone. On the first real app these moments had to be tested by hand with `adb`
+(`docs/dogfood/2026-12-23-kickolo-android.md`), although they lose data more often than a normal flow does.
+
+**Acceptance criteria**
+
+- [x] AC1: A step of a mobile case can name one condition in the approved plan (`device: {do: ...}`): `offline`, `online`, `background`, `lock` (both with `seconds`), `restart_app`, `reboot`, `advance_clock` (with `seconds`, at most 31 days), `update_app` or `new_phone`. The plan shown for approval says it in words; the condition is refused on other case types and on manual steps.
+- [x] AC2: QAJitsu performs the condition itself at the start of the step, once, before the step's actions; a spec can neither start, change nor skip it: a case whose spec leaves out a step with a condition does not pass. The time it takes does not count against the case's time limit.
+- [x] AC3: Each condition is checked on the device where it can be read (no active network, the clock moved, the phone booted again) and recorded as evidence of the step (`S3-device.json`) with what was observed; a condition that cannot be performed or did not take effect makes the case BLOCKED with the reason, never PASSED or FAILED.
+- [x] AC4: `reboot` restarts the phone, connects again and opens the app with its data; the screen recording of the case is kept in parts.
+- [x] AC5: `update_app` starts the case on the version of `mobile.android.previous_app` and installs the version under test over it, keeping the data.
+- [x] AC6: `new_phone` backs the app up as Android would, removes it, installs it again and restores the backup; the evidence says when Android makes no backup of the app and why.
+- [x] AC7: Conditions that change the whole phone (`offline`, `online`, `reboot`, `advance_clock`, `new_phone`) run only on an emulator QAJitsu started, never on a person's connected phone; iOS and device farms are BLOCKED with the reason.
+- [x] AC8: After the case the network, the clock and the backup settings are put back, also when it failed or timed out; when that does not work, later cases on the device are BLOCKED instead of running on a changed phone.

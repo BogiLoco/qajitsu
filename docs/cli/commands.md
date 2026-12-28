@@ -668,6 +668,41 @@ cases of a run.
 Exit codes: `0` every case fixed, or no case had failed, `1` a case fails, `2` something could not be verified, `3`
 errors.
 
+### `qajitsu release-check`
+
+Checks the package of an Android release (REQ-VER-26), described in `mobile.android.release`
+([guides/mobile.md](../guides/mobile.md)). No model takes part and no test status changes.
+
+| Check             | OK when                                                                                        |
+| ----------------- | ---------------------------------------------------------------------------------------------- |
+| Clean build       | the release builds from committed files only, with a throwaway home folder                     |
+| App id            | the file is the project's app                                                                  |
+| Signature         | valid, and not the Android debug key                                                           |
+| Not debuggable    | the manifest does not allow debugging                                                          |
+| Permissions       | nothing outside `permissions`                                                                  |
+| Backup            | the manifest matches `backup`                                                                  |
+| Server            | the address of `server` is in the app                                                          |
+| Developer address | none of `forbidden_addresses` is in the app                                                    |
+| Start             | installed on an emulator QAJitsu starts, still in front without a crash after `start_s`        |
+| Links             | every link answers with a page over HTTPS; redirects only to hosts of `environments.allowlist` |
+
+Every check is `OK`, `PROBLEM` or `NOT CHECKED` with what was observed and expected. A missing tool, an unreadable
+answer or a setting left out is NOT CHECKED. The verdict is NOT READY with any problem, READY only when every check is
+OK, INCOMPLETE otherwise.
+
+- `--build`: build the release from a clean checkout; this runs the repository's code on this machine
+- `--ref <ref>`: branch, tag or commit to build (default: the repository's `default_ref`), or `@working-tree` for a
+  frozen copy of a local folder with its uncommitted files
+- `--apk <file>`: check this file instead; the clean build is then NOT CHECKED
+
+The report goes to `exports/release-check/<time>/`: `release-check.md` and `.json` (file SHA-256, version, commit),
+`start.png`, `crash.log` and the built file.
+
+Limits: the addresses are searched as text, so an address the app puts together while it runs is not found. Links are
+opened from this machine, not from the app.
+
+Exit codes: `0` READY, `1` NOT READY, `2` INCOMPLETE, `3` errors.
+
 ### `qajitsu release <name>`
 
 Release readiness over every ticket of a fix version or sprint (REQ-PUB-09). The tickets come from the ticket

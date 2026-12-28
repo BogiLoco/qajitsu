@@ -30,12 +30,13 @@ const globToRegExp = (glob: string): RegExp =>
  * Runs the app build of the analysed branch: argument array, allowlisted environment and a throwaway
  * HOME inside the run's `env/`, so the branch's build script cannot read the user's dotfiles or keys.
  */
-const runBuild = async (
+export const runBuild = async (
   cmd: string,
   args: readonly string[],
   cwd: string,
   home: string,
   sdkRoot?: string,
+  extraEnv: Readonly<Record<string, string>> = {},
 ): Promise<void> => {
   await mkdir(home, { recursive: true, mode: 0o700 });
   return new Promise((resolve, reject) => {
@@ -45,6 +46,7 @@ const runBuild = async (
           process.env[k] === undefined ? [] : [[k, process.env[k] ?? ""]],
         ),
       ),
+      ...extraEnv,
       // The SDK is found before HOME is replaced (its default lives in the real home folder).
       ANDROID_SDK_ROOT: androidSdkRoot(sdkRoot),
       ANDROID_HOME: androidSdkRoot(sdkRoot),
@@ -58,7 +60,7 @@ const runBuild = async (
 };
 
 /** Resolves a file of the worktree and refuses one that leaves it, also through symlinks. */
-const insideWorktree = async (worktree: string, file: string): Promise<string> => {
+export const insideWorktree = async (worktree: string, file: string): Promise<string> => {
   const root = await realpath(worktree);
   const target = await realpath(file).catch(() => undefined);
   const rel = target === undefined ? undefined : relative(root, target);
@@ -66,6 +68,49 @@ const insideWorktree = async (worktree: string, file: string): Promise<string> =
     throw new AdapterError("APP_NOT_FOUND", `App binary ${basename(file)} not found in the worktree.`, {});
   return target ?? file;
 };
+
+/**
+ * Downloads an app from an allowlisted address into `dir` and checks its SHA-256 (REQ-EXEC-23/AC1+AC3).
+ *
+ * @throws {AdapterError} `APP_NOT_FOUND` or `APP_CHECKSUM_MISMATCH`.
+ */
+export async function downloadApp(
+  app: Extract<AppSource, { source: "url" }>,
+  config: ProjectConfig,
+  fetchFn: typeof globalThis.fetch,
+  dir: string,
+): Promise<string> {
+  const url = new URL(app.url);
+  // The same allowlist as everything else the framework calls (invariant 10).
+  if (!config.environments.allowlist.some((a) => new URL(a).origin === url.origin))
+    throw new AdapterError(
+      "APP_NOT_FOUND",
+      `App download host ${url.origin} is not in environments.allowlist.`,
+      {},
+    );
+  const response = await fetchFn(url, { redirect: "error" }).catch((error: unknown) => {
+    throw new AdapterError(
+      "APP_NOT_FOUND",
+      `App download failed: ${error instanceof Error ? error.message : String(error)}`,
+      {},
+    );
+  });
+  if (!response.ok)
+    throw new AdapterError("APP_NOT_FOUND", `App download failed: HTTP ${String(response.status)}.`, {});
+  const data = new Uint8Array(await response.arrayBuffer());
+  const actual = createHash("sha256").update(data).digest("hex");
+  // REQ-EXEC-23/AC3: a different file is never installed.
+  if (actual !== app.sha256)
+    throw new AdapterError(
+      "APP_CHECKSUM_MISMATCH",
+      `App download has SHA-256 ${actual}, the configuration expects ${app.sha256}.`,
+      {},
+    );
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const file = join(dir, basename(url.pathname) || "app.bin");
+  await writeFile(file, data);
+  return file;
+}
 
 /**
  * Finds the app binary for the analysed SHA (REQ-ENV-06/AC1): a CI artifact of exactly that commit
@@ -80,6 +125,8 @@ export async function resolveAppBinary(
   codeHosts: Readonly<Record<string, CodeHost>>,
   config: ProjectConfig,
   fetchFn: typeof globalThis.fetch = globalThis.fetch,
+  /** Folder of downloads inside the run's `env/`; the previous version (REQ-EXEC-71/AC5) has its own. */
+  folder = "app",
 ): Promise<string | undefined> {
   const { ws } = session;
   // REQ-EXEC-23/AC1: an app without its repository.
@@ -95,38 +142,7 @@ export async function resolveAppBinary(
       throw new AdapterError("APP_NOT_FOUND", `App binary ${basename(file)} not found.`, {});
     return file;
   }
-  if (app.source === "url") {
-    const url = new URL(app.url);
-    // The same allowlist as everything else the framework calls (invariant 10).
-    if (!config.environments.allowlist.some((a) => new URL(a).origin === url.origin))
-      throw new AdapterError(
-        "APP_NOT_FOUND",
-        `App download host ${url.origin} is not in environments.allowlist.`,
-        {},
-      );
-    const response = await fetchFn(url, { redirect: "error" }).catch((error: unknown) => {
-      throw new AdapterError(
-        "APP_NOT_FOUND",
-        `App download failed: ${error instanceof Error ? error.message : String(error)}`,
-        {},
-      );
-    });
-    if (!response.ok)
-      throw new AdapterError("APP_NOT_FOUND", `App download failed: HTTP ${String(response.status)}.`, {});
-    const data = new Uint8Array(await response.arrayBuffer());
-    const actual = createHash("sha256").update(data).digest("hex");
-    // REQ-EXEC-23/AC3: a different file is never installed.
-    if (actual !== app.sha256)
-      throw new AdapterError(
-        "APP_CHECKSUM_MISMATCH",
-        `App download has SHA-256 ${actual}, the configuration expects ${app.sha256}.`,
-        {},
-      );
-    await mkdir(ws.path("env", "app"), { recursive: true, mode: 0o700 });
-    const file = ws.path("env", "app", basename(url.pathname) || "app.bin");
-    await writeFile(file, data);
-    return file;
-  }
+  if (app.source === "url") return downloadApp(app, config, fetchFn, ws.path("env", folder));
   const repoRecord = ws.record.repos[app.repo];
   if (!repoRecord)
     throw new AdapterError("APP_NOT_FOUND", `Repository '${app.repo}' was not fetched for this run.`, {
@@ -167,10 +183,17 @@ export async function resolveAppBinary(
     pattern.test(e.name),
   );
   if (!entry) throw new AdapterError("APP_NOT_FOUND", `No ${app.file} in artifact '${app.artifact}'.`, {});
-  await mkdir(ws.path("env", "app"), { recursive: true, mode: 0o700 });
-  const file = ws.path("env", "app", basename(entry.name));
+  await mkdir(ws.path("env", folder), { recursive: true, mode: 0o700 });
+  const file = ws.path("env", folder, basename(entry.name));
   await writeFile(file, entry.data);
   return file;
+}
+
+/** A tool of the newest installed build tools of the SDK, e.g. `aapt2`; undefined when there are none. */
+export async function androidBuildTool(sdkRoot: string, name: string): Promise<string | undefined> {
+  const tools = await readdir(join(sdkRoot, "build-tools")).catch(() => [] as string[]);
+  const latest = tools.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1);
+  return latest === undefined ? undefined : join(sdkRoot, "build-tools", latest, name);
 }
 
 /** Output of a tool, or undefined when it cannot run. */
@@ -194,10 +217,9 @@ export async function androidAppVersion(
   run: (cmd: string, args: readonly string[]) => Promise<string | undefined> = toolOutput,
 ): Promise<string | undefined> {
   if ("apk" in target) {
-    const tools = await readdir(join(sdkRoot, "build-tools")).catch(() => [] as string[]);
-    const latest = tools.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1);
-    if (latest === undefined) return undefined;
-    const out = await run(join(sdkRoot, "build-tools", latest, "aapt2"), ["dump", "badging", target.apk]);
+    const aapt2 = await androidBuildTool(sdkRoot, "aapt2");
+    if (aapt2 === undefined) return undefined;
+    const out = await run(aapt2, ["dump", "badging", target.apk]);
     return /versionName='([^']+)'/.exec(out ?? "")?.[1];
   }
   const out = await run(join(sdkRoot, "platform-tools", "adb"), [
@@ -212,7 +234,7 @@ export async function androidAppVersion(
 }
 
 /** SHA-256 of an app file; undefined for an app folder (`.app`) or no file. */
-const fileSha256 = async (file: string | undefined): Promise<string | undefined> => {
+export const fileSha256 = async (file: string | undefined): Promise<string | undefined> => {
   if (
     file === undefined ||
     !(await stat(file).then(
@@ -301,7 +323,7 @@ export async function prepareMobile(
   if (!mobile) return { ok: false, reason: "mobile cases need the mobile section in .qa/qa.project.yaml" };
   // REQ-GEN-11/AC2: devices are driven through the mobile runner plugin.
   const runner = await sessionPlugins(session).load<typeof MobilePlugin>("runner-mobile");
-  const { connectAppium, createAppiumDeviceFactory, startAndroidEmulator } = runner;
+  const { connectAppium, createAppiumDeviceFactory, execTool, startAndroidEmulator } = runner;
   const long = options.longSession;
   const recording = long ? "always" : mobile.recording;
   const recordingLimitS = long?.recordingLimitS;
@@ -378,7 +400,24 @@ export async function prepareMobile(
       const appium = await appiumServer(runner, mobile, project.qaDir, appiumHome, sdk);
       if (appium.stop) stops.push(appium.stop);
       const factories: BrowserFactory[] = [];
+      const previousApp = android.previous_app
+        ? await resolveAppBinary(
+            session,
+            android.previous_app,
+            codeHosts,
+            project.config,
+            options.fetch,
+            "previous-app",
+          )
+        : undefined;
       for (const device of started) {
+        // REQ-EXEC-71/AC7: a serial is known only for an emulator QAJitsu started; a connected phone gets no adb.
+        const { serial } = device;
+        const adb =
+          serial === undefined
+            ? undefined
+            : (args: readonly string[]) =>
+                execTool(join(sdk, "platform-tools", "adb"), ["-s", serial, ...args]);
         // Parallel UiAutomator2 sessions on one Appium server need their own system port.
         const systemPort = list.length > 1 ? await freePort() : undefined;
         factories.push(
@@ -409,6 +448,8 @@ export async function prepareMobile(
             deepLinkScheme: android.deep_link_scheme,
             appId: android.app_id,
             actionTimeoutMs: mobile.action_timeout_ms,
+            adb,
+            previousApp,
             // REQ-EXEC-69/AC1: a case's files come from the project's fixtures only.
             fixture: (path: string) => readFixture(project.qaDir, path),
           }),

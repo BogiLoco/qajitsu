@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DeviceConditionSchema } from "./device-condition.js";
 import { NetworkBudgetSchema } from "../observations.js";
 
 /**
@@ -491,6 +492,8 @@ export const TestCaseSchema = z.strictObject({
           dialog: z
             .strictObject({ action: z.enum(["accept", "dismiss"]), text: z.string().max(500).optional() })
             .optional(),
+          /** REQ-EXEC-71: a condition of the phone QAJitsu brings about before the step's actions (mobile cases). */
+          device: DeviceConditionSchema.optional(),
           /** Most scrolls of `ui.scrollUntil` in this step (REQ-EXEC-40/AC2); 20 when not given. */
           scroll_limit: z.number().int().min(1).max(200).optional(),
           /**
@@ -534,6 +537,12 @@ export const TestCaseSchema = z.strictObject({
               code: "custom",
               path: ["wait"],
               message: "A manual step is answered once; it cannot wait",
+            });
+          if (step.manual === true && step.device !== undefined)
+            ctx.addIssue({
+              code: "custom",
+              path: ["device"],
+              message: "A manual step is performed by a person: put the condition on a step of its own",
             });
           if (step.manual !== true) return;
           if (step.instructions === undefined)
@@ -620,6 +629,12 @@ export const PlanSchema = z
         });
       const steps = new Set<string>();
       c.steps.forEach((s, j) => {
+        if (s.device !== undefined && c.type !== "mobile")
+          ctx.addIssue({
+            code: "custom",
+            path: ["cases", i, "steps", j, "device"],
+            message: "Conditions of the phone belong to mobile cases",
+          });
         if (steps.has(s.id)) {
           ctx.addIssue({
             code: "custom",

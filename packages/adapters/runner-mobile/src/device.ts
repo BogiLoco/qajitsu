@@ -8,6 +8,7 @@ import {
   planGesture,
 } from "@qajitsu/steps";
 import { applyDeviceSetup, needsDeviceSetup, type CopiedFile } from "./device-setup.js";
+import { createConditions, putBack, type Adb } from "./conditions.js";
 import { pageSourceControls } from "./controls.js";
 import { pageSourceElements } from "./page-source.js";
 
@@ -67,6 +68,17 @@ export interface MobileRunnerOptions {
   readonly pollMs?: number;
   /** Reads a file of the project's `.qa/fixtures/`, for a case's files on the device (REQ-EXEC-69/AC1). */
   readonly fixture?: ((path: string) => Promise<Uint8Array>) | undefined;
+  /**
+   * `adb` on this device, only for an emulator QAJitsu started (REQ-EXEC-71/AC7): conditions that change the whole phone
+   * are refused without it.
+   */
+  readonly adb?: Adb | undefined;
+  /** The app version a case with `update_app` starts on (REQ-EXEC-71/AC5). */
+  readonly previousApp?: string | undefined;
+  readonly bootTimeoutMs?: number | undefined;
+  /** Clock and waiting of the conditions of the phone (replaced in tests). */
+  readonly now?: (() => number) | undefined;
+  readonly sleep?: ((ms: number) => Promise<void>) | undefined;
   /** Extra values to mask in device logs, page source and errors (device farm credentials). */
   readonly secrets?: readonly string[];
 }
@@ -158,6 +170,9 @@ const base64 = (text: string): Uint8Array => new Uint8Array(Buffer.from(text, "b
 export function createAppiumDeviceFactory(options: MobileRunnerOptions): BrowserFactory {
   const recording = options.recording ?? "retain-on-failure";
   const timeout = options.actionTimeoutMs ?? 10_000;
+  /** What cases on this device changed and is not put back yet (REQ-EXEC-71/AC8). */
+  const undo = new Map<string, () => Promise<void>>();
+  const appFile = options.capabilities["appium:app"];
   return (input: AttemptInput): BrowserSession => {
     // The page source is XML: a secret with & or < is masked as it is written there too.
     const masker = createMasker({
@@ -166,28 +181,65 @@ export function createAppiumDeviceFactory(options: MobileRunnerOptions): Browser
     let client: AppiumClient | undefined;
     let current = "app:launch";
     // REQ-EXEC-43/AC6+AC7: the case's device settings come from the approved plan (invariant 3).
-    const settings = input.plan.cases.find((c) => c.id === input.caseId)?.device;
+    const planCase = input.plan.cases.find((c) => c.id === input.caseId);
+    const settings = planCase?.device;
+    const conditions = new Set(planCase?.steps.flatMap((s) => (s.device ? [s.device.do] : [])));
     const setup = needsDeviceSetup(settings) ? settings : undefined;
     let setupDone = false;
     let copied: Record<string, CopiedFile> = {};
-    const start = async (): Promise<UiDriver> => {
-      if (!client) {
-        if (setup && options.platform !== "android")
-          throw new Error(
-            "device settings (permissions, launch extras, files) are Android only for now (REQ-EXEC-43, REQ-EXEC-69)",
-          );
-        const capabilities = { ...options.capabilities, ...(setup ? { "appium:autoLaunch": false } : {}) };
-        client = await options.connect(capabilities).catch((error: unknown) => {
-          throw new Error(masker.maskText(error instanceof Error ? error.message : String(error)));
-        });
-        if (recording !== "off")
-          await client
+    /** Recording and log of the time before each restart of the phone (REQ-EXEC-71/AC4). */
+    /** A condition a cancelled case left running: the phone is not given to the next case before it ended. */
+    let inFlight: Promise<unknown> | undefined;
+    const parts: { readonly video: string; readonly log: string }[] = [];
+    const record = (c: AppiumClient): Promise<unknown> =>
+      recording === "off"
+        ? Promise.resolve()
+        : c
             .startRecordingScreen(
               ...(options.recordingLimitS === undefined
                 ? []
                 : [{ timeLimit: String(Math.min(1800, Math.ceil(options.recordingLimitS))) }]),
             )
             .catch(() => undefined);
+    // REQ-EVD-03/AC3: device logs, masked.
+    const logType = options.platform === "android" ? "logcat" : "syslog";
+    const deviceLog = async (c: AppiumClient): Promise<string> => {
+      const logs = await c.getLogs(logType).catch(() => [] as unknown[]);
+      const lines = logs.map((l) =>
+        typeof l === "object" && l !== null && "message" in l ? String(l.message) : String(l),
+      );
+      return masker.maskText(`${lines.join("\n")}\n`);
+    };
+    const connect = (capabilities: Record<string, unknown>): Promise<AppiumClient> =>
+      options.connect(capabilities).catch((error: unknown) => {
+        throw new Error(masker.maskText(error instanceof Error ? error.message : String(error)));
+      });
+    /** The case's own capabilities: how the app is installed and left depends on its conditions. */
+    const caseCapabilities = (): Record<string, unknown> => {
+      if (conditions.size > 0 && options.platform !== "android")
+        throw new Error("conditions of the phone are Android only for now (REQ-EXEC-71)");
+      if (conditions.has("update_app") && options.previousApp === undefined)
+        throw new Error("update_app needs mobile.android.previous_app: the version the update starts from");
+      return {
+        ...options.capabilities,
+        ...(setup ? { "appium:autoLaunch": false } : {}),
+        ...(conditions.has("update_app") ? { "appium:app": options.previousApp } : {}),
+        // REQ-ENV-06/AC4: Appium keeps an installed app of the same or a newer version, so a new build that kept its
+        // version number was never tested. The given file is always the one that runs.
+        ...(typeof appFile === "string" ? { "appium:enforceAppInstall": true } : {}),
+        // Ending the session force-stops the app, which deletes its alarms: a restart must not find them gone.
+        ...(conditions.has("reboot") ? { "appium:dontStopAppOnReset": true } : {}),
+      };
+    };
+    const start = async (): Promise<UiDriver> => {
+      if (!client) {
+        if (setup && options.platform !== "android")
+          throw new Error(
+            "device settings (permissions, launch extras, files) are Android only for now (REQ-EXEC-43, REQ-EXEC-69)",
+          );
+        await putBack(undo);
+        client = await connect(caseCapabilities());
+        await record(client);
         if (setup) {
           copied = await applyDeviceSetup(client, setup, options.capabilities, options.fixture).catch(
             (error: unknown) => {
@@ -197,7 +249,27 @@ export function createAppiumDeviceFactory(options: MobileRunnerOptions): Browser
           setupDone = true;
         }
       }
-      const c = client;
+      let c = client;
+      const performCondition = createConditions({
+        appId: options.appId ?? "",
+        client: () => c,
+        adb: options.adb,
+        app: typeof appFile === "string" ? appFile : undefined,
+        undo,
+        bootTimeoutMs: options.bootTimeoutMs,
+        ...(options.now ? { now: options.now } : {}),
+        ...(options.sleep ? { sleep: options.sleep } : {}),
+        reconnect: async () => {
+          // The old session's server died with the phone; ended before the new one takes its port.
+          await c.deleteSession().catch(() => undefined);
+          const rest = Object.fromEntries(
+            Object.entries(options.capabilities).filter(([k]) => k !== "appium:app"),
+          );
+          c = await connect({ ...rest, "appium:noReset": true, "appium:autoLaunch": false });
+          client = c;
+          await record(c);
+        },
+      });
       const find = async (selector: string): Promise<AppiumElement> => {
         const el = await c.$(appiumLocator(selector, options.platform));
         await el.waitForDisplayed({ timeout });
@@ -290,6 +362,16 @@ export function createAppiumDeviceFactory(options: MobileRunnerOptions): Browser
             await new Promise((r) => setTimeout(r, options.pollMs ?? 250));
           }
           throw new Error(`${inFront} is in front and ${appId} could not be brought back`);
+        },
+        condition: async (condition) => {
+          if (condition.do === "reboot")
+            parts.push({
+              video: recording === "off" ? "" : await c.stopRecordingScreen().catch(() => ""),
+              log: await deviceLog(c),
+            });
+          const running = performCondition(condition);
+          inFlight = running;
+          return running;
         },
         // REQ-EXEC-41: gestures as W3C touch actions, relative to their target, so they fit every screen size.
         gesture: async (g) => {
@@ -391,6 +473,7 @@ export function createAppiumDeviceFactory(options: MobileRunnerOptions): Browser
     return {
       driver: start,
       close: async (failed) => {
+        await inFlight?.catch(() => undefined);
         if (!client) return [];
         const c = client;
         client = undefined;
@@ -411,18 +494,24 @@ export function createAppiumDeviceFactory(options: MobileRunnerOptions): Browser
             if (video !== "" && (recording === "always" || failed))
               items.push({ stepId: "case", kind: "video", name: "screen.mp4", content: base64(video) });
           }
-          // REQ-EVD-03/AC3: device logs and the page source of the failing screen.
-          const logType = options.platform === "android" ? "logcat" : "syslog";
-          const logs = await c.getLogs(logType).catch(() => [] as unknown[]);
-          const lines = logs.map((l) =>
-            typeof l === "object" && l !== null && "message" in l ? String(l.message) : String(l),
-          );
-          items.push({
-            stepId: "case",
-            kind: "log",
-            name: `${logType}.log`,
-            content: masker.maskText(`${lines.join("\n")}\n`),
+          parts.forEach((part, i) => {
+            const n = String(i + 1);
+            if (part.video !== "" && (recording === "always" || failed))
+              items.push({
+                stepId: "case",
+                kind: "video",
+                name: `screen-before-restart-${n}.mp4`,
+                content: base64(part.video),
+              });
+            items.push({
+              stepId: "case",
+              kind: "log",
+              name: `${logType}-before-restart-${n}.log`,
+              content: part.log,
+            });
           });
+          items.push({ stepId: "case", kind: "log", name: `${logType}.log`, content: await deviceLog(c) });
+          // REQ-EVD-03/AC3: the page source of the failing screen.
           if (failed)
             items.push({
               stepId: "case",
@@ -432,6 +521,8 @@ export function createAppiumDeviceFactory(options: MobileRunnerOptions): Browser
             });
         } finally {
           await c.deleteSession().catch(() => undefined);
+          // REQ-EXEC-71/AC8: what cannot be put back now blocks the next case on this device.
+          await putBack(undo).catch(() => undefined);
         }
         return items;
       },

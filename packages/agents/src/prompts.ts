@@ -99,6 +99,12 @@ Rules:
     and, for a debug route or start state the app reads from its launch intent, "launch_extras": {"<name>": "<value>"};
     a camera-driven app with a debug replay gets its recording in the same "device": "files": {"<name on the
     device>": "<path in .qa/fixtures/>"}, plus the launch extra that names it;
+  * a mobile case where the phone's situation matters (no network, a call or lock screen in the middle, a restart, a
+    reminder due later, an update, a new phone): the step gets "device": {"do": "offline" | "online" | "background" |
+    "lock" | "restart_app" | "reboot" | "advance_clock" | "update_app" | "new_phone"}, "seconds" for background and lock
+    (default 5) and advance_clock. QAJitsu does it at the start of the step, before the step's actions; plan what the
+    user has to find afterwards (data kept, a message shown, a queued action sent). One condition per step, only for
+    Android, and only where the ticket or its risk calls for it;
   * uploading or downloading files: "files" on the case and "download" in the step's expect;
   * a login with a second factor: an authenticator code is the account's ("totp" in the environment), a code sent by
     e-mail or SMS is a step that expects "message": {"to": "...", "subject": "...", "code": "<regex of the code>"};

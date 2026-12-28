@@ -431,7 +431,12 @@ describe("device settings of a mobile case (REQ-EXEC-43)", () => {
     ({
       secrets: [],
       caseId,
-      plan: { cases: [{ id: "TC-01", device }, { id: "TC-02" }] },
+      plan: {
+        cases: [
+          { id: "TC-01", steps: [], device },
+          { id: "TC-02", steps: [] },
+        ],
+      },
     }) as unknown as AttemptInput;
   const run = (
     device: unknown,
@@ -596,5 +601,141 @@ describe("device settings of a mobile case (REQ-EXEC-43)", () => {
     expect(r.caps()).toEqual({ "appium:appPackage": "a.b" });
     expect(r.calls).toEqual([]);
     expect((await r.session.close(false)).map((i) => i.name)).toEqual(["logcat.log"]);
+  });
+});
+
+describe("the app file of a run (REQ-ENV-06)", () => {
+  it("REQ-ENV-06/AC4: a new build with the version number of the installed app is installed, not skipped", async () => {
+    const start = async (capabilities: Record<string, unknown>) => {
+      let caps: Record<string, unknown> = {};
+      const connect = (c: Record<string, unknown>) => {
+        caps = c;
+        return Promise.resolve(fakeClient().client);
+      };
+      await createAppiumDeviceFactory({ platform: "android", connect, capabilities })(input).driver();
+      return caps;
+    };
+    expect(await start({ "appium:app": "/builds/shop.apk" })).toHaveProperty(
+      "appium:enforceAppInstall",
+      true,
+    );
+    // An app that is already installed is only started (REQ-EXEC-23/AC1).
+    expect(await start({ "appium:noReset": true })).toEqual({ "appium:noReset": true });
+  });
+});
+
+describe("conditions of the phone in a case (REQ-EXEC-71)", () => {
+  const withSteps = (...devices: unknown[]): AttemptInput =>
+    ({
+      ...input,
+      caseId: "TC-01",
+      plan: {
+        cases: [{ id: "TC-01", steps: devices.map((device, i) => ({ id: `S${String(i + 1)}`, device })) }],
+      },
+    }) as unknown as AttemptInput;
+
+  const factoryWith = (
+    options: Partial<Parameters<typeof createAppiumDeviceFactory>[0]> = {},
+    adbAnswers: (cmd: string) => string = () => "",
+  ) => {
+    const { client, calls } = fakeClient();
+    const sessions: Record<string, unknown>[] = [];
+    let time = 0;
+    const factory = createAppiumDeviceFactory({
+      platform: "android",
+      connect: (caps) => {
+        sessions.push(caps);
+        return Promise.resolve({
+          ...client,
+          execute: (script: string, args?: unknown) =>
+            script === "mobile: getCurrentPackage"
+              ? Promise.resolve("dev.shop")
+              : client.execute(script, args),
+        });
+      },
+      capabilities: { "appium:app": "/builds/new.apk", "appium:appPackage": "dev.shop" },
+      appId: "dev.shop",
+      recording: "always",
+      bootTimeoutMs: 1000,
+      now: () => time,
+      sleep: (ms) => {
+        time += ms;
+        return Promise.resolve();
+      },
+      adb: (args) => Promise.resolve(adbAnswers(args.join(" "))),
+      ...options,
+    });
+    return { factory, sessions, calls };
+  };
+
+  it("REQ-EXEC-71/AC4: after a restart the app opens in a new session with its data; the recording is kept in parts", async () => {
+    let boot = 1;
+    const r = factoryWith({}, (cmd) => {
+      if (cmd === "reboot") boot += 1;
+      return cmd.includes("boot_id") ? `boot-${String(boot)}` : cmd.includes("boot_completed") ? "1" : "";
+    });
+    const session = r.factory(withSteps({ do: "reboot" }));
+    const driver = await session.driver();
+    expect(await driver.condition?.({ do: "reboot" })).toMatchObject({ boot_after: "boot-2" });
+    // Ending a session would force-stop the app and delete its alarms.
+    expect(r.sessions[0]).toMatchObject({
+      "appium:dontStopAppOnReset": true,
+      "appium:app": "/builds/new.apk",
+    });
+    expect(r.sessions[1]).toEqual({
+      "appium:appPackage": "dev.shop",
+      "appium:noReset": true,
+      "appium:autoLaunch": false,
+    });
+    await driver.click("testid:cart");
+    const items = await session.close(false);
+    expect(items.map((i) => i.name)).toEqual([
+      "screen.mp4",
+      "screen-before-restart-1.mp4",
+      "logcat-before-restart-1.log",
+      "logcat.log",
+    ]);
+    expect(String(items[2]?.content)).not.toContain("token-123");
+  });
+
+  it("REQ-EXEC-71/AC5: a case with an update starts on the previous version; without one it does not start", async () => {
+    const r = factoryWith({ previousApp: "/builds/old.apk" });
+    const driver = await r.factory(withSteps(undefined, { do: "update_app" })).driver();
+    expect(r.sessions[0]).toMatchObject({
+      "appium:app": "/builds/old.apk",
+      "appium:enforceAppInstall": true,
+    });
+    await driver.condition?.({ do: "update_app" });
+    expect(r.calls).toContain('mobile: installApp {"appPath":"/builds/new.apk","replace":true}');
+    const without = factoryWith();
+    await expect(without.factory(withSteps({ do: "update_app" })).driver()).rejects.toThrow(
+      "mobile.android.previous_app",
+    );
+    expect(without.sessions).toEqual([]);
+  });
+
+  it("REQ-EXEC-71/AC7: iOS has no conditions of the phone yet: the case does not start", async () => {
+    const r = factoryWith({ platform: "ios" });
+    await expect(r.factory(withSteps({ do: "lock" })).driver()).rejects.toThrow("Android only for now");
+    expect(r.sessions).toEqual([]);
+  });
+
+  it("REQ-EXEC-71/AC8: the phone is put back when the case ends; when that fails the next case does not start", async () => {
+    let network = "103";
+    let broken = true;
+    const r = factoryWith({}, (cmd) => {
+      if (cmd.endsWith("wifi disable")) network = "none";
+      if (cmd.endsWith("wifi enable") && !broken) network = "104";
+      return `Active default network: ${network}`;
+    });
+    const first = r.factory(withSteps({ do: "offline" }));
+    await (await first.driver()).condition?.({ do: "offline" });
+    await first.close(true);
+    await expect(r.factory(withSteps({ do: "lock" })).driver()).rejects.toThrow(
+      "the phone could not be put back after an earlier case",
+    );
+    broken = false;
+    await r.factory(withSteps(undefined)).driver();
+    expect([network, r.sessions.length]).toEqual(["104", 2]);
   });
 });

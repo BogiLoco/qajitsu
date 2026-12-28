@@ -3,7 +3,7 @@
 The work spent testing one ticket should keep paying off: the cases that passed become a regression suite, that suite
 runs on every new version without models, and the release decision is made from computed results across every ticket.
 
-Commands: `qj promote`, `qj regression`, `qj run --fix-check`, `qj retest`, `qj release` ([cli/commands.md](../cli/commands.md)).
+Commands: `qj promote`, `qj regression`, `qj run --fix-check`, `qj retest`, `qj release-check`, `qj release` ([cli/commands.md](../cli/commands.md)).
 
 ## Regression suite from tickets
 
@@ -76,6 +76,20 @@ and a test edited on the way can hide a bug that is still there.
 
 **Use cases.** A new build of the app lands with nine fixes; one command shows seven fixed, one still failing and one
 that came back since the previous build.
+
+## Release check of a mobile app
+
+**How it works.** `qj release-check --build` builds the Android release from a clean checkout and reads the file: who
+signed it, its permissions, whether it can be debugged, which server addresses are in it, whether Android backs up its
+data. Then it installs it on an emulator, checks that it stays open without a crash, and opens the configured links
+(terms, privacy policy). Every check is OK, PROBLEM or NOT CHECKED with the observed and expected value, and code
+computes READY, NOT READY or INCOMPLETE.
+
+**Why.** Tests run on a debug build. An app can pass all of them while its release build crashes at startup, does not
+build on another machine, is signed with the debug key or talks to a developer's laptop.
+
+**Use cases.** Before an upload to the store; nightly on the main branch, so a broken release build shows the next
+morning. It says nothing about features: that is `qj release`.
 
 ## Release readiness
 

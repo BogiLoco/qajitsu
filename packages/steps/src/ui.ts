@@ -1,4 +1,4 @@
-import type { ScreenBox, UiElementFact } from "@qajitsu/core";
+import type { DeviceCondition, ScreenBox, UiElementFact } from "@qajitsu/core";
 import type { UiGesture } from "./gestures.js";
 import type { UiRequest } from "./network.js";
 
@@ -175,6 +175,11 @@ export interface UiDriver {
   readonly gesture?: (gesture: UiGesture) => Promise<{
     readonly fingers: readonly (readonly { readonly x: number; readonly y: number }[])[];
   }>;
+  /**
+   * Brings about a condition of the phone from the approved plan (REQ-EXEC-71) and returns what was observed, for the
+   * evidence. One that cannot be performed, or did not take effect, is an error.
+   */
+  readonly condition?: (condition: DeviceCondition) => Promise<Readonly<Record<string, unknown>>>;
   /** Switches the browser's network off or back on (REQ-EXEC-65/AC2). */
   readonly setOffline?: (offline: boolean) => Promise<void>;
   /**

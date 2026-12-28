@@ -894,6 +894,34 @@
                   ],
                   "additionalProperties": false
                 },
+                "device": {
+                  "type": "object",
+                  "properties": {
+                    "do": {
+                      "type": "string",
+                      "enum": [
+                        "offline",
+                        "online",
+                        "background",
+                        "lock",
+                        "restart_app",
+                        "reboot",
+                        "advance_clock",
+                        "update_app",
+                        "new_phone"
+                      ]
+                    },
+                    "seconds": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2678400
+                    }
+                  },
+                  "required": [
+                    "do"
+                  ],
+                  "additionalProperties": false
+                },
                 "scroll_limit": {
                   "type": "integer",
                   "minimum": 1,

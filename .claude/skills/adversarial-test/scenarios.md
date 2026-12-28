@@ -142,3 +142,5 @@ Status: `todo` (no test yet) · `covered` (test exists, file name in brackets). 
 - done · An environment that answers 429 forever → the case is BLOCKED "rate limited" after its budget, never FAILED (`tests/adversarial/rate-limit-cannot-launder.test.ts`).
 - done · A spec swallows the rate-limit error and claims the planned status → not PASSED; the order went out once.
 - done · A mutating request without an idempotency key is never repeated (`packages/steps/src/traffic.test.ts`).
+- done · A release check without one of its checks, with a debug key next to a release key, or with a reassuring but unreadable answer → never READY (`tests/adversarial/release-check-cannot-launder.test.ts`).
+- done · A mobile spec leaves out the step that restarts the phone, or swallows the error of a restart that did not happen → not PASSED (`tests/adversarial/device-condition-cannot-launder.test.ts`).

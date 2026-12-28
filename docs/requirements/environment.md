@@ -84,6 +84,7 @@ QAJitsu warns when the environment does not run the code being tested.
 - [x] AC1: App binaries (APK/IPA) are taken from CI artifacts for the change SHA (GitHub Actions, GitLab CI); building from source is optional.
 - [x] AC2: Android emulators are started and stopped by QAJitsu.
 - [x] AC3: iOS requires macOS or a device farm (BrowserStack, Sauce Labs, AWS Device Farm) as an EnvProvider; the limitation is reported clearly when unavailable.
+- [x] AC4: The app file of the run is always installed before a case, also when the device already has an app of the same or a newer version, so the tested app is the one whose SHA-256 the run records.
 
 ### REQ-ENV-07 · Default environment selection
 
