@@ -1,5 +1,13 @@
 # @qajitsu/adapter-knowledge-chroma
 
+## 0.7.0
+
+### Patch Changes
+
+- Updated dependencies [309d9eb]
+- Updated dependencies [ff4d5af]
+  - @qajitsu/core@0.7.0
+
 ## 0.6.0
 
 ### Patch Changes

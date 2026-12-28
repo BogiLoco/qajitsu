@@ -1,5 +1,18 @@
 # @qajitsu/verifier
 
+## 0.7.0
+
+### Minor Changes
+
+- ff4d5af: `qj release-check [--build] [--apk <file>] [--ref <ref>]` checks the package of an Android release without models: it builds from a clean checkout, is signed with a release key, asks only for expected permissions, talks to the release server, starts on an emulator, and its links answer. Code computes READY, NOT READY or INCOMPLETE; what could not be checked is never READY (REQ-VER-26). Configured in `mobile.android.release`.
+
+### Patch Changes
+
+- Updated dependencies [309d9eb]
+- Updated dependencies [ff4d5af]
+  - @qajitsu/core@0.7.0
+  - @qajitsu/steps@0.7.0
+
 ## 0.6.0
 
 ### Minor Changes
