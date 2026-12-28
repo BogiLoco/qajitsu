@@ -40,6 +40,7 @@ import { runRelease, type ReleaseOptions } from "./commands/release.js";
 import { runWatch } from "./commands/watch.js";
 import { runRegression, type RegressionOptions } from "./commands/regression.js";
 import { runRetest, type RetestOptions } from "./commands/retest.js";
+import { runReleaseCheck, type ReleaseCheckOptions } from "./commands/release-check.js";
 import { runProjectExport, runProjectImport } from "./commands/project-profile.js";
 import {
   runKnowledgeAdd,
@@ -1844,6 +1845,21 @@ export function createProgram(version: string, io: ProgramIO): Command {
     )
     .action((options: RetestOptions) =>
       withPorts((ports) => runRetest({ ...options, user: io.user }, commandIO, ports))(),
+    );
+
+  program
+    .command("release-check")
+    .description(
+      "Check the package of a mobile release: clean build, signature, permissions, addresses, backup, start, links (no models)",
+    )
+    .option("--build", "build it from a clean checkout; this runs the repository's code on this machine")
+    .option("--apk <file>", "check this file instead of mobile.android.release.app")
+    .option(
+      "--ref <ref>",
+      "branch, tag, commit or @working-tree to build (default: the repository's default_ref)",
+    )
+    .action((options: ReleaseCheckOptions) =>
+      withPorts((ports) => runReleaseCheck(options, commandIO, ports))(),
     );
 
   program

@@ -22,3 +22,4 @@ export * from "./retest.js";
 export * from "./versions.js";
 export * from "./insights.js";
 export * from "./context-metrics.js";
+export * from "./release-check.js";
